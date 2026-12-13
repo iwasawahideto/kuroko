@@ -1,0 +1,26 @@
+{
+  "id": "synthetic-04",
+  "synthetic": true,
+  "description": "「なんか使いにくい」だけの情報不足の入力",
+  "tags": ["ja", "insufficient"],
+  "feedback": {
+    "source": {
+      "kind": "review",
+      "id": "SYN-004",
+      "locale": "ja-JP"
+    },
+    "text": "なんか使いにくい"
+  },
+  "modelResponse": {
+    "summary": "具体的な課題が書かれていない",
+    "facts": [],
+    "problems": [],
+    "expectedOutcomes": [],
+    "unknowns": [],
+    "sentiment": "frustrated",
+    "confidence": 0.1
+  },
+  "expected": {
+    "kind": "insufficient"
+  }
+}

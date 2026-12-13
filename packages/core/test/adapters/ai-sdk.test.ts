@@ -1,0 +1,203 @@
+import { APICallError, type LanguageModel } from 'ai'
+import { MockLanguageModelV2 } from 'ai/test'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import { z } from 'zod'
+import { isKurokoError } from '../../src'
+import { type AiSdkModelOptions, createAiSdkModel } from '../../src/adapters/ai-sdk'
+
+const schema = z.object({ answer: z.string() })
+
+type DoGenerate = MockLanguageModelV2['doGenerate']
+
+const respondWith =
+  (text: string): DoGenerate =>
+  async () => ({
+    content: [{ type: 'text', text }],
+    finishReason: 'stop',
+    usage: { inputTokens: 10, outputTokens: 20, totalTokens: 30 },
+    warnings: [],
+    response: { id: 'r1', modelId: 'mock-model-v2', timestamp: new Date(0) },
+  })
+
+const failWith =
+  (error: unknown): DoGenerate =>
+  async () => {
+    throw error
+  }
+
+const apiError = (statusCode: number, responseHeaders?: Record<string, string>) =>
+  new APICallError({
+    message: `HTTP ${statusCode}`,
+    url: 'https://api.example/v1',
+    requestBodyValues: {},
+    statusCode,
+    ...(responseHeaders && { responseHeaders }),
+    isRetryable: statusCode === 429 || statusCode >= 500,
+  })
+
+const call = (
+  model: MockLanguageModelV2,
+  extra: { temperature?: number; maxOutputTokens?: number } = {},
+) =>
+  createAiSdkModel({ model, temperature: 0.3, maxOutputTokens: 512 }).generateObject({
+    schema,
+    system: 'system prompt',
+    prompt: 'user prompt',
+    ...extra,
+  })
+
+const caught = async (promise: Promise<unknown>) =>
+  promise.then(
+    () => {
+      throw new Error('expected a rejection')
+    },
+    (error: unknown) => error,
+  )
+
+describe('createAiSdkModel', () => {
+  it('accepts every ai@5 LanguageModel', () => {
+    expectTypeOf<LanguageModel>().toExtend<AiSdkModelOptions['model']>()
+  })
+
+  it('returns the validated object, model id and usage', async () => {
+    const model = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":"ok"}') })
+    await expect(call(model, { temperature: 0, maxOutputTokens: 8192 })).resolves.toEqual({
+      object: { answer: 'ok' },
+      modelId: 'mock-model-v2',
+      usage: { inputTokens: 10, outputTokens: 20 },
+    })
+    const [request] = model.doGenerateCalls
+    expect(request?.temperature).toBe(0.3)
+    expect(request?.maxOutputTokens).toBe(512)
+    expect(request?.responseFormat).toMatchObject({ type: 'json' })
+    expect(JSON.stringify(request?.prompt)).toContain('system prompt')
+    expect(JSON.stringify(request?.prompt)).toContain('user prompt')
+    expect(request?.tools).toBeUndefined()
+  })
+
+  it('uses the core values when the adapter sets none and omits usage when the provider does not report it', async () => {
+    const model = new MockLanguageModelV2({
+      doGenerate: async (options) => ({
+        ...(await respondWith('{"answer":"ok"}')(options)),
+        usage: { inputTokens: undefined, outputTokens: undefined, totalTokens: undefined },
+      }),
+    })
+    const result = await call(model)
+    expect(result).not.toHaveProperty('usage')
+    const bare = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":"ok"}') })
+    const adapter = createAiSdkModel({ model: bare })
+    await adapter.generateObject({ schema, system: 's', prompt: 'p' })
+    await adapter.generateObject({
+      schema,
+      system: 's',
+      prompt: 'p',
+      temperature: 0,
+      maxOutputTokens: 8192,
+    })
+    expect(bare.doGenerateCalls[0]?.temperature).toBeUndefined()
+    expect(bare.doGenerateCalls[1]?.temperature).toBe(0)
+    expect(bare.doGenerateCalls[1]?.maxOutputTokens).toBe(8192)
+  })
+
+  it('maps schema violations to KurokoError(invalid_model_output) with the issues', async () => {
+    const model = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":1}') })
+    const error = await caught(call(model))
+    expect(isKurokoError(error) && error.code).toBe('invalid_model_output')
+    expect((error as Error).message).toBe(
+      '- answer: Invalid input: expected string, received number',
+    )
+  })
+
+  it('maps unparsable responses to KurokoError(invalid_model_output)', async () => {
+    const model = new MockLanguageModelV2({ doGenerate: respondWith('not json') })
+    const error = await caught(call(model))
+    expect(isKurokoError(error) && error.code).toBe('invalid_model_output')
+    expect((error as Error).message).toBe(
+      'The response could not be parsed as JSON matching the schema.',
+    )
+  })
+
+  it.each([429, 500, 503])(
+    'maps retryable HTTP %s to KurokoError(model_unavailable) without retrying',
+    async (status) => {
+      const model = new MockLanguageModelV2({ doGenerate: failWith(apiError(status)) })
+      const error = await caught(call(model))
+      expect(isKurokoError(error) && error.code).toBe('model_unavailable')
+      expect(model.doGenerateCalls).toHaveLength(1)
+    },
+  )
+
+  it.each([
+    [{ 'retry-after-ms': '1500' }, 1500],
+    [{ 'Retry-After': '7' }, 7000],
+    [{ 'retry-after': new Date(Date.now() + 60_000).toUTCString() }, 60_000],
+    [{ 'retry-after': 'soon' }, undefined],
+    [{}, undefined],
+  ])('passes the provider retry-after on to the core: %j', async (headers, expected) => {
+    const model = new MockLanguageModelV2({ doGenerate: failWith(apiError(429, headers)) })
+    const error = await caught(call(model))
+    expect(isKurokoError(error) && error.code).toBe('model_unavailable')
+    const retryAfterMs = (error as { retryAfterMs?: number }).retryAfterMs
+    if (expected === undefined) {
+      expect(error).not.toHaveProperty('retryAfterMs')
+    } else {
+      expect(retryAfterMs).toBeGreaterThan(expected - 2_000)
+      expect(retryAfterMs).toBeLessThanOrEqual(expected)
+    }
+  })
+
+  it('maps timeouts and any error marked isRetryable to KurokoError(model_unavailable)', async () => {
+    const timeout = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })
+    const timedOut = await caught(call(new MockLanguageModelV2({ doGenerate: failWith(timeout) })))
+    expect(isKurokoError(timedOut) && timedOut.code).toBe('model_unavailable')
+    const gateway = Object.assign(new Error('gateway overloaded'), {
+      name: 'GatewayInternalServerError',
+      isRetryable: true,
+    })
+    const viaGateway = await caught(
+      call(new MockLanguageModelV2({ doGenerate: failWith(gateway) })),
+    )
+    expect(isKurokoError(viaGateway) && viaGateway.code).toBe('model_unavailable')
+    expect((viaGateway as Error).cause).toBe(gateway)
+  })
+
+  it('passes through errors that are not transient', async () => {
+    const unauthorized = apiError(401)
+    const error = await caught(
+      call(new MockLanguageModelV2({ doGenerate: failWith(unauthorized) })),
+    )
+    expect(error).toBe(unauthorized)
+    const plain = new Error('boom')
+    expect(await caught(call(new MockLanguageModelV2({ doGenerate: failWith(plain) })))).toBe(plain)
+    const notRetryable = Object.assign(new Error('bad request'), { isRetryable: false })
+    expect(
+      await caught(call(new MockLanguageModelV2({ doGenerate: failWith(notRetryable) }))),
+    ).toBe(notRetryable)
+    expect(await caught(call(new MockLanguageModelV2({ doGenerate: failWith('text') })))).toBe(
+      'text',
+    )
+  })
+
+  it('forwards provider options as is', async () => {
+    const model = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":"ok"}') })
+    const providerOptions = { anthropic: { thinking: { type: 'disabled' } } }
+    await createAiSdkModel({ model, providerOptions }).generateObject({
+      schema,
+      system: 's',
+      prompt: 'p',
+    })
+    expect(model.doGenerateCalls[0]?.providerOptions).toEqual(providerOptions)
+  })
+
+  it('forwards the abort signal', async () => {
+    const model = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":"ok"}') })
+    const controller = new AbortController()
+    await createAiSdkModel({ model }).generateObject({
+      schema,
+      system: 's',
+      prompt: 'p',
+      abortSignal: controller.signal,
+    })
+    expect(model.doGenerateCalls[0]?.abortSignal).toBe(controller.signal)
+  })
+})

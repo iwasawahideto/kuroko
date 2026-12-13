@@ -1,0 +1,86 @@
+{
+  "id": "synthetic-09",
+  "synthetic": true,
+  "description": "English feature request where the customer names a solution (Okta SSO)",
+  "tags": ["en", "feature-request", "solution-specified"],
+  "feedback": {
+    "source": {
+      "kind": "interview",
+      "id": "SYN-009",
+      "locale": "en-GB"
+    },
+    "text": "Our IT team has to create and remove accounts by hand every time someone joins or leaves. Please add Okta SSO so that access is managed in one place. We do not need social logins."
+  },
+  "modelResponse": {
+    "summary": "Accounts are created and removed by hand; the customer asks for Okta SSO",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "IT creates and removes accounts by hand when people join or leave",
+        "evidence": [
+          {
+            "quote": "Our IT team has to create and remove accounts by hand every time someone joins or leaves."
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "statement": "The customer asks for Okta SSO to manage access in one place",
+        "evidence": [
+          {
+            "quote": "Please add Okta SSO so that access is managed in one place."
+          }
+        ]
+      },
+      {
+        "id": "F3",
+        "statement": "Social logins are not needed",
+        "evidence": [
+          {
+            "quote": "We do not need social logins."
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "who": "IT team",
+        "what": "Accounts have to be created and removed manually",
+        "frequency": "often",
+        "impact": "medium",
+        "factIds": ["F1"]
+      }
+    ],
+    "expectedOutcomes": [
+      {
+        "id": "E1",
+        "statement": "Access is managed in one place",
+        "evidenceIds": ["F2"]
+      }
+    ],
+    "requestedSolutions": [
+      {
+        "id": "S1",
+        "statement": "Add Okta SSO",
+        "evidenceIds": ["F2"]
+      }
+    ],
+    "outOfScopeHints": ["Social logins"],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "Do you also need automatic provisioning (SCIM), or only sign-in?",
+        "whyItMatters": "It changes whether accounts are removed automatically",
+        "blocking": true,
+        "suggestedOptions": ["Sign-in only", "Sign-in and provisioning"]
+      }
+    ],
+    "sentiment": "neutral",
+    "confidence": 0.8
+  },
+  "expected": {
+    "kind": "triaged",
+    "requestedSolutionQuote": "Okta SSO"
+  }
+}

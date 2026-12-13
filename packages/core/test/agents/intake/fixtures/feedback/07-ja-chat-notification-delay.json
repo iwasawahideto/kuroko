@@ -1,0 +1,67 @@
+{
+  "id": "synthetic-07",
+  "synthetic": true,
+  "description": "チャットからの短いバグ報告（通知の遅延）",
+  "tags": ["ja", "bug-report"],
+  "feedback": {
+    "source": {
+      "kind": "chat",
+      "id": "SYN-007",
+      "locale": "ja-JP"
+    },
+    "text": "スマホアプリのプッシュ通知が、メッセージが来てから10分くらい遅れて届きます。\r\n昨日のアップデート以降です。"
+  },
+  "modelResponse": {
+    "summary": "昨日のアップデート以降、プッシュ通知が10分ほど遅れて届く",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "プッシュ通知が10分ほど遅れて届く",
+        "evidence": [
+          {
+            "quote": "スマホアプリのプッシュ通知が、メッセージが来てから10分くらい遅れて届きます。"
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "statement": "昨日のアップデート以降に発生している",
+        "evidence": [
+          {
+            "quote": "昨日のアップデート以降です。"
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "what": "スマホアプリのプッシュ通知が遅れて届く",
+        "frequency": "always",
+        "impact": "medium",
+        "factIds": ["F1", "F2"]
+      }
+    ],
+    "expectedOutcomes": [
+      {
+        "id": "E1",
+        "statement": "メッセージが来たらすぐに通知が届く",
+        "evidenceIds": ["F1"]
+      }
+    ],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "お使いの端末は iOS と Android のどちらですか？",
+        "whyItMatters": "通知の仕組みが異なるため",
+        "blocking": false,
+        "suggestedOptions": ["iOS", "Android"]
+      }
+    ],
+    "sentiment": "frustrated",
+    "confidence": 0.75
+  },
+  "expected": {
+    "kind": "triaged"
+  }
+}

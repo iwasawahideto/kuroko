@@ -214,11 +214,14 @@ try {
       coreTarball,
       cliTarball,
       'zod@^4',
+      'ai@^5',
       `typescript@${typescriptVersion()}`,
     ],
     { cwd: project, env: { npm_config_allow_file: 'root' } },
   )
-  process.stdout.write(run('npm', ['ls', '--all', '@kuroko/core', 'zod'], { cwd: project }).stdout)
+  process.stdout.write(
+    run('npm', ['ls', '--all', '@kuroko/core', 'zod', 'ai'], { cwd: project }).stdout,
+  )
 
   step('runtime: ESM import and CJS require')
   writeFileSync(join(project, 'esm.mjs'), esmCheck)

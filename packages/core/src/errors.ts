@@ -2,6 +2,8 @@ export const KUROKO_ERROR_CODES = [
   'invalid_config',
   'invalid_rubric',
   'invalid_human_decision',
+  'invalid_model_output',
+  'model_unavailable',
   'not_implemented',
   'version_conflict',
 ] as const
@@ -10,11 +12,18 @@ export type KurokoErrorCode = (typeof KUROKO_ERROR_CODES)[number]
 
 export class KurokoError extends Error {
   readonly code: KurokoErrorCode
+  /** model_unavailable のとき、プロバイダが指定した再試行までの待ち時間。コアはバックオフとの長い方だけ待つ */
+  declare readonly retryAfterMs?: number
 
-  constructor(code: KurokoErrorCode, message: string, options?: { cause?: unknown }) {
-    super(message, options)
+  constructor(
+    code: KurokoErrorCode,
+    message: string,
+    options?: { cause?: unknown; retryAfterMs?: number },
+  ) {
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause })
     this.name = 'KurokoError'
     this.code = code
+    if (options?.retryAfterMs !== undefined) this.retryAfterMs = options.retryAfterMs
   }
 }
 

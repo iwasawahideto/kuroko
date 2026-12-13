@@ -1,0 +1,78 @@
+{
+  "id": "synthetic-08",
+  "synthetic": true,
+  "description": "English bug report: report export times out for large date ranges",
+  "tags": ["en", "bug-report"],
+  "feedback": {
+    "source": {
+      "kind": "support_ticket",
+      "id": "SYN-008",
+      "locale": "en-US",
+      "segment": "enterprise"
+    },
+    "text": "When I export the yearly sales report, the page spins for about two minutes and then shows \"Request timed out\". Monthly exports work fine. Our finance team needs the yearly file every Monday."
+  },
+  "modelResponse": {
+    "summary": "Yearly sales report export times out while monthly exports work",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "Exporting the yearly sales report times out after about two minutes",
+        "evidence": [
+          {
+            "quote": "When I export the yearly sales report, the page spins for about two minutes and then shows \"Request timed out\"."
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "statement": "Monthly exports work",
+        "evidence": [
+          {
+            "quote": "Monthly exports work fine."
+          }
+        ]
+      },
+      {
+        "id": "F3",
+        "statement": "The finance team needs the yearly file every Monday",
+        "evidence": [
+          {
+            "quote": "Our finance team needs the yearly file every Monday."
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "who": "Finance team",
+        "what": "The yearly sales report export fails with a timeout",
+        "frequency": "always",
+        "impact": "high",
+        "factIds": ["F1", "F2"]
+      }
+    ],
+    "expectedOutcomes": [
+      {
+        "id": "E1",
+        "statement": "The yearly sales report can be exported",
+        "evidenceIds": ["F1", "F3"]
+      }
+    ],
+    "affectedSegments": ["enterprise"],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "Roughly how many rows does the yearly report contain?",
+        "whyItMatters": "The data volume affects how the export must work",
+        "blocking": false
+      }
+    ],
+    "sentiment": "frustrated",
+    "confidence": 0.85
+  },
+  "expected": {
+    "kind": "triaged"
+  }
+}

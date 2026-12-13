@@ -33,6 +33,8 @@ describe('isKurokoError', () => {
       'invalid_config',
       'invalid_rubric',
       'invalid_human_decision',
+      'invalid_model_output',
+      'model_unavailable',
       'not_implemented',
       'version_conflict',
     ])

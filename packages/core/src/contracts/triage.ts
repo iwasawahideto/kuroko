@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { checkKnownIds, checkUniqueIds, schemaVersion } from './common'
+import { schemaVersion } from './common'
+import { refineTriageReferences } from './triage-refs'
 
 export const Evidence = z.object({
   /** 原文の部分文字列（正規化後に一致を検証する） */
@@ -73,27 +74,5 @@ export const TriageResultBase = z.object({
   confidence: z.number().min(0).max(1),
 })
 
-export const TriageResult = TriageResultBase.superRefine((triage, ctx) => {
-  checkUniqueIds(ctx, triage.facts, ['facts'])
-  checkUniqueIds(ctx, triage.problems, ['problems'])
-  checkUniqueIds(ctx, triage.expectedOutcomes, ['expectedOutcomes'])
-  checkUniqueIds(ctx, triage.requestedSolutions, ['requestedSolutions'])
-  checkUniqueIds(ctx, triage.unknowns, ['unknowns'])
-  const factIds = new Set(triage.facts.map((fact) => fact.id))
-  triage.problems.forEach((problem, i) => {
-    checkKnownIds(ctx, problem.factIds, factIds, ['problems', i, 'factIds'], 'fact')
-  })
-  triage.expectedOutcomes.forEach((outcome, i) => {
-    checkKnownIds(ctx, outcome.evidenceIds, factIds, ['expectedOutcomes', i, 'evidenceIds'], 'fact')
-  })
-  triage.requestedSolutions.forEach((solution, i) => {
-    checkKnownIds(
-      ctx,
-      solution.evidenceIds,
-      factIds,
-      ['requestedSolutions', i, 'evidenceIds'],
-      'fact',
-    )
-  })
-})
+export const TriageResult = TriageResultBase.superRefine(refineTriageReferences)
 export type TriageResult = z.infer<typeof TriageResult>

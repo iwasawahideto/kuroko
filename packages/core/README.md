@@ -69,7 +69,8 @@ if (run.status === 'completed') {
 | `defineRubric(input)` | ルーブリックを検証して返す。重みの合計が 1.0 ± 0.001 でなければ `KurokoError('invalid_rubric')` |
 | `validateSpec(input, options?)` | スキーマ検証と SpecLint（finalize 相当）をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
-| `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `not_implemented` / `version_conflict` |
+| `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent({ redactor: createDefaultRedactor(), ... })` のように渡したときだけ、モデルへ送る前に適用される |
+| `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `version_conflict` |
 | `isKurokoError(error)` | `KurokoError` かどうかを `name` と `code` で判定する型ガード |
 
 ### 定数
@@ -107,7 +108,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
 | `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
-| `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻・ID・PII 除去 |
+| `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
 | `KurokoErrorCode` | `KurokoError` の `code` |
 
@@ -129,6 +130,57 @@ try {
 
 `onHumanGate` を指定しない場合、人間の判断が必要になった時点で run は `failed`（`reason: 'no_human_gate_handler'`）になります。暗黙に自動承認することはありません。
 
+### ModelPort を自作する場合
+
+`ModelPort.generateObject` は構造化出力だけを返します。失敗は次の `KurokoError` で伝えてください（コアがリトライを判断します）。
+
+- 一時的な失敗（レート制限・タイムアウト・5xx）: `KurokoError('model_unavailable')` — 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ。`Retry-After` などで待ち時間が分かれば `new KurokoError('model_unavailable', message, { retryAfterMs })` とすると、バックオフとの長い方だけ待つ
+- 構造化出力がスキーマを満たさない: `KurokoError('invalid_model_output')`（`message` に問題点を書く）— 内容を添えて1回だけ再生成
+
+それ以外の例外はリトライせずにそのまま伝わります。戻り値の `object` はコア側でも Zod で検証します。
+
+## サブパス
+
+### `@kuroko/core/adapters/ai-sdk`
+
+```ts
+import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
+import { anthropic } from '@ai-sdk/anthropic'
+
+const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
+```
+
+| シンボル | 説明 |
+|---|---|
+| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 5 系）の `generateObject` を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateObject` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
+| `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 5 のモデル（`specificationVersion: 'v2'`）か、ゲートウェイのモデル ID 文字列 |
+
+`ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。
+
+### `@kuroko/core/testing`
+
+モデルを呼ばずにパイプラインを決定的にテストするためのフェイクです。
+
+```ts
+import { KurokoError } from '@kuroko/core'
+import { createFakeModel } from '@kuroko/core/testing'
+
+const model = createFakeModel([
+  { object: { summary: '...', facts: [], problems: [], expectedOutcomes: [], confidence: 0.1 } },
+  { error: new KurokoError('model_unavailable', 'rate limited') },
+])
+
+// ...model を使ったテスト...
+model.calls      // 呼び出し履歴（system / prompt / schema / temperature / maxOutputTokens）
+model.remaining  // 残りの応答数
+```
+
+| シンボル | 説明 |
+|---|---|
+| `createFakeModel(responses, options?)` | `responses` を先頭から1件ずつ返す `ModelPort`。`{ object }` はスキーマで検証せずにそのまま返し（不正な出力の再現に使える）、`{ error }` はその値を投げる。応答を使い切った後の呼び出しは `Error` を投げる。`options.modelId` で既定のモデル ID（`'fake-model'`）を変えられる |
+| `FakeModel` | `ModelPort` に `calls`（呼び出し履歴。`abortSignal` は含まない）と `remaining` を加えた型 |
+| `FakeModelResponse`, `FakeModelCall` | 応答と呼び出し履歴の要素の型 |
+
 ## このパッケージがやらないこと
 
 Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。これらは利用側か、`@kuroko/adapter-*` のアダプタで担います。
@@ -142,4 +194,4 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 
 ## 状態
 
-Phase 0（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` は実装済みです。`start` / `resume` / `cancel` / `getRun` / `score` はまだ実装されておらず、呼ぶと `KurokoError('not_implemented')` で reject します。サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）もまだスタブで、呼ぶと `not_implemented` を投げます。
+Phase 0（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` は実装済みです。`start` / `resume` / `cancel` / `getRun` / `score` はまだ実装されておらず、呼ぶと `KurokoError('not_implemented')` で reject します。サブパスのうち `adapters/memory` と `eval` はまだスタブで、呼ぶと `not_implemented` を投げます（`adapters/ai-sdk` と `testing` は実装済み）。Intake / Triage エージェントは内部に実装済みで、`start()` からの呼び出しは次の段階で繋ぎます。
