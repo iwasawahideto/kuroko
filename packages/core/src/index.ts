@@ -9,3 +9,4 @@ export { isKurokoError, KUROKO_ERROR_CODES, KurokoError, type KurokoErrorCode } 
 export { defineRubric } from './eval/rubric'
 export * from './lint'
 export type * from './ports'
+export { createDefaultRedactor } from './privacy/redactor'
