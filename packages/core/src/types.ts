@@ -1,33 +1,16 @@
 import type { ZodType } from 'zod'
-
-export type FeedbackInput = {
-  source: { kind: string; id?: string }
-  text: string
-}
-
-export type Spec = Record<string, unknown>
-export type HumanGate = Record<string, unknown> & { id: string; runId: string }
-export type HumanDecision =
-  | { type: 'choose'; optionId: string; comment?: string }
-  | { type: 'answer'; text: string }
-  | { type: 'edit'; patch: string }
-  | { type: 'reject'; reason: string }
-export type EvalScore = Record<string, unknown>
-export type RunStatus = string
-export type RunSnapshot = Record<string, unknown> & { id: string; status: RunStatus }
-export type RunEvent = Record<string, unknown>
-export type SpecIssue = { code: string; message: string }
-
-export type RunFailureReason =
-  | 'no_human_gate_handler'
-  | 'invalid_model_output'
-  | 'model_unavailable'
-  | 'concurrent_update'
-
-export type RunResult =
-  | { status: 'completed'; runId: string; spec: Spec; score?: EvalScore }
-  | { status: 'awaiting_human'; runId: string; gate: HumanGate }
-  | { status: 'failed'; runId: string; reason: RunFailureReason; detail?: string }
+import type {
+  EvalScore,
+  FeedbackInput,
+  FeedbackInputInit,
+  HumanDecisionInit,
+  HumanGate,
+  RunEvent,
+  RunResult,
+  RunSnapshot,
+  RunStatus,
+  Spec,
+} from './contracts'
 
 export interface ModelPort {
   generateObject<T>(args: {
@@ -51,7 +34,7 @@ export interface RunStore {
 export type HumanGateHandler = (
   gate: HumanGate,
   ctx: { runId: string; signal?: AbortSignal },
-) => Promise<HumanDecision>
+) => Promise<HumanDecisionInit>
 
 export interface SpecExporter {
   export(spec: Spec, ctx: { runId: string; feedback: FeedbackInput }): Promise<{ refs: string[] }>
@@ -83,10 +66,12 @@ export type ReqPmConfig = {
 }
 
 export interface ReqPmAgent {
-  start(input: { feedback: FeedbackInput }): Promise<RunResult>
-  resume(input: { runId: string; gateId: string; decision: HumanDecision }): Promise<RunResult>
+  start(input: { feedback: FeedbackInputInit }): Promise<RunResult>
+  resume(input: { runId: string; gateId: string; decision: HumanDecisionInit }): Promise<RunResult>
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
-  score(spec: Spec, input?: FeedbackInput): Promise<EvalScore>
-  validate(spec: unknown): { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
+  score(spec: Spec, input?: FeedbackInputInit): Promise<EvalScore>
+  validate(
+    spec: unknown,
+  ): { ok: true; spec: Spec } | { ok: false; issues: { code: string; message: string }[] }
 }
