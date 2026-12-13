@@ -245,7 +245,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 - `sideEffects: false`、`files: ["dist", "README.md", "LICENSE", "CHANGELOG.md"]`、`engines.node >= 22`
 - ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets` + GitHub Actions（タグで core → cli の順に Trusted Publishing。[docs/release.md](docs/release.md)）
 - 公開範囲: このリポジトリは **Public（MIT）**。npm 公共レジストリに公開する（決定済み）。`@kuroko` スコープの取得までは tarball で配る（[§11](#11-現状と公開範囲)）
-- ライセンス: [MIT](LICENSE)。脆弱性の報告窓口・自動チェック・配布物の検査は [§14](#14-セキュリティ)
+- ライセンス: [MIT](LICENSE)。脆弱性の報告窓口は [§14](#14-セキュリティ)
 
 詳細は [docs/package.md](docs/package.md)。
 
@@ -386,25 +386,10 @@ npm に公開されるまでは tarball で配る。GitHub Release の添付フ�
 
 ## 13. ライセンス
 
-[MIT](LICENSE)。配布パッケージ（`@kuroko/core` / `@kuroko/cli`）にも同じ `LICENSE` を同梱する（`packages/*/LICENSE` はルートのコピー。ルートを変えたら各パッケージへもコピーする。CI で差分を検査する）。
+[MIT](LICENSE)。配布パッケージ（`@kuroko/core` / `@kuroko/cli`）にも同梱する。
 
 ---
 
 ## 14. セキュリティ
 
-脆弱性を見つけた場合は、公開の Issue ではなく [SECURITY.md](SECURITY.md) の手順（GitHub Security Advisories の private reporting）で報告してください。報告に実際の顧客データ・個人情報を含めないでください。
-
-モデル・保存先・ログ・アダプタへ何が送られるかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか)。
-
-リポジトリには次の自動チェックを置いている。
-
-| チェック | 設定 |
-|---|---|
-| 依存の更新（npm / GitHub Actions / pre-commit、週次・cooldown 付き） | [.github/dependabot.yml](.github/dependabot.yml) |
-| CodeQL（JavaScript / TypeScript、GitHub Actions） | [.github/workflows/codeql.yml](.github/workflows/codeql.yml) |
-| シークレットスキャン（gitleaks、履歴全体）・`npm audit`（レポートのみ） | [.github/workflows/security.yml](.github/workflows/security.yml) |
-| 依存の差分レビュー（脆弱性・ライセンス、PR のみ） | [.github/workflows/dependency-review.yml](.github/workflows/dependency-review.yml) |
-| 配布物の同梱物（`src` / `test` / `docs` / `.env` を含まない）・install スクリプトがないこと・`repository` などのメタデータ | `package-smoke`（[scripts/package-smoke.mjs](scripts/package-smoke.mjs)。[.github/workflows/ci.yml](.github/workflows/ci.yml)） |
-| 同梱する `LICENSE` がルートと同じか | [.github/workflows/license.yml](.github/workflows/license.yml) |
-
-コミット前にも gitleaks を走らせる場合は、[pre-commit](https://pre-commit.com/) を入れて `pre-commit install` を実行する（設定は [.pre-commit-config.yaml](.pre-commit-config.yaml)）。
+脆弱性は公開の Issue ではなく、[SECURITY.md](SECURITY.md) の手順（GitHub Security Advisories の private reporting）で報告してください。自動チェックの一覧は [docs/package.md §9](docs/package.md#9-cigithub-actions)、モデル・保存先・ログ・アダプタへ何が送られるかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか)。

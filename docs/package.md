@@ -256,7 +256,7 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 - C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
 - D の判断の記録と、公開すると何が見えるかは [release.md §7](release.md#7-公開範囲の判断記録)。残りの作業: `@kuroko` スコープ（npm 組織）の取得と Trusted Publisher の登録（所有者。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)）。`repository` などのメタデータと同梱物・install スクリプトの CI 検査は #9 で追加済み（`package-smoke`）。publish のワークフロー（Trusted Publishing + provenance）は #8 で追加済み
 - どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
-- 各配布パッケージには `LICENSE` を同梱する。`packages/*/LICENSE` はルートの `LICENSE` のコピーで、CI（`.github/workflows/license.yml`）で一致を検査する
+- 各配布パッケージには `LICENSE` を同梱する。`packages/*/LICENSE` はルートの `LICENSE` のコピーで、ルートを変えたら各パッケージへもコピーする。`package-smoke` が tarball 内の `LICENSE` とルートの `LICENSE` のバイト単位の一致を検査する
 
 `.npmrc`（B の場合、リポジトリには置かず利用者側で設定）:
 
@@ -324,7 +324,7 @@ kuroko validate --spec spec.json
 |---|---|---|
 | `ci` | `npm ci` → `lint` → `build` → `typecheck` → `test` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
 | `boundaries` | `npm run boundaries`: dependency-cruiser による依存方向の検査と、`tests/boundaries.test.ts`（違反フィクスチャで dependency-cruiser と Biome のコア純度ルールが fail すること・誤検知しないこと、core に `bin` がないこと）。Node 24 | PR / main |
-| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物（`dist`・README・LICENSE・CHANGELOG・package.json だけで、`src` / `test` / `docs` / `.env` を含まない）、tarball の package.json（install スクリプト（`preinstall` / `install` / `postinstall` / `prepare` など）がない・`license` が MIT・`repository` / `bugs` / `homepage` がある）、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
+| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物（`dist`・README・LICENSE・CHANGELOG・package.json だけで、`src` / `test` / `docs` / `.env` を含まない。`LICENSE` はルートとバイト単位で一致）、tarball の package.json（install スクリプト（`preinstall` / `install` / `postinstall` / `prepare` など）がない・`license` が MIT・`repository` / `bugs` / `homepage` がある）、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
 | `examples-smoke` | `ci` の tarball を、一時ディレクトリにコピーした `examples/*` に入れ、モックのモデルで実行する（`scripts/examples-smoke.mjs`。ローカル依存がないこと・型チェック・Spec の出力・CLI の `spec` と `validate`）。Node 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、base ブランチの `baseline.json` との差分を PR コメント（baseline はまだないため回帰は `skipped`）。ゲートが fail なら fail（`.github/workflows/eval.yml`） | PR |
 | `release` | タグ `v*` で build（全検査・pack。tarball の sha256 を記録）→ smoke（tarball で package-smoke / examples-smoke）→ publish（sha256 を照合し、OIDC + provenance で core → cli）→ GitHub Release に tarball を添付。`workflow_dispatch` は別ジョブで publish のドライラン（OIDC なし）（`.github/workflows/release.yml`。[release.md](release.md)） | タグ / 手動 |
@@ -338,11 +338,12 @@ kuroko validate --spec spec.json
 | ワークフロー | 内容 | トリガ |
 |---|---|---|
 | `codeql.yml` | CodeQL（`javascript-typescript` / `actions`）。結果は Security タブ | PR / main / 週次 |
-| `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。`npm audit --omit=dev`（レポートのみ、fail しない） | PR / main / 週次 |
+| `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。CI の gitleaks の版と `.pre-commit-config.yaml` の rev が一致するかも確かめる。`npm audit --omit=dev`（レポートのみ、fail しない） | PR / main / 週次 |
 | `dependency-review.yml` | PR で追加・更新される依存の脆弱性とライセンス（許可リスト方式）を検査 | PR |
-| `license.yml` | `packages/*/LICENSE` がルートの `LICENSE` と一致するか | PR / main |
 
 依存の更新は Dependabot（`.github/dependabot.yml`）。npm / GitHub Actions / pre-commit を週次で、cooldown（既定 7 日、npm の major は 30 日）を付けて取り込む。
+
+コミット前にも gitleaks を走らせる場合は、[pre-commit](https://pre-commit.com/) を入れて `pre-commit install` を実行する（設定は `.pre-commit-config.yaml`）。
 
 ---
 
