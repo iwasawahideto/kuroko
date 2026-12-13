@@ -19,6 +19,12 @@ export function inMemoryStore(): RunStore {
       if (runs.has(snapshot.id)) {
         throw new KurokoError('version_conflict', `run "${snapshot.id}" already exists`)
       }
+      if (snapshot.version !== 1) {
+        throw new KurokoError(
+          'version_conflict',
+          `a new run must start at version 1, got ${snapshot.version}`,
+        )
+      }
       runs.set(snapshot.id, {
         snapshot: withoutEvents(snapshot),
         events: structuredClone(snapshot.events),
@@ -55,6 +61,9 @@ export function inMemoryStore(): RunStore {
 
     async list(filter: RunListFilter = {}) {
       const since = filter.since === undefined ? undefined : Date.parse(filter.since)
+      if (Number.isNaN(since)) {
+        throw new KurokoError('invalid_input', `since must be a date-time, got "${filter.since}"`)
+      }
       return [...runs.values()]
         .filter(({ snapshot }) => filter.status === undefined || snapshot.status === filter.status)
         .filter(({ snapshot }) => since === undefined || Date.parse(snapshot.updatedAt) >= since)

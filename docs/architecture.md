@@ -812,7 +812,7 @@ interface Redactor { redact(text: string): string | Promise<string> }   // 保�
 
 | メソッド | 責務 |
 |---|---|
-| `create` | `version: 1` の snapshot を新規保存し、`snapshot.events` を初期のイベント列にする。同じ `id` があれば `KurokoError('version_conflict')` |
+| `create` | `version: 1` の snapshot を新規保存し、`snapshot.events` を初期のイベント列にする。同じ `id` があるか `version` が 1 でなければ `KurokoError('version_conflict')` |
 | `save` | 呼び出し側が `snapshot.version = expectedVersion + 1` を詰めて渡す。store は保存済みの `version` が `expectedVersion` と一致するときだけ置き換え、一致しなければ `KurokoError('version_conflict')`。**`snapshot.events` は無視し、イベント列は store 側のもの（`appendEvent` の結果）を正とする** |
 | `appendEvent` | イベントを末尾に追記する。`version` は変えない |
 | `load` | 返す snapshot の `events` には `appendEvent` で追記済みのものをすべて含める |
@@ -840,7 +840,7 @@ interface ReqPmConfig {
 ### 6.3 アダプタ
 
 - `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@5 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError` を `invalid_model_output`、`isRetryable === true` を持つ `Error`（`APICallError` の 429・5xx、ゲートウェイの `GatewayError` など。クラスではなく構造で判定する）と `TimeoutError` を `model_unavailable` に変換する。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateObject` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateObject` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）。429 などの応答ヘッダに `retry-after-ms` または `retry-after`（秒数か HTTP 日付）があれば、ミリ秒に直して `KurokoError` の `retryAfterMs` に入れる。公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
-- `adapters/memory`（core 同梱・サブパス公開）: `inMemoryStore()`。テスト・ローカル実行用で、プロセス内の `Map` に保存し永続化しない（README に明記）。上の `RunStore` の責務どおりに動く（`create` の重複・`save` の版の不一致と `snapshot.version !== expectedVersion + 1` は `version_conflict`、`appendEvent` は版を変えず、`save` は `events` を無視する）。出し入れのたびに `structuredClone` で複製し、呼び出し側とオブジェクトを共有しない。`list({ since })` は `updatedAt` が `since` 以降の run を返す
+- `adapters/memory`（core 同梱・サブパス公開）: `inMemoryStore()`。テスト・ローカル実行用で、プロセス内の `Map` に保存し永続化しない（README に明記）。上の `RunStore` の責務どおりに動く（`create` の重複と `version !== 1`・`save` の版の不一致と `snapshot.version !== expectedVersion + 1` は `version_conflict`、`appendEvent` は版を変えず、`save` は `events` を無視する）。出し入れのたびに `structuredClone` で複製し、呼び出し側とオブジェクトを共有しない。`list({ since })` は `updatedAt` が `since` 以降の run を返す（`since` が日時として読めなければ `KurokoError('invalid_input')`）
 - `testing`（core 同梱・サブパス公開）: `createFakeModel()` と、Phase 1 の仮のゲートハンドラ `autoApprove()`。`autoApprove()` は推奨の選択肢を `choose` する（`decidedBy: 'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info` など）は選ばずに `undefined` を返す（§7.1 の「`risk` は自動選択しない」）
 - `packages/cli`（別パッケージ）: 対話ゲートとファイル入出力。§6.4
 - 将来 `packages/adapters/*`: Slack 承認、GitHub Issue 起票、Redis/Postgres の Store。**コアのポートを実装するだけ**で追加でき、コア側の変更を必要としない

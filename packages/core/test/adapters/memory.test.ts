@@ -43,6 +43,12 @@ const describeRunStoreContract = (name: string, createStore: () => RunStore) => 
       await expectCode(store.create(snapshot()), 'version_conflict')
     })
 
+    it('rejects a create whose version is not 1 as version_conflict', async () => {
+      const store = createStore()
+      await expectCode(store.create(snapshot({ version: 2 })), 'version_conflict')
+      await expect(store.load('run-1')).resolves.toBeNull()
+    })
+
     it('saves only when the stored version matches expectedVersion', async () => {
       const store = createStore()
       await store.create(snapshot())
@@ -119,6 +125,10 @@ const describeRunStoreContract = (name: string, createStore: () => RunStore) => 
       expect((await store.list({ since: '2026-12-02T00:00:00+09:00' })).map((r) => r.id)).toEqual([
         'run-2',
       ])
+    })
+
+    it('rejects a since that is not a date-time as invalid_input', async () => {
+      await expectCode(createStore().list({ since: 'yesterday' }), 'invalid_input')
     })
   })
 }
