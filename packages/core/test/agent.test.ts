@@ -65,6 +65,7 @@ describe('createReqPmAgent', () => {
         idGenerator: { next: () => 'id' },
         judgeModel: model,
         maxHumanGates: 5,
+        gateTimeout: { afterMs: 60_000, defaultOnTimeout: 'recommended' },
       }),
     ).not.toThrow()
   })
@@ -82,16 +83,15 @@ describe('createReqPmAgent', () => {
     expectConfigError({ model, store, logger: { info: () => {} } })
     expectConfigError({ model, store, maxHumanGates: 0 })
     expectConfigError({ model, store, maxHumanGates: 1.5 })
+    expectConfigError({ model, store, gateTimeout: { afterMs: 0 } })
+    expectConfigError({ model, store, gateTimeout: { afterMs: 1000, defaultOnTimeout: 'approve' } })
+    expectConfigError({ model, store, gateTimeout: 'soon' })
     expectConfigError({ model, store, rubric: { ...rubricInit(), dimensions: [] } })
   })
 
-  it('rejects resume() and score() with not_implemented without calling the model', async () => {
+  it('rejects score() with not_implemented without calling the model', async () => {
     const generateObject = vi.spyOn(model, 'generateObject')
     const agent = createReqPmAgent({ model, store })
-    await expectKurokoError(
-      agent.resume({ runId: 'r', gateId: 'g', decision: { type: 'choose', optionId: 'A' } }),
-      'not_implemented',
-    )
     await expectKurokoError(agent.score(spec()), 'not_implemented')
     expect(generateObject).not.toHaveBeenCalled()
   })

@@ -1,10 +1,4 @@
-import type {
-  CritiqueFinding,
-  DecisionRecord,
-  FeedbackSource,
-  SpecDraft,
-  TriageResult,
-} from '../../contracts'
+import type { CritiqueFinding, FeedbackSource, SpecDraft, TriageResult } from '../../contracts'
 import { generateStructured, type ModelFailureReason } from '../../pipeline/generate'
 import type { Clock, Logger, ModelPort } from '../../ports'
 import { buildRepairPrompt, type OutputLanguage } from '../boundary'
@@ -14,6 +8,7 @@ import {
   PM_PROMPT_VERSION,
   PM_SYSTEM_PROMPT,
   PM_TEMPERATURE,
+  type PmDecision,
   type PmRevision,
 } from './prompts'
 import { PmModelOutput } from './schema'
@@ -39,8 +34,8 @@ export interface PmInput {
   language: OutputLanguage
   inputHash: string
   ids: DraftIds
-  decisions?: readonly DecisionRecord[]
-  revision?: { previous: PmModelOutput; findings: readonly CritiqueFinding[] }
+  decisions?: readonly PmDecision[]
+  revision?: { previous: unknown; findings: readonly CritiqueFinding[] }
 }
 
 export interface PmMeta {

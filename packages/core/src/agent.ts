@@ -9,6 +9,7 @@ import {
 } from './contracts'
 import { KurokoError, notImplemented } from './errors'
 import { type SpecValidationResult, validateSpec } from './lint/validate'
+import type { GateTimeoutConfig } from './pipeline/gates'
 import { createRunner } from './pipeline/runner'
 import type {
   Clock,
@@ -40,12 +41,28 @@ export interface ReqPmConfig {
   judgeModel?: ModelPort
   /** 1 run あたりに開く人間ゲートの数の上限（既定 3） */
   maxHumanGates?: number
+  /** ゲートの回答期限。未指定なら期限なし。期限切れは failed（gate_timeout）で、defaultOnTimeout: 'recommended' のときだけ推奨を自動で選ぶ（risk ゲートは選ばない） */
+  gateTimeout?: GateTimeoutConfig
+}
+
+export type { GateTimeoutConfig }
+
+export interface ResumeInput {
+  runId: string
+  gateId: string
+  decision: HumanDecisionInit
+  /** 元のフィードバック。needs_input のゲートに回答するとき（再 Intake）は必須。inputHash が一致しなければ invalid_input */
+  feedback?: FeedbackInputInit
+  signal?: AbortSignal
 }
 
 export interface ReqPmAgent {
   /** signal で中断すると、モデル呼び出しと待機を止めて中断理由を投げる。run は最後のチェックポイントのまま残る */
   start(input: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult>
-  resume(input: { runId: string; gateId: string; decision: HumanDecisionInit }): Promise<RunResult>
+  /** 同じ gateId に同じ決定を何度送っても1回だけ適用する。適用済みのゲートへの異なる決定と、終了した run への決定は version_conflict */
+  resume(input: ResumeInput): Promise<RunResult>
+  /** 回答期限を過ぎたゲートを処理する。期限前・期限なしなら何もせず現在の結果を返す */
+  expire(input: { runId: string; signal?: AbortSignal }): Promise<RunResult>
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
   score(spec: Spec, input?: FeedbackInputInit): Promise<EvalScore>
@@ -93,6 +110,18 @@ function assertValidConfig(config: unknown): asserts config is ReqPmConfig {
   ) {
     fail('config.maxHumanGates must be a positive integer')
   }
+  if (c.gateTimeout !== undefined) {
+    const timeout = c.gateTimeout as Record<string, unknown>
+    if (
+      !isObject(timeout) ||
+      !(Number.isInteger(timeout.afterMs) && (timeout.afterMs as number) > 0) ||
+      (timeout.defaultOnTimeout !== undefined && timeout.defaultOnTimeout !== 'recommended')
+    ) {
+      fail(
+        "config.gateTimeout must be { afterMs: positive integer, defaultOnTimeout?: 'recommended' }",
+      )
+    }
+  }
   if (c.rubric !== undefined && !Rubric.safeParse(c.rubric).success) {
     fail('config.rubric is invalid; build it with defineRubric()')
   }
@@ -117,10 +146,12 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     ...(config.onHumanGate && { onHumanGate: config.onHumanGate }),
     ...(config.redactor && { redactor: config.redactor }),
     ...(config.logger && { logger: config.logger }),
+    ...(config.gateTimeout && { gateTimeout: config.gateTimeout }),
   })
   return {
     start: (input) => runner.start(input),
-    resume: pending('resume'),
+    resume: (input) => runner.resume(input),
+    expire: (input) => runner.expire(input),
     cancel: (input) => runner.cancel(input),
     getRun: (runId) => runner.getRun(runId),
     score: pending('score'),

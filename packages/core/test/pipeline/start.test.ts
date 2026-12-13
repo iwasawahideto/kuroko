@@ -265,32 +265,46 @@ describe('start(): human gates', () => {
   })
 
   it.each([
-    ['choose revise', { type: 'choose', optionId: 'revise' } as const],
-    ['answer', { type: 'answer', text: 'A1 は正しい' } as const],
-    ['edit', { type: 'edit', patch: '{}' } as const],
-  ])(
-    'records a %s decision and keeps waiting because applying it is left to resume()',
-    async (_, decision) => {
-      const { agent, logger } = setup(
-        [
-          intakeOf('synthetic-01'),
-          pmOf('synthetic-01', { inferredAssumption: true }),
-          noFindings(),
-        ],
-        { onHumanGate: async () => decision },
-      )
-      const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'awaiting_human')
-      const run = await agent.getRun(result.runId)
-      expect(run.status).toBe('awaiting_human')
-      expect(run.gate).toEqual(result.gate)
-      expect(run.decisions.map((d) => [d.gateId, d.decision.type])).toEqual([
-        [result.gate.id, decision.type],
-      ])
-      expect(logger.entries.map((e) => e.msg)).toContain(
-        'human decision recorded; applying it is left to resume()',
-      )
-    },
-  )
+    ['choose revise', { type: 'choose', optionId: 'revise', comment: 'A1 を外して' } as const],
+    ['answer', { type: 'answer', text: 'A1 は正しくない' } as const],
+  ])('applies a %s decision from the handler right away', async (_, decision) => {
+    const { agent, model } = setup(
+      [
+        intakeOf('synthetic-01'),
+        pmOf('synthetic-01', { inferredAssumption: true }),
+        noFindings(),
+        pmOf('synthetic-01'),
+        noFindings(),
+      ],
+      { onHumanGate: async () => decision },
+    )
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+    expect(result.spec.version).toBe(2)
+    expect(model.calls[3]?.prompt).toContain('The product team made these decisions')
+    const run = await agent.getRun(result.runId)
+    expect(run.decisions.map((d) => [d.gateId, d.decision.type])).toEqual([['id-2', decision.type]])
+    expect(run.events.map((e) => e.type).slice(-7)).toEqual([
+      'gate_opened',
+      'gate_decided',
+      'stage_started',
+      'spec_revised',
+      'stage_started',
+      'critique_recorded',
+      'run_completed',
+    ])
+  })
+
+  it('rejects an edit from the handler that is not a valid spec and keeps the checkpoint', async () => {
+    const { agent, store } = setup(
+      [intakeOf('synthetic-01'), pmOf('synthetic-01', { inferredAssumption: true }), noFindings()],
+      { onHumanGate: async () => ({ type: 'edit', patch: '{}' }) },
+    )
+    await expect(agent.start({ feedback: csv().feedback })).rejects.toMatchObject({
+      code: 'invalid_human_decision',
+    })
+    const run = await store.load('id-1')
+    expect(run).toMatchObject({ status: 'awaiting_human', decisions: [] })
+  })
 
   it('hands the handler a copy of the gate so that changing it does not change the run', async () => {
     const { agent } = setup(
@@ -392,17 +406,23 @@ describe('start(): insufficient feedback', () => {
     expect(result).toMatchObject({ status: 'cancelled', reason: 'spam' })
   })
 
-  it('records an answer and keeps waiting because re-intake is left to resume()', async () => {
-    const { agent } = setup([intakeOf('synthetic-04')], {
-      onHumanGate: async () => ({ type: 'answer', text: 'CSV の出力画面です' }),
-    })
+  it('re-runs intake with the answer and continues to the spec', async () => {
+    const answer = csv().feedback.text
+    const { agent, model } = setup(
+      [intakeOf('synthetic-04'), intakeOf('synthetic-01'), pmOf('synthetic-01'), noFindings()],
+      { onHumanGate: async () => ({ type: 'answer', text: answer }) },
+    )
     const result = expectStatus(
       await agent.start({ feedback: sample('synthetic-04').feedback }),
-      'awaiting_human',
+      'completed',
     )
+    expect(model.calls[1]?.prompt).toContain('なんか使いにくい')
+    expect(model.calls[1]?.prompt).toContain('追加情報（人間ゲートでの回答）:')
+    expect(model.calls[1]?.prompt).toContain('日本語の列がすべて文字化けします')
     const run = await agent.getRun(result.runId)
-    expect(run.status).toBe('needs_input')
-    expect(run.decisions).toHaveLength(1)
+    expect(run.attempts).toEqual({ intake: 2, pm: 1, critic: 1 })
+    expect(result.spec.provenance.intakeVersion).toBe(2)
+    expect(run.triage?.facts.map((f) => f.id)).toEqual(['F1', 'F2', 'F3'])
   })
 })
 

@@ -1,8 +1,10 @@
 export {
   createReqPmAgent,
   DEFAULT_MAX_HUMAN_GATES,
+  type GateTimeoutConfig,
   type ReqPmAgent,
   type ReqPmConfig,
+  type ResumeInput,
 } from './agent'
 export * from './contracts'
 export { isKurokoError, KUROKO_ERROR_CODES, KurokoError, type KurokoErrorCode } from './errors'

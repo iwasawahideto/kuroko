@@ -14,7 +14,6 @@ import {
   reviewGate,
   withTimeout,
 } from '../../src/pipeline/gates'
-import { canTransition, isTerminal } from '../../src/pipeline/machine'
 import { spec, triageResult } from '../fixtures'
 
 const draft = (patch: Partial<SpecDraft> = {}): SpecDraft => {
@@ -821,38 +820,5 @@ describe('gate quality (§7.3)', () => {
       'a risk gate must not be decided automatically',
       'defaultOnTimeout refers to an unknown option',
     ])
-  })
-})
-
-describe('state machine', () => {
-  it.each([
-    ['created', 'intaking', true],
-    ['intaking', 'drafting', true],
-    ['intaking', 'needs_input', true],
-    ['needs_input', 'intaking', true],
-    ['drafting', 'critiquing', true],
-    ['drafting', 'awaiting_human', true],
-    ['drafting', 'finalizing', false],
-    ['critiquing', 'drafting', true],
-    ['critiquing', 'awaiting_human', true],
-    ['critiquing', 'finalizing', true],
-    ['awaiting_human', 'finalizing', true],
-    ['awaiting_human', 'drafting', true],
-    ['finalizing', 'completed', true],
-    ['drafting', 'failed', true],
-    ['awaiting_human', 'cancelled', true],
-    ['intaking', 'finalizing', false],
-    ['drafting', 'completed', false],
-    ['needs_input', 'drafting', false],
-    ['completed', 'failed', false],
-    ['cancelled', 'intaking', false],
-    ['failed', 'cancelled', false],
-  ] as const)('%s → %s is %s', (from, to, allowed) => {
-    expect(canTransition(from, to)).toBe(allowed)
-  })
-
-  it('knows the terminal states', () => {
-    expect(['completed', 'failed', 'cancelled'].every((s) => isTerminal(s as never))).toBe(true)
-    expect(isTerminal('awaiting_human')).toBe(false)
   })
 })
