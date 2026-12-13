@@ -76,6 +76,7 @@ type Messages = {
   blockingQuestions: (ids: string) => string
   blockingUnknowns: (count: number) => string
   highFindings: (ids: string) => string
+  revisionFailed: (ids: string) => string
   lowConfidence: (confidence: number) => string
   unconfirmed: (ids: string) => string
   risk: (terms: string) => string
@@ -106,6 +107,7 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     blockingQuestions: (ids) => `未確定事項（${ids}）が決まっていない`,
     blockingUnknowns: (count) => `Intake で確認が必要な点が ${count} 件ある`,
     highFindings: (ids) => `Spec Critic の重大な指摘（${ids}）が2周で解消しなかった`,
+    revisionFailed: (ids) => `Spec Critic の指摘（${ids}）を反映した改稿が作れなかった`,
     lowConfidence: (confidence) => `Intake の確からしさが低い（${confidence}）`,
     unconfirmed: (ids) => `推測の前提（${ids}）が確認されていない`,
     risk: (terms) => `課金・認証・個人情報・不可逆操作に関わる語（${terms}）を含む`,
@@ -116,7 +118,7 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     approve: 'この草案で確定する',
     approveAsIs: '現在の草案のまま Spec を確定する',
     approveAssumptions: (ids) => `推測の前提（${ids}）を関係者が確認したものとして確定する`,
-    approveWithFindings: '重大な指摘は解消しないまま残る',
+    approveWithFindings: 'Spec Critic の指摘は解消しないまま残る',
     revise: '差し戻して作り直す',
     reviseConsequences: '指示をもとに PM が草案を作り直し、もう一度レビューする',
     separator: '、',
@@ -134,6 +136,7 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     blockingQuestions: (ids) => `open questions ${ids} are not answered`,
     blockingUnknowns: (count) => `intake raised ${count} question(s) that must be answered`,
     highFindings: (ids) => `high-severity critic findings ${ids} remain after two rounds`,
+    revisionFailed: (ids) => `the revision for critic findings ${ids} could not be produced`,
     lowConfidence: (confidence) => `intake confidence is low (${confidence})`,
     unconfirmed: (ids) => `inferred assumptions ${ids} are not confirmed`,
     risk: (terms) => `it mentions billing, auth, personal data or irreversible actions (${terms})`,
@@ -144,7 +147,7 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     approve: 'Finalize this draft',
     approveAsIs: 'The current draft becomes the spec as it is',
     approveAssumptions: (ids) => `Assumptions ${ids} are treated as confirmed by a stakeholder`,
-    approveWithFindings: 'The high-severity findings stay unresolved',
+    approveWithFindings: 'The critic findings stay unresolved',
     revise: 'Send it back for revision',
     reviseConsequences: 'The PM revises the draft from your instructions and it is reviewed again',
     separator: ', ',
@@ -180,6 +183,7 @@ export interface ReviewGateInput {
   triage: TriageResult
   critique: CritiqueReport
   language: OutputLanguage
+  revisionFailed?: boolean
 }
 
 const ids = (m: Messages, items: readonly { id: string }[]) =>
@@ -190,11 +194,14 @@ export const reviewGate = ({
   triage,
   critique,
   language,
+  revisionFailed = false,
 }: ReviewGateInput): GateCandidate | null => {
   const m = MESSAGES[language]
   const blockingQuestions = draft.openQuestions.filter((q) => q.blocking)
   const blockingUnknowns = triage.unknowns.filter((u) => u.blocking)
-  const highFindings = critique.findings.filter((f) => f.severity === 'high')
+  const unresolved = critique.findings.filter(
+    (f) => f.severity === 'high' || (revisionFailed && f.severity === 'medium'),
+  )
   const lowConfidence = triage.confidence < LOW_CONFIDENCE_THRESHOLD
   const unconfirmed = draft.assumptions.filter((a) => a.needsConfirmation)
   const riskTerms = detectRiskTerms(draft, triage)
@@ -202,7 +209,9 @@ export const reviewGate = ({
   const reasons = [
     ...(blockingQuestions.length > 0 ? [m.blockingQuestions(ids(m, blockingQuestions))] : []),
     ...(blockingUnknowns.length > 0 ? [m.blockingUnknowns(blockingUnknowns.length)] : []),
-    ...(highFindings.length > 0 ? [m.highFindings(ids(m, highFindings))] : []),
+    ...(unresolved.length > 0
+      ? [(revisionFailed ? m.revisionFailed : m.highFindings)(ids(m, unresolved))]
+      : []),
     ...(lowConfidence ? [m.lowConfidence(triage.confidence)] : []),
     ...(unconfirmed.length > 0 ? [m.unconfirmed(ids(m, unconfirmed))] : []),
     ...(riskTerms.length > 0 ? [m.risk(riskTerms.join(m.separator))] : []),
@@ -228,13 +237,13 @@ export const reviewGate = ({
   const kind: HumanGate['kind'] =
     riskTerms.length > 0
       ? 'risk'
-      : highFindings.some((f) => f.aspect === 'contradiction')
+      : unresolved.some((f) => f.aspect === 'contradiction')
         ? 'conflict'
         : 'decision'
-  const recommendRevise = highFindings.length > 0 || lowConfidence
+  const recommendRevise = unresolved.length > 0 || lowConfidence
   const approveConsequences = [
     unconfirmed.length > 0 ? m.approveAssumptions(ids(m, unconfirmed)) : m.approveAsIs,
-    ...(highFindings.length > 0 ? [m.approveWithFindings] : []),
+    ...(unresolved.length > 0 ? [m.approveWithFindings] : []),
   ]
   const options: HumanGateOption[] = [
     {
@@ -250,7 +259,7 @@ export const reviewGate = ({
       recommended: recommendRevise,
     },
   ]
-  const findingLines = highFindings.map((f: CritiqueFinding) => `${f.id}: ${f.message}`)
+  const findingLines = unresolved.map((f: CritiqueFinding) => `${f.id}: ${f.message}`)
   return {
     kind,
     blocking: true,

@@ -407,6 +407,7 @@ export function createRunner(deps: RunnerDeps) {
     let issues = first.issues
     let pmModelId = first.meta.modelId
     let critique: CritiqueReport | undefined
+    let revisionFailed = false
     for (let round = 1; ; round++) {
       await rec.update({ attempts: { ...attempts(), critic: attempts().critic + 1 } }, 'critiquing')
       await rec.event('stage_started', { stage: 'critic', round })
@@ -432,22 +433,41 @@ export function createRunner(deps: RunnerDeps) {
         },
         { promptVersion: CRITIC_PROMPT_VERSION, modelId: reviewed.meta.modelId },
       )
-      if (report.findings.length === 0 || round >= MAX_CRITIC_ROUNDS) break
+      const needsRevision = report.findings.some((f) => f.severity !== 'low')
+      if (!needsRevision || round >= MAX_CRITIC_ROUNDS) break
 
       await rec.update({ attempts: { ...attempts(), pm: attempts().pm + 1 } }, 'drafting')
       await rec.event('stage_started', { stage: 'pm', round })
-      const revised = await handlePm(
-        rec,
-        await draftSpec(
-          {
-            ...pmInput,
-            ids: ids(draft.version + 1),
-            revision: { previous: output, findings: report.findings },
-          },
-          agentDeps(deps.model, signal),
-        ),
+      const revised = await draftSpec(
+        {
+          ...pmInput,
+          ids: ids(draft.version + 1),
+          revision: { previous: output, findings: report.findings },
+        },
+        agentDeps(deps.model, signal),
       )
-      if (!('kind' in revised)) return revised
+      if (revised.kind !== 'drafted') {
+        await rec.event(
+          'stage_completed',
+          {
+            stage: 'pm',
+            round,
+            outcome: revised.kind,
+            modelCalls: revised.meta.modelCalls,
+            ...(revised.kind === 'rejected'
+              ? { issues: revised.issues.map((issue) => issue.code) }
+              : { reason: revised.reason }),
+          },
+          { promptVersion: revised.meta.promptVersion },
+        )
+        logger?.warn('revision failed; the previous draft goes to review', {
+          runId: rec.snapshot.id,
+          round,
+          outcome: revised.kind,
+        })
+        revisionFailed = true
+        break
+      }
       draft = revised.draft
       output = revised.output
       issues = revised.issues
@@ -468,7 +488,7 @@ export function createRunner(deps: RunnerDeps) {
     }
 
     const state: DraftState = { triage, draft, pmModelId }
-    const candidate = reviewGate({ draft, triage, critique, language })
+    const candidate = reviewGate({ draft, triage, critique, language, revisionFailed })
     if (!candidate) return finalize(rec, input, state)
     return openGate(rec, input, candidate, 'awaiting_human', state)
   }

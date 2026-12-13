@@ -163,7 +163,7 @@ PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal
 
 - プロンプトに渡すのは Triage の `facts`（`statement` と引用）・`problems`・`expectedOutcomes`・`requestedSolutions`・`outOfScopeHints`・`affectedSegments` と、`unknowns` の問い（`question` / `blocking` だけ）。`summary`・`confidence`・`sentiment`・`offset` は渡さない（§3.1.1 のとおり、モデルが書いた記述を根拠に使わないため）。データは Intake と同じ方式のデータ境界（`triage_` / `spec_draft_` / `critique_` / `draft_issues_` / `human_decisions_` に `inputHash` の先頭12桁を付けたタグ）で囲み、どのブロックでも全種類のタグに見える文字列を `＜` に置き換える。出力言語は `detectLanguage(source.locale, 原文)` で決め、プロンプトに明示する
 - モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` に `requestedSolutionDecisions: { solutionId; adopted; rationaleId }[]` を足し、ID の一意性と `testPlan` の参照の superRefine を掛け直したもの。`schemaVersion` / `specId` / `version` / `traceability` / `provenance` はモデルに書かせない。`traceability.factIds` は AC の `factIds` の和集合（出現順・重複なし）、`feedbackIds` は `[source.id ?? runId]`
-- 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED`（SpecLint では warning）、`priorityRules` が3件未満（`PRIORITY_RULES_TOO_FEW`）、`title` / `problemStatement` 以外の文字列フィールドが200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返し、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。ブロッキングでない warning / info は Critic に渡す
+- 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED`（SpecLint では warning）、`priorityRules` が3件未満（`PRIORITY_RULES_TOO_FEW`）、`title` / `problemStatement` 以外の文字列フィールドが200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返す。最初の草案なら、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。Critic の指摘を受けた作り直しなら、直前の草案のままゲートに回す（§4.5）。ブロッキングでない warning / info は Critic に渡す
 - 顧客提案（`requestedSolutions`）は、すべてについて `requestedSolutionDecisions` に採否を1件ずつ書かせる。採用しないなら `rationaleId` は理由を書いた `outOfScope` の ID、採用するなら `priorityRules` か `outOfScope` の ID。採否は Spec の契約に含めず、`stage_completed`（PM）/ `spec_revised` イベントの `payload.requestedSolutionDecisions` に残す
 - 文章量（`problemStatement` 400字・`title` 120字）はスキーマで検査し、違反はスキーマの修復リトライ（§11）に回す
 
@@ -195,7 +195,7 @@ Critic は内部関数 `critiqueSpec(input, deps)` として、PM とは別の�
 | `created` | 実行レコード作成済み | `intaking` |
 | `intaking` | 原文の構造化中 | `needs_input` / `drafting` / `failed` |
 | `needs_input` | 顧客・PM への追加質問待ち（人間ゲート kind=`missing_info`） | `intaking` / `cancelled` |
-| `drafting` | Spec 草案の生成中 | `critiquing` / `failed` |
+| `drafting` | Spec 草案の生成中 | `critiquing` / `awaiting_human`（Critic の指摘を受けた改稿に失敗し、直前の草案でゲートを開く）/ `failed` |
 | `critiquing` | Spec Critic 実行中 | `drafting`（修正）/ `awaiting_human` / `finalizing` |
 | `awaiting_human` | 方針判断のゲートで停止中 | `drafting` / `finalizing` / `cancelled` |
 | `finalizing` | 承認済み Spec の確定・整形・採点 | `completed` / `failed` |
@@ -214,6 +214,7 @@ stateDiagram-v2
   drafting --> critiquing
   critiquing --> drafting: 修正必要
   critiquing --> awaiting_human: ゲート条件
+  drafting --> awaiting_human: 改稿に失敗
   awaiting_human --> drafting: 修正指示
   awaiting_human --> finalizing: 承認
   awaiting_human --> cancelled: 却下
@@ -286,7 +287,8 @@ Zod 定義は §5.6。
 
 1. `FeedbackInput` を検証する（不正なら `KurokoError('invalid_input')` を投げ、run は作らない）。`runId` は `IdGenerator`、時刻は `Clock` から取る（既定は `crypto.randomUUID()` と `new Date()`）。`status: 'created'` の snapshot を `create` する。保存する入力は `StoredFeedbackInput`（`source` と `attachments`。原文と `meta` は保存しない）と `inputHash`
 2. `intaking` で `runIntake` を呼ぶ。`insufficient` なら `missing_info` ゲート（blocking の質問を並べたもの）を開いて `needs_input` で止まる。このとき不完全な Triage は `RunSnapshot.triage`（`TriageResult` 型）に入らないため保存しない
-3. `drafting` で `draftSpec`（§3.2.1）。`critiquing` で `critiqueSpec`（§3.3.1）。指摘が1件でもあれば PM が指摘を受けて草案を作り直し（`version` を +1、`spec_revised`）、もう一度 Critic にかける。Critic は最大2周（`MAX_CRITIC_ROUNDS`）。2周目の後に残った medium / low は確定を止めない（`snapshot.critique` に残る）
+3. `drafting` で `draftSpec`（§3.2.1）。最初の草案が再生成の後も検査を通らなければ `failed`（`invalid_model_output`）。`critiquing` で `critiqueSpec`（§3.3.1）。medium か high の指摘があれば PM が指摘を受けて草案を作り直し（`version` を +1、`spec_revised`）、もう一度 Critic にかける。low だけなら作り直さない。Critic は最大2周（`MAX_CRITIC_ROUNDS`）。2周目の後に残った medium / low は確定を止めない（`snapshot.critique` に残る）
+   - 作り直しが `rejected`（再生成の後も検査を通らない）か `failed`（モデルの失敗）なら、run を `failed` にせず、直前の草案（Critic が見たもの）を `specDraft` に残したまま 4 の判定に回す。このとき Critic の medium / high の指摘は未解決としてゲートに載る（下の表）。`stage_completed` に `{ stage: 'pm', round, outcome: 'rejected' | 'failed' }` を残す
 4. 停止条件（§7.1）を判定する。当たらなければ `finalizing` → `completed`。確定時に `provenance`（`runId`・`intakeVersion = attempts.intake`・最後に草案を書いた PM のモデル ID・`promptVersion = PM_PROMPT_VERSION`・`createdAt`）を埋め、`validateSpec(spec, { triage, feedback })` を通す
 5. 当たればゲートを1つ作り（`id` は `IdGenerator`）、`awaiting_human` を保存してから `onHumanGate` を呼ぶ
 
@@ -296,8 +298,8 @@ Zod 定義は §5.6。
 |---|---|---|
 | blocking な `openQuestions`、または Triage の blocking な `unknowns` がある（§7.1 #2、§4.2 不変条件1） | `missing_info` | なし（自由回答）。他の条件が重なってもこの kind にし、確定の選択肢は出さない |
 | 課金・認証・個人情報・不可逆操作に関わる語を、草案（`title` / `problemStatement` / `goals` / AC / `constraints` / `affectedAreas`）か Triage の事実に含む（§7.1 #5。語の一覧は内部定数） | `risk` | `approve` / `revise` |
-| Critic の high が2周後も残り、その中に `contradiction` がある（#3, #8） | `conflict` | `approve` / `revise`（`revise` を推奨） |
-| Critic の high が2周後も残る（#8）、Intake の confidence < 0.6（#6）、`needsConfirmation: true` の仮定がある（§4.2 不変条件1） | `decision` | `approve` / `revise`（high か低 confidence があれば `revise`、仮定だけなら `approve` を推奨） |
+| 未解決の指摘（2周後も残った high、または改稿に失敗したときの medium / high）の中に `contradiction` がある（#3, #8） | `conflict` | `approve` / `revise`（`revise` を推奨） |
+| 未解決の指摘がある（#8）、Intake の confidence < 0.6（#6）、`needsConfirmation: true` の仮定がある（§4.2 不変条件1） | `decision` | `approve` / `revise`（未解決の指摘か低 confidence があれば `revise`、仮定だけなら `approve` を推奨） |
 
 #1（方針の分岐）と #4（触ってはいけない範囲）の専用の検出器は持たず、PM の blocking な `openQuestions` と Critic の指摘で拾う。#7（数値目標が必要だが原文にない、non-blocking）はゲートを開かず、PM が non-blocking の `openQuestions` に書く（non-blocking のゲートをまとめて扱う `gateMode: 'batch'` は Phase 2 の検討項目）。文面は出力言語（日本語 / 英語）で、`contextSummary` に開いた理由、`evidence` に `traceability.factIds` を入れる。
 
@@ -1088,11 +1090,11 @@ type SpecLintOptions = {
 | 失敗 | 扱い |
 |---|---|
 | モデルがスキーマ不正の JSON を返す | 1回だけ修復リトライ（元のプロンプトに Zod の issue（パスとメッセージ）を添えて再生成）。2回目で `failed`（`invalid_model_output`） |
-| PM の草案が SpecLint の error・事後検証に通らない | 指摘を添えて1回だけ再生成（§3.2.1）。2回目も通らなければ `failed`（`invalid_model_output`、`detail` にルール ID） |
+| PM の草案が SpecLint の error・事後検証に通らない | 指摘を添えて1回だけ再生成（§3.2.1）。最初の草案が2回目も通らなければ `failed`（`invalid_model_output`、`detail` にルール ID）。Critic の指摘を受けた作り直しが通らない（またはモデルが失敗した）ときは、直前の草案のまま未解決の指摘をゲートに載せる（§4.5） |
 | 引用が原文に存在しない・短すぎる | 該当 fact を捨て、`unknowns` に「モデルが原文に根拠なく書いた記述。採用していない」として件数と fact ID だけを記録し、`confidence` を 0.59 以下に下げる。ログにも件数と fact ID だけを出す（§3.1.1） |
 | レート制限・タイムアウト | 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ（初回を含め4回呼ぶ）。それでも失敗したら `failed`（`model_unavailable`）。待つ時間はバックオフと `KurokoError.retryAfterMs`（プロバイダの `Retry-After`）の長い方。待機は `Clock.sleep` 経由で、リトライ回数は1回のモデル呼び出しごとに数える。`generateStructured` に `abortSignal` を渡すと、モデル呼び出しにも待機にも伝え、中断されたら次の呼び出しも待機もせずに中断理由（`signal.reason`）を投げる。`Clock.sleep` が signal を無視する実装でも待機を打ち切る |
 | Store の競合 | `expectedVersion` 不一致は `resume` を1回だけ再読込して再適用。改善しなければ `failed`（`concurrent_update`）。`start()` の途中の競合は読み直して、終了状態ならその結果を返し、そうでなければ `failed`（`concurrent_update`）。`cancel()` は1回だけ読み直して再試行する（§4.5） |
-| Critic が収束しない | 2周で打ち切り、残った high 指摘をゲートに載せる（人間が判断） |
+| Critic が収束しない | 2周で打ち切り、残った high 指摘をゲートに載せる（人間が判断）。low だけの指摘では作り直さない |
 
 モデル呼び出しのリトライは `pipeline/generate.ts` の `generateStructured()` に集約し、Intake・PM・Critic で共有する。
 

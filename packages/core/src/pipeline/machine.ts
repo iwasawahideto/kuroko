@@ -6,7 +6,7 @@ const NEXT: Record<RunStatus, readonly RunStatus[]> = {
   created: ['intaking'],
   intaking: ['needs_input', 'drafting'],
   needs_input: ['intaking'],
-  drafting: ['critiquing'],
+  drafting: ['critiquing', 'awaiting_human'],
   critiquing: ['drafting', 'awaiting_human', 'finalizing'],
   awaiting_human: ['drafting', 'finalizing'],
   finalizing: ['completed'],

@@ -427,16 +427,67 @@ describe('start(): failures', () => {
     })
   })
 
-  it('fails when the revision after a critique cannot be generated', async () => {
+  it('sends the previous draft to a gate when the revision cannot be generated', async () => {
+    const onHumanGate = vi.fn(async () => undefined)
+    const { agent } = setup(
+      [
+        intakeOf('synthetic-01'),
+        pmOf('synthetic-01'),
+        findings(finding('medium', 'missing')),
+        { object: {} },
+        { object: {} },
+      ],
+      { onHumanGate },
+    )
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'awaiting_human')
+    expect(result.gate).toMatchObject({ kind: 'decision' })
+    expect(result.gate.question).toContain('CR1: missing の指摘')
+    const run = await agent.getRun(result.runId)
+    expect(run.specDraft?.version).toBe(1)
+    expect(run.attempts).toEqual({ intake: 1, pm: 2, critic: 1 })
+    expect(run.events.map((e) => e.type).slice(-4)).toEqual([
+      'critique_recorded',
+      'stage_started',
+      'stage_completed',
+      'gate_opened',
+    ])
+    expect(run.events.at(-2)?.payload).toMatchObject({
+      stage: 'pm',
+      round: 1,
+      outcome: 'failed',
+      reason: 'invalid_model_output',
+    })
+  })
+
+  it('sends the previous draft to a gate when the revision still fails the checks', async () => {
+    const vague = pmResponseFor(csv())
+    const [ac] = vague.acceptanceCriteria as { then: string }[]
+    if (ac) ac.then = '使いやすくなる'
     const { agent } = setup([
       intakeOf('synthetic-01'),
       pmOf('synthetic-01'),
       findings(finding('high')),
-      { object: {} },
-      { object: {} },
+      { object: vague },
+      { object: vague },
     ])
     const result = await agent.start({ feedback: csv().feedback })
-    expect(result).toMatchObject({ status: 'failed', reason: 'invalid_model_output' })
+    expect(result).toMatchObject({ status: 'failed', reason: 'no_human_gate_handler' })
+    const run = await agent.getRun(result.runId)
+    expect(run.gate?.kind).toBe('conflict')
+    expect(run.specDraft?.version).toBe(1)
+    const revision = run.events.find((e) => e.payload.outcome === 'rejected')
+    expect(revision?.payload).toMatchObject({ issues: ['AC_UNVERIFIABLE'] })
+  })
+
+  it('does not revise for low findings only', async () => {
+    const { agent, model } = setup([
+      intakeOf('synthetic-01'),
+      pmOf('synthetic-01'),
+      findings(finding('low', 'terminology')),
+    ])
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+    expect(result.spec.version).toBe(1)
+    expect(model.calls).toHaveLength(3)
   })
 
   it('fails when the critic output stays invalid', async () => {

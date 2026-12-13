@@ -141,7 +141,7 @@ try {
 
 `getRun` / `cancel` は run がなければ `KurokoError('run_not_found')` を投げます。
 
-停止条件（Critic の重大な指摘が2周で解消しない、blocking な未確定事項がある、推測の前提が未確認、Intake の確からしさが低い、課金・認証・個人情報・不可逆操作に関わる、など）に当たると、ゲートを作って `onHumanGate` を呼びます。現在の版での決定の扱いは次のとおりです。
+停止条件（Critic の重大な指摘が2周で解消しない、指摘を受けた作り直しに失敗した、blocking な未確定事項がある、推測の前提が未確認、Intake の確からしさが低い、課金・認証・個人情報・不可逆操作に関わる、など）に当たると、ゲートを作って `onHumanGate` を呼びます。現在の版での決定の扱いは次のとおりです。
 
 - `undefined`（保留）: `awaiting_human` を返す
 - `reject`: run は `cancelled`

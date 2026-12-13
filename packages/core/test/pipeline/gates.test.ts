@@ -86,11 +86,29 @@ describe('reviewGate', () => {
         expect.objectContaining({
           id: 'approve',
           recommended: false,
-          consequences: expect.stringContaining('重大な指摘は解消しないまま残る'),
+          consequences: expect.stringContaining('Spec Critic の指摘は解消しないまま残る'),
         }),
         expect.objectContaining({ id: 'revise', recommended: true }),
       ],
     })
+  })
+
+  it('puts medium findings on the gate when the revision for them could not be produced', () => {
+    const input = { draft: draft(), triage: triage(), critique: critique('medium', 'low') }
+    expect(reviewGate({ ...input, language: 'ja' })).toBeNull()
+    expect(gate(reviewGate({ ...input, language: 'ja', revisionFailed: true }))).toMatchObject({
+      kind: 'decision',
+      contextSummary:
+        'Spec Critic の指摘（CR1）を反映した改稿が作れなかった。確定するか差し戻すかを決めてください',
+      question: 'この草案で Spec を確定しますか？\n- CR1: 指摘1',
+      options: [
+        expect.objectContaining({ id: 'approve', recommended: false }),
+        expect.objectContaining({ id: 'revise', recommended: true }),
+      ],
+    })
+    expect(
+      gate(reviewGate({ ...input, language: 'en', revisionFailed: true })).contextSummary,
+    ).toContain('The revision for critic findings CR1 could not be produced')
   })
 
   it('opens a decision gate for a remaining high finding that is not a contradiction', () => {
@@ -275,6 +293,8 @@ describe('state machine', () => {
     ['intaking', 'needs_input', true],
     ['needs_input', 'intaking', true],
     ['drafting', 'critiquing', true],
+    ['drafting', 'awaiting_human', true],
+    ['drafting', 'finalizing', false],
     ['critiquing', 'drafting', true],
     ['critiquing', 'awaiting_human', true],
     ['critiquing', 'finalizing', true],
