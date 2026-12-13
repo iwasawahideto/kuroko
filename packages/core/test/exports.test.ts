@@ -41,6 +41,8 @@ describe('root exports', () => {
     expect(core.defineRubric).toBeTypeOf('function')
     expect(core.validateSpec).toBeTypeOf('function')
     expect(core.specLint).toBeTypeOf('function')
+    expect(core.formatSpecMarkdown).toBeTypeOf('function')
+    expect(core.formatSpecJson).toBeTypeOf('function')
     expect(core.KurokoError).toBeTypeOf('function')
     expect(core.isKurokoError).toBeTypeOf('function')
   })

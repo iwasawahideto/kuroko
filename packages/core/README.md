@@ -24,7 +24,7 @@ npm install ai @ai-sdk/openai
 ## 使い方
 
 ```ts
-import { createReqPmAgent } from '@kuroko/core'
+import { createReqPmAgent, formatSpecMarkdown } from '@kuroko/core'
 import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
 import { inMemoryStore } from '@kuroko/core/adapters/memory'
 import { openai } from '@ai-sdk/openai'
@@ -33,8 +33,11 @@ const agent = createReqPmAgent({
   model: createAiSdkModel({ model: openai('gpt-4.1'), temperature: 0 }),
   store: inMemoryStore(),
   onHumanGate: async (gate) => {
-    // Slack / CLI / Web のどれでも。ここでは推奨を選ぶ例
-    return { type: 'choose', optionId: gate.options.find((o) => o.recommended)!.id }
+    // Slack / CLI / Web のどれでも。ここでは推奨があれば選び、なければ保留する例
+    const recommended = gate.options.find((o) => o.recommended)
+    return recommended && gate.kind !== 'risk'
+      ? { type: 'choose', optionId: recommended.id }
+      : undefined // 保留すると start() は awaiting_human を返す
   },
 })
 
@@ -42,18 +45,12 @@ const run = await agent.start({
   feedback: { source: { kind: 'support_ticket', id: 'TCK-1042' }, text: rawText },
 })
 
-if (run.status === 'awaiting_human') {
-  const resumed = await agent.resume({
-    runId: run.runId,
-    gateId: run.gate.id,
-    decision: { type: 'choose', optionId: 'A' },
-  })
-  console.log(resumed.status)
+if (run.status === 'completed') {
+  console.log(formatSpecMarkdown(run.spec)) // 型付き Spec を人間向けに整形
 }
 
-if (run.status === 'completed') {
-  console.log(run.spec)   // 型付き Spec
-  console.log(run.score)  // ルーブリック採点（任意）
+if (run.status === 'awaiting_human') {
+  console.log(run.gate.question) // 人間の判断待ち。resume() は次の段階（Phase 2）で実装
 }
 ```
 
@@ -69,8 +66,10 @@ if (run.status === 'completed') {
 | `defineRubric(input)` | ルーブリックを検証して返す。重みの合計が 1.0 ± 0.001 でなければ `KurokoError('invalid_rubric')` |
 | `validateSpec(input, options?)` | スキーマ検証と SpecLint（finalize 相当）をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
+| `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options.language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
+| `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない |
 | `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent({ redactor: createDefaultRedactor(), ... })` のように渡したときだけ、モデルへ送る前に適用される |
-| `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `version_conflict` |
+| `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_input` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `run_not_found` / `version_conflict` |
 | `isKurokoError(error)` | `KurokoError` かどうかを `name` と `code` で判定する型ガード |
 
 ### 定数
@@ -106,7 +105,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `ReqPmConfig` / `ReqPmAgent` | `createReqPmAgent` の設定とエージェント |
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
-| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ |
+| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すか、`undefined` を返して保留する。approve / reject はその場で反映し、それ以外の決定は記録だけして `awaiting_human` を返す |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
@@ -129,6 +128,27 @@ try {
 ```
 
 `onHumanGate` を指定しない場合、人間の判断が必要になった時点で run は `failed`（`reason: 'no_human_gate_handler'`）になります。暗黙に自動承認することはありません。
+
+### ReqPmAgent
+
+| メソッド | 説明 |
+|---|---|
+| `start({ feedback, signal? })` | Intake → PM（Spec 草案）→ SpecLint → Spec Critic（最大2周）→ 停止条件の判定 → 確定、の順に実行し、`completed` / `awaiting_human` / `failed` / `cancelled` のいずれかを返す。内部で人間を待ち続けることはない。`feedback` が不正なら `KurokoError('invalid_input')`。`signal` で中断すると中断理由を投げ、run は最後のチェックポイントのまま残る |
+| `cancel({ runId, reason? })` | 終了していない run を `cancelled` にする。終了済みならその結果を返す |
+| `getRun(runId)` | 保存されている `RunSnapshot`（イベント列を含む）を返す |
+| `validate(spec)` | `validateSpec(spec)` と同じ |
+| `resume(...)` / `score(...)` | まだ実装されておらず、`KurokoError('not_implemented')` で reject する |
+
+`getRun` / `cancel` は run がなければ `KurokoError('run_not_found')` を投げます。
+
+停止条件（Critic の重大な指摘が2周で解消しない、指摘を受けた作り直しに失敗した、blocking な未確定事項がある、推測の前提が未確認、Intake の確からしさが低い、課金・認証・個人情報・不可逆操作に関わる、など）に当たると、ゲートを作って `onHumanGate` を呼びます。現在の版での決定の扱いは次のとおりです。
+
+- `undefined`（保留）: `awaiting_human` を返す
+- `reject`: run は `cancelled`
+- `approve` を選ぶ: 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed`
+- それ以外（`revise` を選ぶ・`answer`・`edit`）: 決定を `RunSnapshot.decisions` に記録して `awaiting_human` を返す（反映は `resume()` の実装後）
+
+Spec Critic は `judgeModel` を指定するとそのモデルで、指定しなければ `model` で実行します。
 
 ### ModelPort を自作する場合
 
@@ -157,6 +177,18 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。
 
+### `@kuroko/core/adapters/memory`
+
+```ts
+import { inMemoryStore } from '@kuroko/core/adapters/memory'
+
+const store = inMemoryStore()
+```
+
+| シンボル | 説明 |
+|---|---|
+| `inMemoryStore()` | プロセス内の `Map` に保存する `RunStore`。**永続化しないため、テストとローカル実行専用**です（プロセスを跨いだ再開には使えません）。楽観的ロック（`save` の `expectedVersion` が一致しなければ `KurokoError('version_conflict')`）、`appendEvent` は `seq` が次の連番でなければ `version_conflict` にし版を変えない、`save` は `snapshot.events` を無視してイベント列を上書きしない、という `RunStore` の契約どおりに動きます |
+
 ### `@kuroko/core/testing`
 
 モデルを呼ばずにパイプラインを決定的にテストするためのフェイクです。
@@ -180,6 +212,7 @@ model.remaining  // 残りの応答数
 | `createFakeModel(responses, options?)` | `responses` を先頭から1件ずつ返す `ModelPort`。`{ object }` はスキーマで検証せずにそのまま返し（不正な出力の再現に使える）、`{ error }` はその値を投げる。応答を使い切った後の呼び出しは `Error` を投げる。`options.modelId` で既定のモデル ID（`'fake-model'`）を変えられる |
 | `FakeModel` | `ModelPort` に `calls`（呼び出し履歴。`abortSignal` は含まない）と `remaining` を加えた型 |
 | `FakeModelResponse`, `FakeModelCall` | 応答と呼び出し履歴の要素の型 |
+| `autoApprove(options?)` | ゲートで推奨の選択肢を選ぶ仮の `HumanGateHandler`（`decidedBy` の既定は `'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info` など）は選ばずに `undefined` を返すため、run は `awaiting_human` で止まる |
 
 ## このパッケージがやらないこと
 
@@ -194,4 +227,4 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 
 ## 状態
 
-Phase 0（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` は実装済みです。`start` / `resume` / `cancel` / `getRun` / `score` はまだ実装されておらず、呼ぶと `KurokoError('not_implemented')` で reject します。サブパスのうち `adapters/memory` と `eval` はまだスタブで、呼ぶと `not_implemented` を投げます（`adapters/ai-sdk` と `testing` は実装済み）。Intake / Triage エージェントは内部に実装済みで、`start()` からの呼び出しは次の段階で繋ぎます。
+Phase 1（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` / `formatSpecMarkdown` / `formatSpecJson` と、`start` / `cancel` / `getRun`（Intake・PM・Spec Critic）は実装済みです。`resume`（人間ゲートの中断と再開）と `score`（ルーブリック採点）はまだ実装されておらず、呼ぶと `KurokoError('not_implemented')` で reject します。サブパスのうち `eval` はまだスタブで、呼ぶと `not_implemented` を投げます（`adapters/ai-sdk` / `adapters/memory` / `testing` は実装済み）。

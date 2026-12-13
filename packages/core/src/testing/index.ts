@@ -1,4 +1,9 @@
-import type { GenerateObjectArgs, GenerateObjectResult, ModelPort } from '../ports'
+import type {
+  GenerateObjectArgs,
+  GenerateObjectResult,
+  HumanGateHandler,
+  ModelPort,
+} from '../ports'
 
 export type FakeModelResponse =
   | {
@@ -45,5 +50,16 @@ export function createFakeModel(
         ...(response.usage && { usage: response.usage }),
       }
     },
+  }
+}
+
+/** 推奨の選択肢を選ぶ仮のハンドラ。risk ゲートと推奨のないゲート（missing_info など）は選ばずに undefined を返し、run は awaiting_human で止まる */
+export function autoApprove(options: { decidedBy?: string } = {}): HumanGateHandler {
+  const decidedBy = options.decidedBy ?? 'autoApprove'
+  return async (gate) => {
+    if (gate.kind === 'risk') return undefined
+    const recommended = gate.options.find((option) => option.recommended)
+    if (!recommended) return undefined
+    return { type: 'choose', optionId: recommended.id, decidedBy }
   }
 }

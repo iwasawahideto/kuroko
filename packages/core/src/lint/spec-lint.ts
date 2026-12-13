@@ -35,7 +35,7 @@ const termMatchers: ((text: string) => boolean)[] = UNVERIFIABLE_TERMS.map((term
 })
 
 const QUOTED = /「[^」]+」|『[^』]+』|"[^"]+"|“[^”]+”|‘[^’]+’/
-const NUMBER_WITH_UNIT =
+export const NUMBER_WITH_UNIT =
   /\d+(?:\.\d+)?\s*(?:ミリ秒|秒|分|時間|日|%|件|回|px|円|ms\b|s\b|sec\b|seconds?\b|minutes?\b|hours?\b|days?\b)/
 const HTTP_STATUS =
   /(?:http|status|ステータス|レスポンス|応答)\s*(?:code|コード)?\s*[:：]?\s*[1-5]\d{2}(?!\d)|(?<!\d)[1-5]\d{2}\s*(?:を返|が返|で返|で応答|を応答|ok\b|created\b|no content\b|not found\b)/
@@ -57,7 +57,7 @@ const bigrams = (text: string): Set<string> => {
   return grams
 }
 
-const extractNumbers = (text: string): Set<number> => {
+export const extractNumbers = (text: string): Set<number> => {
   const normalized = text.normalize('NFKC').replace(/(\d),(?=\d{3})/g, '$1')
   return new Set((normalized.match(/\d+(?:\.\d+)?/g) ?? []).map(Number))
 }

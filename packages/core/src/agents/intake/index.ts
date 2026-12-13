@@ -2,10 +2,9 @@ import { type FeedbackInput, SCHEMA_VERSION, TriageResult, type Unknown } from '
 import { generateStructured, type ModelFailureReason } from '../../pipeline/generate'
 import type { Clock, Logger, ModelPort, Redactor } from '../../ports'
 import { computeInputHash } from '../../privacy/hash'
+import { buildRepairPrompt, detectLanguage } from '../boundary'
 import {
   buildIntakePrompt,
-  buildIntakeRepairPrompt,
-  detectLanguage,
   feedbackTagFor,
   INTAKE_MAX_OUTPUT_TOKENS,
   INTAKE_MESSAGES,
@@ -23,6 +22,7 @@ export interface IntakeDeps {
   redactor?: Redactor
   logger?: Logger
   clock?: Clock
+  abortSignal?: AbortSignal
 }
 
 export interface IntakeMeta {
@@ -38,7 +38,7 @@ export type IntakeOutcome =
   | { kind: 'failed'; reason: ModelFailureReason; detail: string; meta: IntakeMeta }
 
 export async function runIntake(input: FeedbackInput, deps: IntakeDeps): Promise<IntakeOutcome> {
-  const { model, redactor, logger, clock } = deps
+  const { model, redactor, logger, clock, abortSignal } = deps
   const inputHash = await computeInputHash(input.text)
   const text = redactor ? await redactor.redact(input.text) : input.text
   const logFields = { stage: 'intake', inputHash, promptVersion: INTAKE_PROMPT_VERSION }
@@ -48,11 +48,12 @@ export async function runIntake(input: FeedbackInput, deps: IntakeDeps): Promise
     schema: IntakeModelOutput,
     system: INTAKE_SYSTEM_PROMPT,
     prompt: buildIntakePrompt({ text, source: input.source, tag: feedbackTagFor(inputHash) }),
-    repairPrompt: buildIntakeRepairPrompt,
+    repairPrompt: buildRepairPrompt,
     temperature: INTAKE_TEMPERATURE,
     maxOutputTokens: INTAKE_MAX_OUTPUT_TOKENS,
     ...(clock && { clock }),
     ...(logger && { logger }),
+    ...(abortSignal && { abortSignal }),
     logFields,
   })
   const baseMeta = { inputHash, promptVersion: INTAKE_PROMPT_VERSION, modelCalls: generated.calls }
