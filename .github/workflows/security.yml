@@ -18,6 +18,7 @@ env:
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +43,7 @@ jobs:
 
   npm-audit:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,13 +56,6 @@ jobs:
       - name: npm audit --omit=dev (report only)
         run: |
           report="$RUNNER_TEMP/npm-audit.txt"
-          if [ ! -f package-lock.json ]; then
-            echo "::notice::package-lock.json is not committed yet; resolving a temporary lockfile for the audit"
-            if ! npm install --package-lock-only --ignore-scripts --no-audit --no-fund; then
-              echo "::warning::Could not resolve dependencies; skipping npm audit"
-              exit 0
-            fi
-          fi
           status=0
           npm audit --omit=dev >"$report" 2>&1 || status=$?
           cat "$report"
