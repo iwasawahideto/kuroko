@@ -60,6 +60,35 @@ describe('root exports', () => {
     expectTypeOf(core.UNVERIFIABLE_TERMS).toEqualTypeOf<readonly string[]>()
   })
 
+  it('keeps the eval subpath free of tuning constants and internals', async () => {
+    const evalExports = new Set(Object.keys(await import('../src/eval')))
+    for (const name of [
+      'defineRubric',
+      'EXPECTATION_MIN_COVERAGE',
+      'REGRESSION_MAX_DROP',
+      'summarize',
+      'JUDGE_PROMPT_VERSION',
+      'GoldenSplit',
+      'GoldenExpectations',
+      'evaluateSpec',
+    ]) {
+      expect(evalExports.has(name), name).toBe(false)
+    }
+    expect([...evalExports].sort()).toEqual([
+      'EvalBaseline',
+      'GoldenRecord',
+      'checkRegression',
+      'checkSpec',
+      'createEvalBaseline',
+      'defaultRubric',
+      'evaluateGate',
+      'formatEvalReport',
+      'parseGoldenDataset',
+      'runDataset',
+      'scoreSpec',
+    ])
+  })
+
   it('aligns option and input types across entry points', () => {
     expectTypeOf<core.ValidateSpecOptions>().not.toHaveProperty('phase')
     expectTypeOf(scoreSpec).parameter(1).toEqualTypeOf<core.FeedbackInputInit | undefined>()

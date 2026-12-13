@@ -85,14 +85,13 @@ describe('createReqPmAgent', () => {
     expectConfigError({ model, store, rubric: { ...rubricInit(), dimensions: [] } })
   })
 
-  it('rejects resume() and score() with not_implemented without calling the model', async () => {
+  it('rejects resume() with not_implemented without calling the model', async () => {
     const generateObject = vi.spyOn(model, 'generateObject')
     const agent = createReqPmAgent({ model, store })
     await expectKurokoError(
       agent.resume({ runId: 'r', gateId: 'g', decision: { type: 'choose', optionId: 'A' } }),
       'not_implemented',
     )
-    await expectKurokoError(agent.score(spec()), 'not_implemented')
     expect(generateObject).not.toHaveBeenCalled()
   })
 

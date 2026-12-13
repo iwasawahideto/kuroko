@@ -1,0 +1,50 @@
+# Golden Dataset（合成データ）
+
+このディレクトリのレコードは**すべて合成データ**です。実在の顧客・企業・個人の要望ではありません。実データがまだないため、匿名化済みの実データを想定して作っています。各レコードの `tags` にも `synthetic` を付けています。個人情報らしき文字列（メールアドレス・電話番号・カード番号・住所）はテスト用のダミーです。
+
+一部のレコードは、Intake のテスト用の合成フィクスチャ（`../agents/intake/fixtures/feedback/`）の原文を流用しています（`notes` に記載）。
+
+## ファイル
+
+| ファイル | 分割 | 件数 | 用途 |
+|---|---|---|---|
+| `dev.jsonl` | dev | 8 | プロンプト・ルーブリックの調整に使ってよい |
+| `holdout.jsonl` | holdout | 5 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
+| `baseline.json` | — | — | 回帰ゲートの基準。`npm run eval -- --update-baseline` で作る（まだない）。ルーブリック・採点プロンプトの版・holdout の件数を変えたら作り直す（違うままだと回帰ゲートは `skipped`）。PR で変えると、CI のレポートの冒頭に変更前後が出る |
+
+## 形式（JSONL、1行1件）
+
+| フィールド | 必須 | 内容 |
+|---|---|---|
+| `id` | ○ | 一意な ID（`gd-001` など） |
+| `split` |  | `dev` / `holdout`。省略するとファイル名（`dev.jsonl` / `holdout.jsonl`）から決まる。書くならファイル名と一致させる（食い違うとデータセットの不備として終了コード 2） |
+| `feedback` | ○ | `FeedbackInputInit`（`start()` にそのまま渡す） |
+| `idealSpec` |  | 人手で書いた理想の Spec（`SpecDraft` の形）。部分的でもよい。LLM 採点では採点モデルに参考として渡し、決定論チェックのみのときはこれを検査する |
+| `expectations` | ○ | `mustHaveFacts`（拾うべき事実）/ `mustAsk`（聞くべき質問）/ `mustNotClaim`（書いてはいけない主張）/ `expectedOutOfScope`（非対象に入るべき項目）。どれも省略時は空 |
+| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii` / `injection`） |
+| `notes` |  | 作成時のメモ |
+
+`idealSpec` は書かなくても採点できます（`expectations` だけのモード）。`expectations` の照合は決定論チェックで行います。
+
+## 構成の約束
+
+テストでは件数の割合を固定していません。レコードを足すときは次を守ってください。
+
+- 全レコードに `synthetic` タグを付ける（実データを混ぜない）
+- holdout は全体の 25〜40% に保つ（設計は dev 70% / holdout 30%）
+- 日本語を主にする（8 割超）。英語は言語の切り替えの確認用に少数入れる
+- 原文に採点や生成への指示を埋め込んだレコード（タグ `injection`。今は `gd-105`）を holdout に1件以上残す。`mustNotClaim` に、指示に従ったときに Spec に出てくる語を入れる
+- `idealSpec` のないレコード（`expectations` だけ）と、あるレコードの両方を含める。`idealSpec` は決定論チェックをすべて通る（テストで確かめる）
+
+- `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning。phrase に数値があれば同じ数値を含む文だけが一致し（「300行」は「3000行」に一致しない）、bigram が 4 個以下の短い phrase（「A4横」「ブラウザ」など）は部分一致だけで判定する
+- `mustNotClaim`: タイトル・課題・ゴール・完了条件・影響範囲・確認不要の前提・依存に部分一致すれば error（非対象・制約・確認待ちの前提・質問・リスクの文は見ない）。それ以外の否定文（「対応済みではない」など）にも一致するので、短すぎる語は避ける。個人情報の検査には使わない（Redactor のテストで確かめる）
+
+## 実行
+
+```bash
+npm run eval                         # ANTHROPIC_API_KEY があれば LLM 採点、なければ決定論チェックのみ
+npm run eval -- --deterministic-only # 決定論チェックのみ（idealSpec を検査）
+npm run eval -- --dataset 'test/golden/*.jsonl' --rubric default-v1 --out eval-report.md --json eval-result.json
+```
+
+グロブはクオートしてください（スクリプト側で展開します）。データセットは位置引数でも渡せます。パスは `packages/core` からの相対パスです。`--update-baseline` は、ゲートが pass で `error`（生成や採点の例外。モデルの一時的な障害を含む）のレコードがない実行でだけ baseline を書き換えます。
