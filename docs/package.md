@@ -129,14 +129,6 @@ kuroko/                  private（ワークスペースルート）
     },
     "./package.json": "./package.json"
   },
-  "typesVersions": {
-    "*": {
-      "adapters/ai-sdk": ["./dist/adapters/ai-sdk/index.d.cts"],
-      "adapters/memory": ["./dist/adapters/memory/index.d.cts"],
-      "eval": ["./dist/eval/index.d.cts"],
-      "testing": ["./dist/testing/index.d.cts"]
-    }
-  },
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
   "types": "./dist/index.d.cts",
@@ -151,8 +143,8 @@ kuroko/                  private（ワークスペースルート）
 ルール:
 
 - `exports` は `import` / `require` で条件を分け、それぞれに `types` → `default` の順で置く。`type: module` のパッケージで `types` を `.d.ts` 1本にすると、CJS 側（`node16` の `require`）が ESM の型を読んでしまう（[Masquerading as ESM](https://github.com/arethetypeswrong/arethetypeswrong.github.io/blob/main/docs/problems/FalseESM.md)）。tsup が出す `.d.cts` を `require` 側に当てる
-- `typesVersions` とルートの `types`（`.d.cts`）は `exports` を読まない `moduleResolution: node10` 向け。`main` が CJS なので型も CJS 側に揃える
-- 配布物の型は `@arethetypeswrong/cli`（`npm run attw`）で全エントリが `node10` / `node16`（CJS・ESM）/ `bundler` で問題なしであることを確認する
+- `exports` を読まない `moduleResolution: node10` はサポート外（§8）。ルートの `main` / `module` / `types` は `exports` 非対応ツール向けの併記で、`types` は `main`（CJS）に揃えて `.d.cts` を指す
+- 配布物の型は `@arethetypeswrong/cli`（`npm run attw`、`--profile node16`）で、全エントリが `node16`（CJS・ESM）/ `bundler` で問題なしであることを確認する
 - `exports` にないパスは解決させない（ディープインポート禁止）
 - `./package.json` を公開する（ツールがバージョンを読むため）
 - `bin` は**置かない**（CLI は別パッケージ）

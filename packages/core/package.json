@@ -70,22 +70,6 @@
     },
     "./package.json": "./package.json"
   },
-  "typesVersions": {
-    "*": {
-      "adapters/ai-sdk": [
-        "./dist/adapters/ai-sdk/index.d.cts"
-      ],
-      "adapters/memory": [
-        "./dist/adapters/memory/index.d.cts"
-      ],
-      "eval": [
-        "./dist/eval/index.d.cts"
-      ],
-      "testing": [
-        "./dist/testing/index.d.cts"
-      ]
-    }
-  },
   "files": [
     "dist",
     "README.md",

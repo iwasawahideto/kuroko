@@ -18,7 +18,7 @@
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
     "boundaries": "depcruise packages --config .dependency-cruiser.cjs && vitest run --config vitest.repo.config.mts",
-    "attw": "attw --pack packages/core",
+    "attw": "attw --pack packages/core --profile node16",
     "smoke": "node scripts/package-smoke.mjs",
     "eval": "npm run eval -w @kuroko/core --",
     "changeset": "changeset",
