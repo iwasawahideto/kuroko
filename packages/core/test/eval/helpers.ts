@@ -14,9 +14,10 @@ export const judgeOutput = (
   })),
 })
 
-export const goldenFiles = ['dev', 'holdout'].map((split) => ({
+export const goldenFiles = (['dev', 'holdout'] as const).map((split) => ({
   name: `test/golden/${split}.jsonl`,
   text: readFileSync(new URL(`../golden/${split}.jsonl`, import.meta.url), 'utf8'),
+  split,
 }))
 
 export const goldenRecords = (): GoldenRecord[] => parseGoldenDataset(goldenFiles).records

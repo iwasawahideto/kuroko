@@ -1,5 +1,5 @@
 import { globSync, readFileSync, writeFileSync } from 'node:fs'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createAnthropic } from '@ai-sdk/anthropic'
 import {
@@ -88,7 +88,14 @@ const resolveDatasets = (patterns: readonly string[]): string[] => {
 
 const loadRecords = (files: readonly string[]): GoldenRecord[] => {
   const { records, errors } = parseGoldenDataset(
-    files.map((file) => ({ name: display(file), text: readFileSync(file, 'utf8') })),
+    files.map((file) => {
+      const split = basename(file, '.jsonl')
+      return {
+        name: display(file),
+        text: readFileSync(file, 'utf8'),
+        ...((split === 'dev' || split === 'holdout') && { split }),
+      }
+    }),
   )
   if (errors.length > 0) {
     throw new UsageError(

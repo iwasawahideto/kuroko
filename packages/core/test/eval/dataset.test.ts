@@ -4,26 +4,25 @@ import { defaultRubric, evaluateGate, type GeneratedSpec, runDataset } from '../
 import { createFakeModel } from '../../src/testing'
 import { createFakeLogger } from '../helpers'
 import { draftOf, generated, record } from './fixtures'
-import { goldenRecords, judgeOutput } from './helpers'
+import { judgeOutput } from './helpers'
 
 describe('runDataset', () => {
   it('checks ideal specs deterministically when there is no judge model', async () => {
-    const records = goldenRecords()
+    const records = [record('a', 'dev', { idealSpec: { ...draftOf() } }), record('b', 'holdout')]
     const result = await runDataset({ records })
     expect(result.mode).toBe('deterministic')
     expect(result.judge).toBeUndefined()
-    const checked = result.records.filter((r) => r.status === 'checked')
-    expect(checked.map((r) => r.id)).toEqual(
-      records.filter((r) => r.idealSpec !== undefined).map((r) => r.id),
-    )
-    expect(checked.every((r) => r.passed === true && r.deterministic?.schemaValid)).toBe(true)
-    const skipped = result.records.filter((r) => r.status === 'skipped')
-    expect(skipped[0]?.notes).toEqual(['idealSpec がなく、Spec を生成していない'])
+    expect(result.records.map((r) => [r.id, r.status, r.passed])).toEqual([
+      ['a', 'checked', true],
+      ['b', 'skipped', undefined],
+    ])
+    expect(result.records[0]?.deterministic?.schemaValid).toBe(true)
+    expect(result.records[1]?.notes).toEqual(['idealSpec がなく、Spec を生成していない'])
     expect(result.summary).toMatchObject({
-      total: records.length,
-      passed: checked.length,
+      total: 2,
+      passed: 1,
       failed: 0,
-      skipped: skipped.length,
+      skipped: 1,
       errored: 0,
     })
     expect(result.summary.overall.average).toBeUndefined()

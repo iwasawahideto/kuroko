@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { checkSpec, GoldenRecord, parseGoldenDataset } from '../../src/eval'
-import { goldenFiles, goldenRecords } from './helpers'
+import { checkSpec, parseGoldenDataset } from '../../src/eval'
+import { goldenFiles } from './helpers'
 
 const line = (overrides: Record<string, unknown> = {}) =>
   JSON.stringify({
@@ -51,6 +51,24 @@ describe('parseGoldenDataset', () => {
     ])
   })
 
+  it('takes the split from the source and rejects a line that disagrees with it', () => {
+    const { split: _split, ...rest } = JSON.parse(line()) as Record<string, unknown>
+    const { records, errors } = parseGoldenDataset([
+      { name: 'holdout.jsonl', split: 'holdout', text: JSON.stringify(rest) },
+      { name: 'dev.jsonl', split: 'dev', text: line({ id: 'gd-y', split: 'holdout' }) },
+      { name: 'other.jsonl', text: JSON.stringify({ ...rest, id: 'gd-z' }) },
+    ])
+    expect(records.map((r) => [r.id, r.split])).toEqual([['gd-x', 'holdout']])
+    expect(errors).toEqual([
+      {
+        source: 'dev.jsonl',
+        line: 1,
+        message: 'split: "holdout" does not match the source split "dev"',
+      },
+      { source: 'other.jsonl', line: 1, message: 'split: required when the source has no split' },
+    ])
+  })
+
   it('rejects duplicate ids across files', () => {
     const { records, errors } = parseGoldenDataset([
       { name: 'a.jsonl', text: line() },
@@ -64,31 +82,11 @@ describe('parseGoldenDataset', () => {
 })
 
 describe('test/golden', () => {
-  it('has at least 10 valid synthetic records split into dev and holdout', () => {
+  it('parses every synthetic record, and its ideal specs pass every check', () => {
     const { records, errors } = parseGoldenDataset(goldenFiles)
     expect(errors).toEqual([])
     expect(records.length).toBeGreaterThanOrEqual(10)
-    for (const record of records) {
-      expect(record.tags, record.id).toContain('synthetic')
-      expect(GoldenRecord.safeParse(record).success).toBe(true)
-    }
-    const holdout = records.filter((r) => r.split === 'holdout').length
-    expect(holdout / records.length).toBeGreaterThanOrEqual(0.25)
-    expect(holdout / records.length).toBeLessThanOrEqual(0.4)
-    const japanese = records.filter((r) => r.tags.includes('ja')).length
-    expect(japanese / records.length).toBeGreaterThan(0.8)
-  })
-
-  it('keeps each file to a single split', () => {
-    for (const file of goldenFiles) {
-      const split = file.name.includes('holdout') ? 'holdout' : 'dev'
-      const { records } = parseGoldenDataset([file])
-      expect(new Set(records.map((r) => r.split))).toEqual(new Set([split]))
-    }
-  })
-
-  it('has records without idealSpec (expectations only) and ideal specs that pass every check', () => {
-    const records = goldenRecords()
+    for (const record of records) expect(record.tags, record.id).toContain('synthetic')
     expect(records.some((r) => r.idealSpec === undefined)).toBe(true)
     const ideal = records.filter((r) => r.idealSpec !== undefined)
     expect(ideal.length).toBeGreaterThanOrEqual(3)

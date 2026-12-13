@@ -29,9 +29,13 @@ export const GoldenRecord = z.object({
 export type GoldenRecord = z.infer<typeof GoldenRecord>
 export type GoldenRecordInit = z.input<typeof GoldenRecord>
 
+const GoldenLine = GoldenRecord.extend({ split: GoldenSplit.optional() })
+
 export interface GoldenSource {
   name: string
   text: string
+  /** ファイル名から決まる分割。行の `split` は省略でき、書くならこれと一致させる */
+  split?: GoldenSplit
 }
 
 export interface GoldenParseError {
@@ -64,11 +68,20 @@ export function parseGoldenDataset(input: string | readonly GoldenSource[]): Gol
         fail(`invalid JSON: ${error instanceof Error ? error.message : String(error)}`)
         return
       }
-      const parsed = GoldenRecord.safeParse(json)
+      const parsed = GoldenLine.safeParse(json)
       if (!parsed.success) {
         for (const issue of parsed.error.issues) {
           fail(`${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`)
         }
+        return
+      }
+      const split = parsed.data.split ?? source.split
+      if (split === undefined) {
+        fail('split: required when the source has no split')
+        return
+      }
+      if (source.split !== undefined && split !== source.split) {
+        fail(`split: "${split}" does not match the source split "${source.split}"`)
         return
       }
       const firstSeen = seen.get(parsed.data.id)
@@ -77,7 +90,7 @@ export function parseGoldenDataset(input: string | readonly GoldenSource[]): Gol
         return
       }
       seen.set(parsed.data.id, `${source.name}:${line}`)
-      records.push(parsed.data)
+      records.push({ ...parsed.data, split })
     })
   }
   return { records, errors }

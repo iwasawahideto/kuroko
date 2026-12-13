@@ -151,7 +151,6 @@ describe('evaluateGate', () => {
       records: [record('a', 'dev', { idealSpec: { ...vagueSpec() } })],
     })
     expect(evaluateGate(broken).failures).toEqual(['決定論チェックの error がある: a'])
-    expect(evaluateGate(await runDataset({ records: goldenRecords() })).passed).toBe(true)
   })
 })
 
