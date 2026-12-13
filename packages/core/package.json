@@ -97,7 +97,7 @@
   },
   "peerDependencies": {
     "zod": "^4.0.0",
-    "ai": "^5.0.0 || ^6.0.0 || ^7.0.0"
+    "ai": "^5.0.0"
   },
   "peerDependenciesMeta": {
     "ai": {
@@ -110,7 +110,6 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "ai": "^5.0.0",
     "zod": "^4.0.0"
   }
 }
