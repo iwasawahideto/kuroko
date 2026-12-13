@@ -1084,6 +1084,7 @@ type DeterministicReport = { specId: string; checks: DeterministicChecks; issues
 | 検査 | 内容 | 重要度 |
 |---|---|---|
 | スキーマ | `Spec`（draft なら `SpecDraft`）で検証し、通らなければ `SCHEMA_INVALID` だけを返す（LLM 採点もしない） | error |
+| expectations の形 | `expectations` が `GoldenExpectations` として不正なら、例外を投げずに `path: ['expectations', ...]` の `SCHEMA_INVALID` にする（Spec のスキーマは妥当なので `checks.schemaValid` は true のまま） | error |
 | `specLint` | §8 の全ルール。`phase` / `triage` / `feedback` / `glossary` をそのまま渡す（未定義語は `TERM_UNDEFINED`） | §8 のとおり |
 | AC の数 | `checks.acCount` に記録する。0 件はスキーマと `AC_EMPTY` で落ちる | — |
 | traceability | AC が参照する事実 ID が `traceability.factIds` にない（`TRACEABILITY_INCOMPLETE`）。実在しない事実 ID は `AC_NO_TRACE` | warning |
@@ -1097,7 +1098,7 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`）:
 
 - システムプロンプトに「成果物だけを見て作者の意図を推測しない。生成したのと同じモデルかもしれないが、それで甘くしない」「アンカーの間なら低い方を選ぶ」を常に書く（同一モデルかどうかはコアからは分からないため、条件分岐させない）
 - ユーザープロンプトにルーブリック（軸・重み・アンカー）を書き、Spec（`schemaVersion` / `version` / `provenance` を除く。生成モデル名で採点が偏らないように）、原文、`expectations`、参考の `idealSpec` をデータ境界（`boundary.ts` のタグ。`spec_<hash>` / `customer_feedback_<hash>` / `expectations_<hash>` / `reference_spec_<hash>`）で囲む。タグの `<hash>` は原文（なければ Spec の JSON）のハッシュ。`redactor` を渡すと、原文・`expectations`・`idealSpec`（JSON にしたもの）に適用してから送る（Golden Dataset に個人情報が混ざっても採点モデルへ流さないため）。`expectations` の決定論チェックには適用前の値を使う
-- 出力は `{ dimensions: { id, score: 0〜4 の整数, rationale, evidence[] }[] }`。各軸がちょうど1回ずつ現れることをスキーマで検査し、満たさなければ `generateStructured` の修復リトライ（§11）を1回行う。2回目も不正なら `KurokoError('invalid_model_output')`、一時的な失敗が続けば `KurokoError('model_unavailable')` を投げる。`rubric` が不正なら `invalid_rubric`、`input` が `FeedbackInput` として不正なら `invalid_input`
+- 出力は `{ dimensions: { id, score: 0〜4 の整数, rationale, evidence[] }[] }`。各軸がちょうど1回ずつ現れることをスキーマで検査し、満たさなければ `generateStructured` の修復リトライ（§11）を1回行う。2回目も不正なら `KurokoError('invalid_model_output')`、一時的な失敗が続けば `KurokoError('model_unavailable')` を投げる。`rubric` が不正なら `invalid_rubric`（検証は `defineRubric()` に一本化）、`input` が `FeedbackInput` として、または `expectations` が `GoldenExpectations` として不正なら `invalid_input`
 - rationale の言語は原文の `locale`（なければ本文の文字種）で決める
 
 集計: `weightedScore = Σ weight × score / 4`（小数第4位に丸める）、`maxTotal = 軸の数 × 4`。`passed` は「決定論の error がない」かつ「`weightedScore ≥ passThreshold`」かつ「全軸 `≥ minDimensionScore`」。スキーマ不正で採点しなかった場合は `dimensions: []`・`weightedScore: 0`・`judge.modelId: 'none'`。

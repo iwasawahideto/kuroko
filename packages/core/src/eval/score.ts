@@ -110,6 +110,19 @@ const resolveFeedback = async (
   return redactor ? { ...parsed.data, text: await redactor.redact(parsed.data.text) } : parsed.data
 }
 
+const resolveExpectations = (
+  input: GoldenExpectationsInit | undefined,
+): GoldenExpectations | undefined => {
+  if (input === undefined) return undefined
+  const parsed = GoldenExpectations.safeParse(input)
+  if (!parsed.success) {
+    throw new KurokoError('invalid_input', 'expectations are not valid GoldenExpectations', {
+      cause: parsed.error,
+    })
+  }
+  return parsed.data
+}
+
 const forJudge = async (data: unknown, redactor: Redactor | undefined): Promise<string> => {
   const json = JSON.stringify(data, null, 2)
   return redactor ? redactor.redact(json) : json
@@ -122,8 +135,7 @@ export async function evaluateSpec(
 ): Promise<SpecEvaluation> {
   const rubric = options.rubric === undefined ? defaultRubric : defineRubric(options.rubric)
   const feedback = await resolveFeedback(input, options.redactor)
-  const expectations =
-    options.expectations === undefined ? undefined : GoldenExpectations.parse(options.expectations)
+  const expectations = resolveExpectations(options.expectations)
   const report = checkSpec(spec, {
     ...(options.phase && { phase: options.phase }),
     ...(feedback && { feedback: { text: feedback.text } }),

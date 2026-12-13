@@ -155,6 +155,10 @@ describe('scoreSpec', () => {
     await expect(
       scoreSpec(spec(), { source: { kind: 'chat' }, text: '' }, { model }),
     ).rejects.toMatchObject({ code: 'invalid_input' })
+    await expect(
+      scoreSpec(spec(), undefined, { model, expectations: { mustNotClaim: 'x' } as never }),
+    ).rejects.toMatchObject({ code: 'invalid_input' })
+    expect(model.calls).toHaveLength(0)
   })
 
   it('scores with a custom rubric', async () => {

@@ -243,9 +243,24 @@ export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): Determ
     issues.push(...checkQuotes(options.triage, options.feedback.text))
   }
   if (options.expectations) {
-    issues.push(
-      ...checkExpectations(draft, GoldenExpectations.parse(options.expectations), options.triage),
-    )
+    const expectations = GoldenExpectations.safeParse(options.expectations)
+    if (expectations.success) {
+      issues.push(...checkExpectations(draft, expectations.data, options.triage))
+    } else {
+      issues.push(
+        ...expectations.error.issues.map(
+          (issue): EvalIssue => ({
+            code: 'SCHEMA_INVALID',
+            severity: 'error',
+            message: `expectations: ${issue.message}`,
+            path: [
+              'expectations',
+              ...issue.path.map((key) => (typeof key === 'number' ? key : String(key))),
+            ],
+          }),
+        ),
+      )
+    }
   }
   const acIdAt = (issue: EvalIssue): string =>
     draft.acceptanceCriteria[issue.path[1] as number]?.id ?? String(issue.path[1])

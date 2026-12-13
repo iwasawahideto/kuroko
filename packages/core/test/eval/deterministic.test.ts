@@ -237,6 +237,21 @@ describe('checkSpec', () => {
       expect(report.passed).toBe(true)
     })
 
+    it('reports invalid expectations as SCHEMA_INVALID instead of throwing', () => {
+      const report = checkSpec(spec(), {
+        expectations: { mustAsk: [''] } as never,
+      })
+      expect(report.issues).toEqual([
+        expect.objectContaining({
+          code: 'SCHEMA_INVALID',
+          severity: 'error',
+          path: ['expectations', 'mustAsk', 0],
+        }),
+      ])
+      expect(report.checks.schemaValid).toBe(true)
+      expect(report.passed).toBe(false)
+    })
+
     it('fails on forbidden claims in assertive fields only', () => {
       const report = checkSpec(spec(), { expectations: { mustNotClaim: ['日本語の列が元データ'] } })
       expect(report.issues).toEqual([
