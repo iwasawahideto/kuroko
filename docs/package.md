@@ -203,6 +203,7 @@ kuroko/                  private（ワークスペースルート）
 
 - `postinstall` などの install 時スクリプトは**持たない**
 - ルートからのビルドは core → cli の順（`npm run build --workspaces` は定義順に実行されるため、`packages` の並びを core, cli にする）
+- cli は `@kuroko/core` を利用者と同じく `exports` 経由で core の `dist` から解決する（tsconfig の `paths` や Vitest の alias で core の `src` を直接見ない）。そのため `build` を `typecheck` / `test` より先に実行する
 - テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（子プロセスで実行）
 
 ---
@@ -303,7 +304,7 @@ kuroko validate --spec spec.json
 
 | ジョブ | 内容 | トリガ |
 |---|---|---|
-| `ci` | `npm ci` → `lint` → `typecheck` → `test` → `build` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
+| `ci` | `npm ci` → `lint` → `build` → `typecheck` → `test` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
 | `boundaries` | 依存方向の検査（`npm run boundaries`: dependency-cruiser + コア純度チェック）と、違反フィクスチャで fail することのテスト（`tests/boundaries.test.ts`）。Node 24 | PR / main |
 | `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、main との差分を PR コメント。閾値割れで fail | PR（Phase 2 以降） |

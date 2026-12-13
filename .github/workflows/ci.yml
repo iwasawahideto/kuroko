@@ -26,9 +26,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run build
       - run: npm run typecheck
       - run: npm run test
-      - run: npm run build
       - run: npm run attw
       - name: npm pack --dry-run (core / cli)
         run: npm pack --dry-run --workspace=packages/core --workspace=packages/cli 2>&1 | tee pack-dry-run.txt
