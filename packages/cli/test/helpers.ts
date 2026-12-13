@@ -49,7 +49,7 @@ export function workspace(): Workspace {
         cwd: dir,
         input: options.input ?? '',
         encoding: 'utf8',
-        env: { ...env, ...options.env },
+        env: { ...env, TMPDIR: dir, ...options.env },
       })
       if (result.error) throw result.error
       return { status: result.status, stdout: result.stdout, stderr: result.stderr }

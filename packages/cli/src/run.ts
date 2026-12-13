@@ -5,8 +5,6 @@ import { resumeCommand, scoreCommand, specCommand, validateCommand } from './com
 import { CliError, ExitCode, type Io } from './io'
 import { MODEL_ENV } from './model'
 
-export { ExitCode, type Io } from './io'
-
 function readVersion(): string {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   return String(pkg.version)

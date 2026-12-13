@@ -84,7 +84,7 @@ export const vagueIntake = () => ({
 
 export const pmResponse = (
   intake: IntakeResponse,
-  options: { inferredAssumption?: boolean } = {},
+  options: { inferredAssumption?: boolean; defaultAssumption?: boolean } = {},
 ): Record<string, unknown> => ({
   title: intake.expectedOutcomes[0]?.statement,
   problemStatement: intake.problems[0]?.what,
@@ -127,17 +127,18 @@ export const pmResponse = (
       rationale: '最も影響が大きい',
     },
   ],
-  assumptions: options.inferredAssumption
-    ? [
-        {
-          id: 'A1',
-          statement: '影響を受けるのは記載の画面だけである',
-          source: 'inferred',
-          riskIfWrong: 'medium',
-          needsConfirmation: true,
-        },
-      ]
-    : [],
+  assumptions:
+    options.inferredAssumption || options.defaultAssumption
+      ? [
+          {
+            id: 'A1',
+            statement: '影響を受けるのは記載の画面だけである',
+            source: options.inferredAssumption ? 'inferred' : 'default',
+            riskIfWrong: 'medium',
+            needsConfirmation: true,
+          },
+        ]
+      : [],
   openQuestions: [],
   risks: [],
   dependencies: [],
@@ -178,6 +179,12 @@ export const completes = (intake = csvIntake()): Response[] => [
 export const opensDecisionGate = (intake = csvIntake()): Response[] => [
   { object: intake },
   { object: pmResponse(intake, { inferredAssumption: true }) },
+  noFindings(),
+]
+
+export const opensDefaultAssumptionGate = (intake = csvIntake()): Response[] => [
+  { object: intake },
+  { object: pmResponse(intake, { defaultAssumption: true }) },
   noFindings(),
 ]
 

@@ -70,16 +70,12 @@ export function planSpecOutput(
   }
 }
 
-export function planFileOutput(out: string | undefined, cwd: string): string | undefined {
-  return out === undefined ? undefined : resolve(cwd, out)
-}
-
 export const existingFiles = (target: OutputTarget): string[] =>
   target.kind === 'files' ? target.files.map((f) => f.path).filter((path) => existsSync(path)) : []
 
 const withNewline = (text: string): string => (text.endsWith('\n') ? text : `${text}\n`)
 
-export function renderSpec(spec: Spec, format: 'json' | 'markdown'): string {
+function renderSpec(spec: Spec, format: 'json' | 'markdown'): string {
   return withNewline(format === 'json' ? formatSpecJson(spec) : formatSpecMarkdown(spec))
 }
 

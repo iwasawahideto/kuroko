@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  statSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { formatSpecMarkdown, validateSpec } from '@kuroko/core'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +18,7 @@ import {
   judge,
   noFindings,
   opensDecisionGate,
+  opensDefaultAssumptionGate,
   pmResponse,
   revises,
   riskFeedback,
@@ -20,6 +29,15 @@ import {
 import { lastLine, resumeIds, workspace } from './helpers'
 
 const ESC = '\u001b['
+
+const hasTerminal = () => {
+  try {
+    closeSync(openSync('/dev/tty', 'r'))
+    return true
+  } catch {
+    return false
+  }
+}
 
 describe('kuroko --help / --version / argument errors', () => {
   const w = workspace()
@@ -141,6 +159,32 @@ describe('kuroko spec: input', () => {
     })
     expect(fromEnv.status).toBe(0)
   })
+
+  it.each([
+    ['nosuch:model-1', 'npm install @ai-sdk/nosuch'],
+    [
+      'provider-utils:model-1',
+      '@ai-sdk/provider-utils に providerUtils() が export されていません',
+    ],
+    ['gateway:model-1', 'gateway:<provider>/<model>'],
+  ])('exits 2 for the model %s without falling back to AI Gateway', (flag, message) => {
+    w.file('feedback.md', csvFeedback)
+    const result = w.kuroko(['spec', '--in', 'feedback.md', '--model', flag])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain(message)
+  })
+
+  it.skipIf(hasTerminal())(
+    'exits 2 before resolving the model when --interactive has no terminal besides stdin',
+    () => {
+      const result = w.kuroko(['spec', '--in', '-', '--interactive', '--model', 'nosuch:model-1'], {
+        input: csvFeedback,
+      })
+      expect(result.status).toBe(2)
+      expect(result.stderr).toContain('対話できる端末がありません')
+      expect(result.stderr).not.toContain('npm install')
+    },
+  )
 
   it('reads stdin with --in - and strips the UTF-8 BOM before hashing', () => {
     const hash = `sha256:${createHash('sha256').update(csvFeedback, 'utf8').digest('hex')}`
@@ -404,7 +448,6 @@ describe('kuroko spec: human gates', () => {
       '2) 差し戻して作り直す — ',
       'o) その他（自由記述）',
       's) 保留',
-      '推奨: 1) この草案で確定する — 理由: ',
       '✔ 決定: 1) この草案で確定する',
     ]) {
       expect(stderr).toContain(part)
@@ -450,17 +493,28 @@ describe('kuroko spec: human gates', () => {
   it('without a TTY it defaults to non-interactive: exit 3, no Spec written, resume guidance on stderr', () => {
     const cwd = workspace()
     cwd.file('feedback.md', csvFeedback)
+    const model = cwd.model(opensDecisionGate())
     const result = cwd.kuroko([
       'spec',
       '--in',
       'feedback.md',
       '--store',
       'store',
+      '--format',
+      'markdown',
+      '--out',
+      'out/spec',
+      '--max-gates',
+      '3',
       '--model',
-      cwd.model(opensDecisionGate()),
+      model,
     ])
     expect(result.status).toBe(3)
     expect(result.stdout).toBe('')
+    expect(result.stderr).toContain(
+      `--format markdown --out out/spec --max-gates 3 --model ${model}`,
+    )
+    expect(existsSync(join(cwd.dir, 'out'))).toBe(false)
     expect(existsSync(join(cwd.dir, 'spec.json'))).toBe(false)
     expect(existsSync(join(cwd.dir, 'spec.md'))).toBe(false)
     expect(result.stderr).not.toContain('選んでください')
@@ -490,7 +544,7 @@ describe('kuroko spec: human gates', () => {
     expect(w.runs('store-non-interactive')[0]?.decisions).toEqual([])
   })
 
-  it('--yes-recommended picks the recommended option without asking', () => {
+  it('--yes-recommended picks the recommended option when approving confirms no inferred assumption', () => {
     const result = w.kuroko([
       'spec',
       '--in',
@@ -502,7 +556,7 @@ describe('kuroko spec: human gates', () => {
       '--store',
       'store-yes',
       '--model',
-      w.model([...opensDecisionGate(), judge()]),
+      w.model([...opensDefaultAssumptionGate(), judge()]),
     ])
     expect(result.status).toBe(0)
     expect(result.stderr).toContain('✔ 推奨を自動で選びました: この草案で確定する')
@@ -510,6 +564,56 @@ describe('kuroko spec: human gates', () => {
       type: 'choose',
       optionId: 'approve',
       decidedBy: 'kuroko-cli (recommended)',
+    })
+  })
+
+  it('--yes-recommended does not approve an unconfirmed inferred assumption: exit 3 when non-interactive', () => {
+    const result = w.kuroko([
+      'spec',
+      '--in',
+      'feedback.md',
+      '--non-interactive',
+      '--yes-recommended',
+      '--format',
+      'json',
+      '--store',
+      'store-yes-inferred',
+      '--model',
+      w.model(opensDecisionGate()),
+    ])
+    expect(result.status).toBe(3)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('このゲートは --yes-recommended の対象外です')
+    expect(result.stderr).not.toContain('推奨を自動で選びました')
+    expect(w.runs('store-yes-inferred')[0]).toMatchObject({
+      status: 'awaiting_human',
+      decisions: [],
+    })
+  })
+
+  it('--yes-recommended asks a human to approve an unconfirmed inferred assumption when interactive', () => {
+    const result = w.kuroko(
+      [
+        'spec',
+        '--in',
+        'feedback.md',
+        '--interactive',
+        '--yes-recommended',
+        '--format',
+        'json',
+        '--store',
+        'store-yes-inferred-interactive',
+        '--model',
+        w.model([...opensDecisionGate(), judge()]),
+      ],
+      { input: '1\n' },
+    )
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain('選んでください')
+    expect(w.runs('store-yes-inferred-interactive')[0]?.decisions[0]?.decision).toMatchObject({
+      type: 'choose',
+      optionId: 'approve',
+      decidedBy: 'kuroko-cli',
     })
   })
 
@@ -529,10 +633,13 @@ describe('kuroko spec: human gates', () => {
     ])
     expect(result.status).toBe(3)
     expect(result.stdout).toBe('')
-    expect(result.stderr).toContain('risk ゲートは --yes-recommended の対象外です')
+    expect(result.stderr).toContain('このゲートは --yes-recommended の対象外です')
     expect(result.stderr).not.toContain('推奨を自動で選びました')
     const [run] = w.runs('store-risk')
     expect(run).toMatchObject({ status: 'awaiting_human', gate: { kind: 'risk' }, decisions: [] })
+    expect(result.stderr).toContain(run?.gate?.contextSummary.split('\n')[0])
+    expect(result.stderr).toContain(`--decision '{"type":"choose","optionId":"<選択肢の ID>"}'`)
+    expect(result.stderr).not.toContain('"optionId":"approve"')
   })
 
   it('--yes-recommended asks a human for a risk gate when interactive', () => {
@@ -703,6 +810,7 @@ describe('kuroko resume: suspend and resume across processes', () => {
 
     const withoutInput = w.kuroko(args('--model', w.model([])))
     expect(withoutInput.status).toBe(2)
+    expect(withoutInput.stderr).toContain('invalid_input: ')
     expect(withoutInput.stderr).toContain('--in で元のフィードバックを渡してください')
 
     w.file('other.md', 'ちがう文章')
@@ -762,6 +870,87 @@ describe('kuroko resume: suspend and resume across processes', () => {
     ])
     expect(notJson.status).toBe(2)
     expect(notJson.stderr).toContain('--decision を JSON として読めません')
+  })
+
+  it('reports an unknown gate with the core error, without the --in hint, when the run awaits a human', () => {
+    const w = workspace()
+    w.file('feedback.md', csvFeedback)
+    const started = w.kuroko([
+      'spec',
+      '--in',
+      'feedback.md',
+      '--store',
+      'store',
+      '--model',
+      w.model(opensDecisionGate()),
+    ])
+    expect(started.status).toBe(3)
+    const { runId } = resumeIds(started.stderr)
+    const result = w.kuroko([
+      'resume',
+      '--run',
+      runId,
+      '--gate',
+      'no-such-gate',
+      '--decision',
+      '{"type":"reject","reason":"x"}',
+      '--store',
+      'store',
+      '--model',
+      w.model([]),
+    ])
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain('kuroko: invalid_input: ')
+    expect(result.stderr).not.toContain('--in で元のフィードバック')
+  })
+})
+
+describe('kuroko spec: run store location', () => {
+  const uid = process.getuid?.()
+  const startAt = (w: ReturnType<typeof workspace>, ...extra: string[]) => {
+    w.file('feedback.md', csvFeedback)
+    return w.kuroko([
+      'spec',
+      '--in',
+      'feedback.md',
+      ...extra,
+      '--model',
+      w.model(opensDecisionGate()),
+    ])
+  }
+
+  it.skipIf(uid === undefined)(
+    'keeps runs in a per-user directory under the temp dir by default',
+    () => {
+      const w = workspace()
+      const result = startAt(w)
+      expect(result.status).toBe(3)
+      const parent = join(w.dir, `kuroko-${uid}`)
+      expect(result.stderr).toContain(`--store ${join(parent, 'runs')}`)
+      for (const dir of [parent, join(parent, 'runs')]) {
+        expect(statSync(dir).mode & 0o777).toBe(0o700)
+      }
+    },
+  )
+
+  it.skipIf(uid === undefined)('exits 2 when the default directory is open to other users', () => {
+    const w = workspace()
+    const parent = join(w.dir, `kuroko-${uid}`)
+    mkdirSync(parent)
+    chmodSync(parent, 0o777)
+    const result = startAt(w)
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain(parent)
+    expect(result.stderr).toContain('--store')
+  })
+
+  it.skipIf(uid === undefined)('exits 2 when --store is readable by group or others', () => {
+    const w = workspace()
+    mkdirSync(join(w.dir, 'shared'))
+    chmodSync(join(w.dir, 'shared'), 0o755)
+    const result = startAt(w, '--store', 'shared')
+    expect(result.status).toBe(2)
+    expect(result.stderr).toContain('--store')
   })
 })
 

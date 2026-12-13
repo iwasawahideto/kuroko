@@ -6,9 +6,10 @@ import { CliError, type Io } from './io'
 import type { Ui } from './output'
 
 export const DECIDED_BY_HUMAN = 'kuroko-cli'
-export const DECIDED_BY_RECOMMENDED = 'kuroko-cli (recommended)'
+const DECIDED_BY_RECOMMENDED = 'kuroko-cli (recommended)'
 
 export type LineReader = {
+  open(): void
   read(prompt: string): Promise<string | undefined>
   close(): void
 }
@@ -31,7 +32,7 @@ function openTerminal(): ReadStream {
 }
 export function createLineReader(io: Io, stdinConsumed: boolean): LineReader {
   let state: { lines: AsyncIterator<string>; close(): void } | undefined
-  const open = () => {
+  const connect = () => {
     if (state) return state
     const terminal = stdinConsumed ? openTerminal() : undefined
     const rl = createInterface({ input: terminal ?? io.stdin, terminal: false })
@@ -45,8 +46,11 @@ export function createLineReader(io: Io, stdinConsumed: boolean): LineReader {
     return state
   }
   return {
+    open() {
+      connect()
+    },
     async read(prompt) {
-      const { lines } = open()
+      const { lines } = connect()
       io.stderr(prompt)
       const next = await lines.next()
       if (!stdinConsumed && !io.stdinIsTTY) io.stderr(`${next.done ? '' : next.value}\n`)
@@ -103,11 +107,6 @@ function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void
   })
   ui.line(indent('o) その他（自由記述）', '    '))
   ui.line(indent('s) 保留（中断して、後で kuroko resume で再開する）', '    '))
-  const recommended = gate.options.findIndex((option) => option.recommended)
-  const chosen = gate.options[recommended]
-  if (chosen) {
-    ui.line(indent(`推奨: ${recommended + 1}) ${chosen.label} — 理由: ${chosen.consequences}`))
-  }
 }
 
 async function askHuman(
@@ -159,7 +158,7 @@ export function createGateHandler(options: GateUiOptions): HumanGateHandler {
       }
       if (yesRecommended) {
         ui.warn(
-          `${gate.kind} ゲートは --yes-recommended の対象外です（risk ゲートと推奨のないゲートは自動で選びません）。人間の判断が必要です`,
+          `このゲートは --yes-recommended の対象外です（risk ゲート、推奨のないゲート、確認が要る推測の前提を承認するゲートは自動で選びません）。人間の判断が必要です: ${gate.title} [${gate.kind}]`,
         )
       }
     }

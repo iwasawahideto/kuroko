@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import {
   createDefaultRedactor,
   createReqPmAgent,
@@ -24,17 +25,22 @@ import {
   createUi,
   existingFiles,
   type OutputTarget,
-  planFileOutput,
   planSpecOutput,
   type Ui,
   writeFile,
   writeSpec,
 } from './output'
-import { defaultStoreDir, fileRunStore } from './store'
+import { fileRunStore, prepareStoreDir } from './store'
 
 const str = (values: CommandValues, name: string): string | undefined => {
   const value = values[name]
   return typeof value === 'string' ? value : undefined
+}
+
+const required = (values: CommandValues, name: string): string => {
+  const value = str(values, name)
+  if (value === undefined) throw new Error(`--${name} is required`)
+  return value
 }
 
 const shellQuote = (value: string): string =>
@@ -93,15 +99,17 @@ async function openPipeline(
     : values['non-interactive']
       ? false
       : io.stdinIsTTY && !options.stdinConsumed
-  const storeDir = planFileOutput(str(values, 'store'), io.cwd) ?? defaultStoreDir()
+  const store = str(values, 'store')
+  const storeDir = prepareStoreDir(store === undefined ? undefined : resolve(io.cwd, store))
   const maxGates = str(values, 'max-gates')
-  const model = await resolveModel(str(values, 'model'), io)
-  const rubric = await loadRubric(str(values, 'rubric'), io)
   const reader = createLineReader(io, options.stdinConsumed)
   try {
+    if (interactive && options.stdinConsumed) reader.open()
+    const model = await resolveModel(str(values, 'model'), io)
+    const rubric = await loadRubric(str(values, 'rubric'), io)
     await confirmOverwrite(existingFiles(target), interactive, reader)
-    const store = fileRunStore(storeDir)
-    const loadRun = async (runId: string) => (await store.load(runId)) ?? undefined
+    const runStore = fileRunStore(storeDir)
+    const loadRun = async (runId: string) => (await runStore.load(runId)) ?? undefined
     let intakePending = options.reportIntake
     const reportIntake = async (runId: string) => {
       if (!intakePending) return
@@ -121,7 +129,7 @@ async function openPipeline(
     })
     const agent = createReqPmAgent({
       model,
-      store,
+      store: runStore,
       redactor: createDefaultRedactor(),
       onHumanGate: async (gate, ctx) => {
         await reportIntake(ctx.runId)
@@ -137,34 +145,37 @@ async function openPipeline(
   }
 }
 
-function decisionExample(gate: HumanGate): string {
-  const option = gate.options.find((o) => o.recommended) ?? gate.options[0]
-  return JSON.stringify(
-    option ? { type: 'choose', optionId: option.id } : { type: 'answer', text: '<回答>' },
-  )
-}
+const DECISION_PLACEHOLDER = '{"type":"choose","optionId":"<選択肢の ID>"}'
+const ANSWER_PLACEHOLDER = '{"type":"answer","text":"<回答>"}'
 
 async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate) {
   const { agent, ui, values, storeDir } = pipeline
   const run = await agent.getRun(runId)
   const input = str(values, 'in')
+  const carried = (['format', 'out', 'rubric', 'max-gates', 'model'] as const).flatMap((name) => {
+    const value = str(values, name)
+    return value === undefined ? [] : [`--${name} ${shellQuote(value)}`]
+  })
   const command = [
     'kuroko resume',
     `--run ${shellQuote(runId)}`,
     `--gate ${shellQuote(gate.id)}`,
-    `--decision ${shellQuote(decisionExample(gate))}`,
+    `--decision ${shellQuote(gate.options.length > 0 ? DECISION_PLACEHOLDER : ANSWER_PLACEHOLDER)}`,
     `--store ${shellQuote(storeDir)}`,
     ...(run.status === 'needs_input'
       ? [`--in ${input && input !== '-' ? shellQuote(input) : '<元のフィードバックのファイル>'}`]
       : []),
-    ...(str(values, 'model') ? [`--model ${shellQuote(str(values, 'model') ?? '')}`] : []),
+    ...carried,
   ].join(' ')
   ui.warn(
     `人間の判断待ちで止まりました: ${gate.title} [${gate.kind}${gate.blocking ? '' : ', non-blocking'}]`,
   )
+  ui.line(gate.contextSummary.replace(/^/gm, '  '))
   ui.line(`  質問: ${gate.question}`)
   for (const option of gate.options) {
-    ui.line(`  - ${option.id}: ${option.label}${option.recommended ? '（推奨）' : ''}`)
+    ui.line(
+      `  - ${option.id}: ${option.label} — ${option.consequences}${option.recommended ? '（推奨）' : ''}`,
+    )
   }
   ui.line(`  run を保存しました: ${storeDir}`)
   ui.line(
@@ -221,7 +232,7 @@ async function finish(
 }
 
 export async function specCommand(values: CommandValues, io: Io): Promise<ExitCode> {
-  const input = str(values, 'in') ?? '-'
+  const input = required(values, 'in')
   const feedback = await readFeedback(input, io)
   const pipeline = await openPipeline(values, io, {
     stdinConsumed: input === '-',
@@ -252,7 +263,7 @@ async function readDecision(source: string, io: Io): Promise<unknown> {
 }
 
 export async function resumeCommand(values: CommandValues, io: Io): Promise<ExitCode> {
-  const decisionSource = str(values, 'decision') ?? '-'
+  const decisionSource = required(values, 'decision')
   const decision = await readDecision(decisionSource, io)
   const input = str(values, 'in')
   const feedback = input === undefined ? undefined : await readFeedback(input, io)
@@ -260,18 +271,24 @@ export async function resumeCommand(values: CommandValues, io: Io): Promise<Exit
     stdinConsumed: input === '-' || decisionSource === '-',
     reportIntake: false,
   })
+  const runId = required(values, 'run')
   try {
     const result = await pipeline.agent.resume({
-      runId: str(values, 'run') ?? '',
-      gateId: str(values, 'gate') ?? '',
+      runId,
+      gateId: required(values, 'gate'),
       decision: decision as HumanDecisionInit,
       ...(feedback && { feedback }),
     })
     return await finish(pipeline, result, feedback)
   } catch (error) {
-    if (isKurokoError(error) && error.code === 'invalid_input' && feedback === undefined) {
+    if (
+      isKurokoError(error) &&
+      error.code === 'invalid_input' &&
+      feedback === undefined &&
+      (await pipeline.agent.getRun(runId)).status === 'needs_input'
+    ) {
       throw new CliError(
-        `${error.message}\nIntake 段階のゲート（needs_input）に回答するときは、--in で元のフィードバックを渡してください`,
+        `${error.code}: ${error.message}\nIntake 段階のゲート（needs_input）に回答するときは、--in で元のフィードバックを渡してください`,
       )
     }
     throw error
@@ -286,7 +303,7 @@ async function readSpec(source: string, io: Io): Promise<unknown> {
 
 export async function validateCommand(values: CommandValues, io: Io): Promise<ExitCode> {
   const ui = createUi(io)
-  const result = validateSpec(await readSpec(str(values, 'spec') ?? '-', io))
+  const result = validateSpec(await readSpec(required(values, 'spec'), io))
   if (result.ok) {
     ui.ok(`Spec は有効です（${result.spec.specId} v${result.spec.version}）`)
     return ExitCode.ok
@@ -298,7 +315,7 @@ export async function validateCommand(values: CommandValues, io: Io): Promise<Ex
 
 export async function scoreCommand(values: CommandValues, io: Io): Promise<ExitCode> {
   const ui = createUi(io)
-  const json = await readSpec(str(values, 'spec') ?? '-', io)
+  const json = await readSpec(required(values, 'spec'), io)
   const parsed = SpecSchema.safeParse(json)
   if (!parsed.success) {
     const result = validateSpec(json)
@@ -310,7 +327,8 @@ export async function scoreCommand(values: CommandValues, io: Io): Promise<ExitC
   const feedback = input === undefined ? undefined : await readFeedback(input, io)
   const model = await resolveModel(str(values, 'model'), io)
   const rubric = await loadRubric(str(values, 'rubric'), io)
-  const out = planFileOutput(str(values, 'out'), io.cwd)
+  const outFlag = str(values, 'out')
+  const out = outFlag === undefined ? undefined : resolve(io.cwd, outFlag)
   const agent = createReqPmAgent({
     model,
     store: inMemoryStore(),
@@ -321,7 +339,7 @@ export async function scoreCommand(values: CommandValues, io: Io): Promise<ExitC
   const content = `${JSON.stringify(score, null, 2)}\n`
   if (out) {
     writeFile(out, content)
-    ui.info(`${str(values, 'out')} を書き出しました`)
+    ui.info(`${outFlag} を書き出しました`)
   } else {
     io.stdout(content)
   }
