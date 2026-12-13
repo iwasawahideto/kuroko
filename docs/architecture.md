@@ -1096,7 +1096,7 @@ type DeterministicReport = { specId: string; checks: DeterministicChecks; issues
 LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`）:
 
 - システムプロンプトに「成果物だけを見て作者の意図を推測しない。生成したのと同じモデルかもしれないが、それで甘くしない」「アンカーの間なら低い方を選ぶ」を常に書く（同一モデルかどうかはコアからは分からないため、条件分岐させない）
-- ユーザープロンプトにルーブリック（軸・重み・アンカー）を書き、Spec（`schemaVersion` / `version` / `provenance` を除く。生成モデル名で採点が偏らないように）、原文、`expectations`、参考の `idealSpec` をデータ境界（`boundary.ts` のタグ。`spec_<hash>` / `customer_feedback_<hash>` / `expectations_<hash>` / `reference_spec_<hash>`）で囲む。タグの `<hash>` は原文（なければ Spec の JSON）のハッシュ
+- ユーザープロンプトにルーブリック（軸・重み・アンカー）を書き、Spec（`schemaVersion` / `version` / `provenance` を除く。生成モデル名で採点が偏らないように）、原文、`expectations`、参考の `idealSpec` をデータ境界（`boundary.ts` のタグ。`spec_<hash>` / `customer_feedback_<hash>` / `expectations_<hash>` / `reference_spec_<hash>`）で囲む。タグの `<hash>` は原文（なければ Spec の JSON）のハッシュ。`redactor` を渡すと、原文・`expectations`・`idealSpec`（JSON にしたもの）に適用してから送る（Golden Dataset に個人情報が混ざっても採点モデルへ流さないため）。`expectations` の決定論チェックには適用前の値を使う
 - 出力は `{ dimensions: { id, score: 0〜4 の整数, rationale, evidence[] }[] }`。各軸がちょうど1回ずつ現れることをスキーマで検査し、満たさなければ `generateStructured` の修復リトライ（§11）を1回行う。2回目も不正なら `KurokoError('invalid_model_output')`、一時的な失敗が続けば `KurokoError('model_unavailable')` を投げる。`rubric` が不正なら `invalid_rubric`、`input` が `FeedbackInput` として不正なら `invalid_input`
 - rationale の言語は原文の `locale`（なければ本文の文字種）で決める
 

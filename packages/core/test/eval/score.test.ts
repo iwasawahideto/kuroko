@@ -177,6 +177,30 @@ describe('scoreSpec', () => {
     expect(model.calls[0]?.prompt).not.toContain('taro@example.com')
   })
 
+  it('redacts PII in expectations and the reference spec but checks the raw expectations', async () => {
+    const model = createFakeModel([{ object: judgeOutput() }])
+    const score = await scoreSpec(spec(), feedbackInput(), {
+      model,
+      redactor: createDefaultRedactor(),
+      expectations: { mustNotClaim: ['hanako.yamada@example.co.jp', '090-1234-5678'] },
+      idealSpec: { title: '連絡先 090-1234-5678 に電話する' },
+    })
+    const prompt = model.calls[0]?.prompt ?? ''
+    expect(prompt).not.toContain('hanako.yamada@example.co.jp')
+    expect(prompt).not.toContain('090-1234-5678')
+    expect(prompt).toContain('[EMAIL]')
+    expect(prompt).toContain('[PHONE]')
+    expect(score.passed).toBe(true)
+    const raw = checkSpec(spec(), { expectations: { mustNotClaim: ['日本語の列が元データ'] } })
+    const claimed = await scoreSpec(spec(), undefined, {
+      model: createFakeModel([{ object: judgeOutput() }]),
+      redactor: { redact: () => '[REDACTED]' },
+      expectations: { mustNotClaim: ['日本語の列が元データ'] },
+    })
+    expect(claimed.passed).toBe(raw.passed)
+    expect(claimed.passed).toBe(false)
+  })
+
   it('passes expectations and the reference spec as data, and escapes tags inside them', async () => {
     const model = createFakeModel([{ object: judgeOutput() }])
     await scoreSpec(spec(), feedbackInput(), {

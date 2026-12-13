@@ -37,7 +37,7 @@ export interface ScoreSpecOptions {
   expectations?: GoldenExpectationsInit
   /** 人手で書いた理想の Spec。採点モデルに参考として渡す（正解として扱わせない） */
   idealSpec?: unknown
-  /** 原文を採点モデルへ送る前と、引用の照合の前に適用する */
+  /** 原文（引用の照合の前にも）・expectations・idealSpec を採点モデルへ送る前に適用する。expectations の決定論チェックには適用前の値を使う */
   redactor?: Redactor
   logger?: Logger
   clock?: Clock
@@ -122,6 +122,11 @@ const resolveFeedback = async (
   return redactor ? { ...parsed.data, text: await redactor.redact(parsed.data.text) } : parsed.data
 }
 
+const forJudge = async (data: unknown, redactor: Redactor | undefined): Promise<string> => {
+  const json = JSON.stringify(data, null, 2)
+  return redactor ? redactor.redact(json) : json
+}
+
 export async function evaluateSpec(
   spec: unknown,
   input: FeedbackInputInit | undefined,
@@ -174,8 +179,10 @@ export async function evaluateSpec(
       ),
       inputHash,
       ...(feedback && { feedbackText: feedback.text }),
-      ...(expectations && { expectations }),
-      ...(options.idealSpec !== undefined && { idealSpec: options.idealSpec }),
+      ...(expectations && { expectations: await forJudge(expectations, options.redactor) }),
+      ...(options.idealSpec !== undefined && {
+        idealSpec: await forJudge(options.idealSpec, options.redactor),
+      }),
     }),
     repairPrompt: buildRepairPrompt,
     temperature: JUDGE_TEMPERATURE,

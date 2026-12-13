@@ -57,7 +57,7 @@ export const buildJudgePrompt = (args: {
   language: OutputLanguage
   inputHash: string
   feedbackText?: string
-  expectations?: GoldenExpectations
+  expectations?: GoldenExpectations | string
   idealSpec?: unknown
 }): string => {
   const tag = (prefix: string) => boundaryTag(prefix, args.inputHash)
