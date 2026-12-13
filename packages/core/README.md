@@ -200,7 +200,7 @@ import { checkSpec, defaultRubric, parseGoldenDataset, runDataset, scoreSpec } f
 const report = checkSpec(spec, { feedback: { text: rawText } })   // モデルを使わない決定論チェック
 const score = await scoreSpec(spec, feedback, { model: judgeModel }) // 決定論チェック + LLM 採点
 
-const { records, errors } = parseGoldenDataset([{ name: 'dev.jsonl', text: jsonl }])
+const { records, errors } = parseGoldenDataset([{ name: 'dev.jsonl', text: jsonl, split: 'dev' }])
 const result = await runDataset({ records, model: judgeModel, generate: async (record) => ({ kind: 'spec', spec: await makeSpec(record), phase: 'finalize' }) })
 ```
 
@@ -209,7 +209,7 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 | `defaultRubric` | 既定ルーブリック `default-v1`（7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときはルートの `defineRubric()`（`@kuroko/core` から import）で作る |
 | `checkSpec(spec, options?)` | 決定論チェック（スキーマ・SpecLint・AC の数・traceability・引用の一致・未定義語・`expectations`）。`{ specId, checks: DeterministicChecks, issues, passed }` を返し、例外は投げない。`options.phase: 'draft'` で `SpecDraft` として検査する |
 | `scoreSpec(spec, input, options)` | `checkSpec` の後に `options.model` で採点し、`EvalScore`（`judge.modelId` / `judge.promptVersion`（`judge-v1`）/ `rubricVersion` を含む）を返す。temperature 0、構造化出力が不正なら1回だけ修復する。`input` は `agent.score` と同じ `FeedbackInputInit \| undefined` |
-| `parseGoldenDataset(input)` | JSONL の文字列（または `{ name, text }[]`）を解析し、`{ records, errors }` を返す純粋関数。行番号つきでエラーを返す |
+| `parseGoldenDataset(input)` | JSONL の文字列（または `{ name, text, split? }[]`）を解析し、`{ records, errors }` を返す純粋関数。行番号つきでエラーを返す。行の `split` は省略するとソースの `split` になり、食い違えばエラー |
 | `runDataset(options)` | レコードごとに Spec を用意し（`generate`、未指定なら `idealSpec`）、`model` があれば LLM 採点、なければ決定論チェックだけを行って集計する |
 | `evaluateGate(result, { baseline? })` / `checkRegression(result, baseline)` | CI の合否。決定論 error のあるレコードが1件でもある、holdout の平均が合格基準未満、baseline から 5 ポイント以上の低下、採点エラーのいずれかで fail。ルーブリック・採点プロンプトの版・holdout の件数が baseline と違えば、回帰は比べずに `skipped` |
 | `formatEvalReport(result, gate, options?)` | Markdown レポート（全体・軸別・失敗した Spec と理由・前回との差分・各バージョン） |
