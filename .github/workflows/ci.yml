@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ci:
@@ -31,6 +31,7 @@ jobs:
       - run: npm run test
       - run: npm run attw
       - name: npm pack --dry-run (core / cli)
+        shell: bash
         run: npm pack --dry-run --workspace=packages/core --workspace=packages/cli 2>&1 | tee pack-dry-run.txt
       - name: npm pack (core / cli)
         run: |
