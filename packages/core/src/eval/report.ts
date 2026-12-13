@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { DatasetResult, RecordResult } from './dataset'
+import { round } from './number'
 
 export const REGRESSION_MAX_DROP = 0.05
 
@@ -29,8 +30,6 @@ export interface EvalReportOptions {
   datasets?: readonly string[]
   notes?: readonly string[]
 }
-
-const round = (value: number): number => Math.round(value * 10_000) / 10_000
 
 /** LLM 採点の結果から baseline を作る。決定論チェックのみの結果や、holdout の平均がない結果からは作れない（undefined） */
 export function createEvalBaseline(result: DatasetResult): EvalBaseline | undefined {

@@ -5,7 +5,7 @@ import {
   type EvalScore,
   FeedbackInput,
   type FeedbackInputInit,
-  Rubric,
+  type Rubric,
   SCHEMA_VERSION,
   type Spec,
   type SpecDraft,
@@ -17,6 +17,7 @@ import type { Clock, Logger, ModelPort, Redactor } from '../ports'
 import { computeInputHash } from '../privacy/hash'
 import { type CheckSpecOptions, checkSpec, type EvalIssue } from './deterministic'
 import { GoldenExpectations, type GoldenExpectationsInit } from './golden'
+import { round } from './number'
 import {
   buildJudgePrompt,
   JUDGE_MAX_OUTPUT_TOKENS,
@@ -24,7 +25,7 @@ import {
   JUDGE_SYSTEM_PROMPT,
   JUDGE_TEMPERATURE,
 } from './prompts'
-import { defaultRubric } from './rubric'
+import { defaultRubric, defineRubric } from './rubric'
 
 export interface ScoreSpecOptions {
   /** 採点モデル。生成に使ったモデルと別のモデルを推奨する */
@@ -48,8 +49,6 @@ export interface SpecEvaluation {
   score: EvalScore
   issues: EvalIssue[]
 }
-
-const round = (value: number): number => Math.round(value * 10_000) / 10_000
 
 export const judgeOutputSchema = (rubric: Rubric) => {
   const ids = rubric.dimensions.map((dimension) => dimension.id) as [string, ...string[]]
@@ -97,17 +96,6 @@ export const aggregate = (
   return { weightedScore, maxTotal: rubric.dimensions.length * 4, meetsThreshold }
 }
 
-const resolveRubric = (rubric: Rubric | undefined): Rubric => {
-  if (rubric === undefined) return defaultRubric
-  const parsed = Rubric.safeParse(rubric)
-  if (!parsed.success) {
-    throw new KurokoError('invalid_rubric', 'rubric is invalid; build it with defineRubric()', {
-      cause: parsed.error,
-    })
-  }
-  return parsed.data
-}
-
 const resolveFeedback = async (
   input: FeedbackInputInit | undefined,
   redactor: Redactor | undefined,
@@ -132,7 +120,7 @@ export async function evaluateSpec(
   input: FeedbackInputInit | undefined,
   options: ScoreSpecOptions,
 ): Promise<SpecEvaluation> {
-  const rubric = resolveRubric(options.rubric)
+  const rubric = options.rubric === undefined ? defaultRubric : defineRubric(options.rubric)
   const feedback = await resolveFeedback(input, options.redactor)
   const expectations =
     options.expectations === undefined ? undefined : GoldenExpectations.parse(options.expectations)

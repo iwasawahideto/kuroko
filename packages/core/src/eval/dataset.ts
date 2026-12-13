@@ -1,10 +1,10 @@
-import { type DeterministicChecks, type EvalScore, Rubric, type TriageResult } from '../contracts'
-import { KurokoError } from '../errors'
+import type { DeterministicChecks, EvalScore, Rubric, TriageResult } from '../contracts'
 import type { Clock, Logger, ModelPort, Redactor } from '../ports'
 import { checkSpec, type EvalIssue } from './deterministic'
 import type { GoldenRecord, GoldenSplit } from './golden'
+import { round } from './number'
 import { JUDGE_PROMPT_VERSION } from './prompts'
-import { defaultRubric } from './rubric'
+import { defaultRubric, defineRubric } from './rubric'
 import { evaluateSpec } from './score'
 
 export type GeneratedSpec =
@@ -88,8 +88,6 @@ export interface DatasetResult {
   records: RecordResult[]
   summary: DatasetSummary
 }
-
-const round = (value: number): number => Math.round(value * 10_000) / 10_000
 
 const average = (values: readonly number[]): number | undefined =>
   values.length === 0 ? undefined : round(values.reduce((a, b) => a + b, 0) / values.length)
@@ -216,13 +214,7 @@ export const summarize = (rubric: Rubric, records: readonly RecordResult[]): Dat
 
 /** Golden Dataset の各レコードで Spec を用意し、決定論チェックと（model があれば）LLM 採点を行う。レコードは順に処理する */
 export async function runDataset(options: RunDatasetOptions): Promise<DatasetResult> {
-  const parsedRubric = Rubric.safeParse(options.rubric ?? defaultRubric)
-  if (!parsedRubric.success) {
-    throw new KurokoError('invalid_rubric', 'rubric is invalid; build it with defineRubric()', {
-      cause: parsedRubric.error,
-    })
-  }
-  const rubric = parsedRubric.data
+  const rubric = defineRubric(options.rubric ?? defaultRubric)
   const records: RecordResult[] = []
   for (const record of options.records) {
     options.abortSignal?.throwIfAborted()

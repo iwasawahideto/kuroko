@@ -108,7 +108,9 @@ describe('runDataset', () => {
       holdout: { count: 2, scored: 2, passed: 1, average: 0.9188 },
     })
     expect(result.summary.overall).toEqual({ count: 5, scored: 4, passed: 3, average: 0.74 })
-    expect(result.records.flatMap((r) => r.issues).filter((i) => i.severity === 'error')).toEqual([])
+    expect(result.records.flatMap((r) => r.issues).filter((i) => i.severity === 'error')).toEqual(
+      [],
+    )
     expect(evaluateGate(result)).toMatchObject({ passed: true, failures: [] })
     expect(result.summary.dimensions.find((d) => d.id === 'ambiguity_handling')).toEqual({
       id: 'ambiguity_handling',
