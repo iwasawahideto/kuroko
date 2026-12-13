@@ -17,6 +17,10 @@ npm install @kuroko/core zod
 npm install ai @ai-sdk/openai
 ```
 
+- 対応 Node.js: 20 以上
+- peer: `zod` 4 系（必須）、`ai` 5〜7 系（`@kuroko/core/adapters/ai-sdk` を使う場合のみ）
+- ESM / CommonJS の両方に対応しています（`require('@kuroko/core')` も可）。TypeScript では `moduleResolution` を `bundler` / `node16` / `nodenext` のいずれかにしてください
+
 ## 使い方
 
 ```ts

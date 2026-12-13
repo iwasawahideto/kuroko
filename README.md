@@ -227,7 +227,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 ### 5.5 配布設計
 
 - モノレポ（npm workspaces）。`packages/core` を `@kuroko/core` として配布し、`packages/cli` は `@kuroko/cli` として別途配布
-- **ESM ファースト + CJS 互換**（`exports` に `types` → `import` → `require` の順、`.d.ts` 同梱）
+- **ESM ファースト + CJS 互換**（`exports` を `import` / `require` で分け、それぞれ `types` → `default` の順。`.d.ts` と `.d.cts` を同梱）
 - `sideEffects: false`、`files: ["dist"]`、`engines.node >= 20`
 - ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets`
 - 公開範囲: このリポジトリは **Public（MIT）**。`npm pack` / GitHub Packages / npm 公共レジストリのいずれでも配れる。npm 公開はスコープ（`@kuroko`）の確認後に #9 で実施する

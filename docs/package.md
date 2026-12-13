@@ -46,7 +46,7 @@ kuroko/                  private（ワークスペースルート）
 {
   "name": "kuroko-monorepo",
   "private": true,
-  "workspaces": ["packages/*", "packages/adapters/*"],
+  "workspaces": ["packages/core", "packages/cli", "packages/adapters/*"],
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
@@ -63,6 +63,8 @@ kuroko/                  private（ワークスペースルート）
 
 `packages/adapters/*` は空のうちは workspace glob に一致しないが、追加時にそのまま拾える。
 
+`core` と `cli` を glob（`packages/*`）ではなく明示で並べるのは、`npm run <script> --workspaces` が `workspaces` の展開順に実行され、glob だとアルファベット順（`cli` → `core`）になるため。
+
 ---
 
 ## 3. core（`@kuroko/core`）
@@ -76,46 +78,81 @@ kuroko/                  private（ワークスペースルート）
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./adapters/ai-sdk": {
-      "types": "./dist/adapters/ai-sdk/index.d.ts",
-      "import": "./dist/adapters/ai-sdk/index.js",
-      "require": "./dist/adapters/ai-sdk/index.cjs"
+      "import": {
+        "types": "./dist/adapters/ai-sdk/index.d.ts",
+        "default": "./dist/adapters/ai-sdk/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/ai-sdk/index.d.cts",
+        "default": "./dist/adapters/ai-sdk/index.cjs"
+      }
     },
     "./adapters/memory": {
-      "types": "./dist/adapters/memory/index.d.ts",
-      "import": "./dist/adapters/memory/index.js",
-      "require": "./dist/adapters/memory/index.cjs"
+      "import": {
+        "types": "./dist/adapters/memory/index.d.ts",
+        "default": "./dist/adapters/memory/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/memory/index.d.cts",
+        "default": "./dist/adapters/memory/index.cjs"
+      }
     },
     "./eval": {
-      "types": "./dist/eval/index.d.ts",
-      "import": "./dist/eval/index.js",
-      "require": "./dist/eval/index.cjs"
+      "import": {
+        "types": "./dist/eval/index.d.ts",
+        "default": "./dist/eval/index.js"
+      },
+      "require": {
+        "types": "./dist/eval/index.d.cts",
+        "default": "./dist/eval/index.cjs"
+      }
     },
     "./testing": {
-      "types": "./dist/testing/index.d.ts",
-      "import": "./dist/testing/index.js",
-      "require": "./dist/testing/index.cjs"
+      "import": {
+        "types": "./dist/testing/index.d.ts",
+        "default": "./dist/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/testing/index.d.cts",
+        "default": "./dist/testing/index.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
+  "typesVersions": {
+    "*": {
+      "adapters/ai-sdk": ["./dist/adapters/ai-sdk/index.d.cts"],
+      "adapters/memory": ["./dist/adapters/memory/index.d.cts"],
+      "eval": ["./dist/eval/index.d.cts"],
+      "testing": ["./dist/testing/index.d.cts"]
+    }
+  },
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/index.d.cts",
   "files": ["dist", "README.md"],
   "sideEffects": false,
   "engines": { "node": ">=20" },
-  "peerDependencies": { "zod": "^4.0.0", "ai": ">=5.0.0" },
+  "peerDependencies": { "zod": "^4.0.0", "ai": "^5.0.0 || ^6.0.0 || ^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
 ```
 
 ルール:
 
-- `types` は必ず各条件の**先頭**に置く（`node16` / `bundler` の解決で型が外れないように）
+- `exports` は `import` / `require` で条件を分け、それぞれに `types` → `default` の順で置く。`type: module` のパッケージで `types` を `.d.ts` 1本にすると、CJS 側（`node16` の `require`）が ESM の型を読んでしまう（[Masquerading as ESM](https://github.com/arethetypeswrong/arethetypeswrong.github.io/blob/main/docs/problems/FalseESM.md)）。tsup が出す `.d.cts` を `require` 側に当てる
+- `typesVersions` とルートの `types`（`.d.cts`）は `exports` を読まない `moduleResolution: node10` 向け。`main` が CJS なので型も CJS 側に揃える
+- 配布物の型は `@arethetypeswrong/cli`（`npm run attw`）で全エントリが `node10` / `node16`（CJS・ESM）/ `bundler` で問題なしであることを確認する
 - `exports` にないパスは解決させない（ディープインポート禁止）
 - `./package.json` を公開する（ツールがバージョンを読むため）
 - `bin` は**置かない**（CLI は別パッケージ）
@@ -137,7 +174,7 @@ kuroko/                  private（ワークスペースルート）
   "files": ["dist", "README.md"],
   "engines": { "node": ">=20" },
   "dependencies": { "@kuroko/core": "*" },
-  "peerDependencies": { "ai": ">=5.0.0" },
+  "peerDependencies": { "ai": "^5.0.0 || ^6.0.0 || ^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
 ```
@@ -158,7 +195,7 @@ kuroko/                  private（ワークスペースルート）
 | 項目 | 設計 |
 |---|---|
 | ツール | `tsup`（esbuild + `--dts`）。パッケージごとに `tsup.config.ts` |
-| 出力 | `dist/` に ESM（`.js`）/ CJS（`.cjs`）/ `.d.ts` / sourcemap |
+| 出力 | `dist/` に ESM（`.js`）/ CJS（`.cjs`）/ `.d.ts`（ESM 用）/ `.d.cts`（CJS 用）/ sourcemap |
 | 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node20`, `sourcemap: true`, `treeshake: true`） |
 | 型チェック | `tsc --noEmit`（`tsconfig.base.json` を継承。`strict`, `noUncheckedIndexedAccess`） |
 | 検証 | `npm pack --dry-run` で同梱物を確認（`dist` と README のみ） |
@@ -292,6 +329,6 @@ kuroko validate --spec spec.json
 |---|---|---|---|
 | 1 | ライセンス | **MIT**（#9 で `LICENSE` と各 package.json を整備） | 決定済み |
 | 2 | `@kuroko` スコープの取得可否 | npm の `kuroko` / `kuroko-cli` は既に使用済み。`@kuroko` が使えなければ `@iwasawahideto/*` へ切り替え | Phase 3 の公開前 |
-| 3 | `ai` の対応バージョン範囲 | Phase 0 で実機確認して確定 | Phase 0 |
+| 3 | `ai` の対応バージョン範囲 | **`^5.0.0 \|\| ^6.0.0 \|\| ^7.0.0`**（Phase 0 で `zod@4` と各 major を実際に入れ、`npm ls` で peer の不整合がないことを確認。未確認の将来 major は含めない。新しい major は確認してから足す） | 決定済み（#1） |
 | 4 | CLI の公開範囲 | core と同じく公開（`@kuroko/cli`）。まずは tarball で検証 | Phase 3 |
 | 5 | adapters の分割単位 | 1サービス1パッケージ | 最初のアダプタ追加時 |

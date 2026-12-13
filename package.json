@@ -17,12 +17,14 @@
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.json",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
+    "attw": "attw --pack packages/core",
     "eval": "npm run eval -w @kuroko/core --",
     "changeset": "changeset",
     "version": "changeset version",
     "release": "npm run build && changeset publish"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
     "@biomejs/biome": "^2.6.0",
     "@changesets/cli": "^2.31.0",
     "@types/node": "^20.19.0",
