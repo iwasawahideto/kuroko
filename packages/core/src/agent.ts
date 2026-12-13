@@ -27,23 +27,17 @@ import type {
 export const DEFAULT_MAX_HUMAN_GATES = 3
 
 export interface ReqPmConfig {
-  /** 構造化出力を返すモデル（必須） */
   model: ModelPort
-  /** run のチェックポイント保存先（必須） */
   store: RunStore
   /** 採点に使うルーブリック。defineRubric() で作る */
   rubric?: Rubric
   /** 人間ゲートのハンドラ。未指定なら run は failed（no_human_gate_handler）になり、自動承認はしない */
   onHumanGate?: HumanGateHandler
-  /** 確定した Spec の出力先 */
   exporter?: SpecExporter
-  /** 保存・ログ・モデル送信の前に PII を除去する */
   redactor?: Redactor
   /** ログ出力先。未指定なら何も出さない */
   logger?: Logger
-  /** 時刻の取得元 */
   clock?: Clock
-  /** run・ゲート・イベントの ID 生成元 */
   idGenerator?: IdGenerator
   /** 採点用のモデル。未指定なら model を使う */
   judgeModel?: ModelPort
