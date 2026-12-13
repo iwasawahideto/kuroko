@@ -95,7 +95,7 @@ const agentConfig = (load) => `{
 }`
 
 const runtimeCheck = (load) => `
-const isNotImplemented = (error) => error instanceof Error && error.code === 'not_implemented'
+const isInvalidInput = (error) => error instanceof Error && error.code === 'invalid_input'
 const core = ${load('@kuroko/core')}
 assert.equal(typeof core.KurokoError, 'function')
 const agent = core.createReqPmAgent(${agentConfig(load)})
@@ -105,7 +105,7 @@ assert.equal(result.reason, 'invalid_model_output')
 assert.equal((await agent.getRun(result.runId)).status, 'failed')
 await assert.rejects(
   async () => agent.resume({ runId: result.runId, gateId: 'g', decision: { type: 'reject', reason: 'r' } }),
-  isNotImplemented,
+  isInvalidInput,
 )
 assert.equal(${load('@kuroko/core/package.json')}.name, '@kuroko/core')
 const names = {}

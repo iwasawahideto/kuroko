@@ -54,10 +54,17 @@ export const triageForPrompt = (triage: TriageResult) => ({
   })),
 })
 
-const decisionsForPrompt = (decisions: readonly DecisionRecord[]) =>
-  decisions.map(({ gateKind, decision }) => {
+export type PmDecision = DecisionRecord & { question?: string; optionLabel?: string }
+
+const decisionsForPrompt = (decisions: readonly PmDecision[]) =>
+  decisions.map(({ gateKind, decision, question, optionLabel }) => {
     const { schemaVersion: _schemaVersion, decidedBy: _decidedBy, ...rest } = decision
-    return { gateKind, ...rest }
+    return {
+      gateKind,
+      ...(question !== undefined && { question }),
+      ...rest,
+      ...(optionLabel !== undefined && { chosen: optionLabel }),
+    }
   })
 
 export interface PmRevision {
@@ -71,7 +78,7 @@ export const buildPmPrompt = (args: {
   source: Pick<FeedbackSource, 'kind'>
   language: OutputLanguage
   inputHash: string
-  decisions?: readonly DecisionRecord[]
+  decisions?: readonly PmDecision[]
   revision?: PmRevision
 }): string => {
   const { triage, source, language, inputHash, decisions = [], revision } = args

@@ -53,7 +53,7 @@ export function createFakeModel(
   }
 }
 
-/** 推奨の選択肢を選ぶ仮のハンドラ。risk ゲートと推奨のないゲート（missing_info など）は選ばずに undefined を返し、run は awaiting_human で止まる */
+/** 推奨の選択肢を選ぶテスト用のハンドラ。risk ゲートと推奨のないゲート（missing_info・方針の分岐など）は選ばずに undefined を返し、run は awaiting_human で止まる */
 export function autoApprove(options: { decidedBy?: string } = {}): HumanGateHandler {
   const decidedBy = options.decidedBy ?? 'autoApprove'
   return async (gate) => {

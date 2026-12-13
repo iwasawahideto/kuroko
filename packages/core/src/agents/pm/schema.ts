@@ -9,13 +9,16 @@ export const RequestedSolutionDecision = z.object({
 })
 export type RequestedSolutionDecision = z.infer<typeof RequestedSolutionDecision>
 
-export const PmModelOutput = SpecBase.omit({
+export const SpecBody = SpecBase.omit({
   schemaVersion: true,
   specId: true,
   version: true,
   traceability: true,
   provenance: true,
 })
-  .extend({ requestedSolutionDecisions: z.array(RequestedSolutionDecision).default([]) })
-  .superRefine(refineSpecReferences)
+export type SpecBody = z.infer<typeof SpecBody>
+
+export const PmModelOutput = SpecBody.extend({
+  requestedSolutionDecisions: z.array(RequestedSolutionDecision).default([]),
+}).superRefine(refineSpecReferences)
 export type PmModelOutput = z.infer<typeof PmModelOutput>

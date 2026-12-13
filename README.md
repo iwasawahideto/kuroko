@@ -186,7 +186,7 @@ if (run.status === 'awaiting_human') {
   const resumed = await agent.resume({
     runId: run.runId,
     gateId: run.gate.id,
-    decision: { type: 'choose', optionId: 'A' },
+    decision: { type: 'choose', optionId: 'approve', decidedBy: 'pm-1' },
   })
   // resumed.spec / resumed.score
 }
