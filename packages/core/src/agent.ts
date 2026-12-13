@@ -38,7 +38,7 @@ export interface ReqPmConfig {
   idGenerator?: IdGenerator
   /** Spec Critic と採点に使う別モデル。未指定なら model を使う */
   judgeModel?: ModelPort
-  /** 1 run あたりの人間ゲートの上限（既定 3） */
+  /** 1 run あたりに開く人間ゲートの数の上限（既定 3） */
   maxHumanGates?: number
 }
 
