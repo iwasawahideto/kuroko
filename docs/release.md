@@ -59,6 +59,7 @@ grep -c 'npm.flatt.tech' package-lock.json   # 0 であること（resolved は 
 
 - `packages/core/CHANGELOG.md` と `packages/cli/CHANGELOG.md` を読み、変更が利用者に分かる文になっているかを確かめる
 - `packages/cli/package.json` の `dependencies["@kuroko/core"]` が `^<新しい版>` になっていること
+- `examples/*/package.json` の `@kuroko/core` / `@kuroko/cli` の範囲を手で `^<新しい版>` に上げる（examples はワークスペースではないので changesets は更新しない。上げ忘れると `examples-smoke` が tarball の版と一致しないとして失敗する）
 - PR を作り、CI（`ci` / `boundaries` / `package-smoke` / `examples-smoke`）が通ったらマージする
 
 ### 3.2 ドライラン（publish しない）

@@ -48,6 +48,26 @@ function findTarball(dir, prefix) {
   return join(dir, name)
 }
 
+function tarballVersion(path) {
+  const match = /-(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\.tgz$/.exec(path)
+  if (!match) throw new Error(`cannot read the version from ${path}`)
+  return match[1]
+}
+
+function checkKurokoRanges(name, pkg, versions) {
+  for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+    for (const [dependency, spec] of Object.entries(pkg[field] ?? {})) {
+      if (!dependency.startsWith('@kuroko/')) continue
+      assert.ok(versions[dependency], `examples/${name}: no tarball for ${dependency}`)
+      assert.equal(
+        spec,
+        `^${versions[dependency]}`,
+        `examples/${name}: ${field}.${dependency} must be ^${versions[dependency]} to match the tarball`,
+      )
+    }
+  }
+}
+
 function checkNoLocalDependencies(name, pkg) {
   for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
     for (const [dependency, spec] of Object.entries(pkg[field] ?? {})) {
@@ -136,6 +156,10 @@ try {
     '@kuroko/cli': findTarball(tarballDir, 'kuroko-cli-'),
   }
 
+  const versions = Object.fromEntries(
+    Object.entries(tarballs).map(([dependency, path]) => [dependency, tarballVersion(path)]),
+  )
+
   const names = readdirSync(examplesDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
@@ -146,6 +170,7 @@ try {
     const pkg = JSON.parse(readFileSync(join(examplesDir, name, 'package.json'), 'utf8'))
     step(`examples/${name}`)
     checkNoLocalDependencies(name, pkg)
+    checkKurokoRanges(name, pkg, versions)
 
     const cwd = join(workDir, name)
     cpSync(join(examplesDir, name), cwd, {
