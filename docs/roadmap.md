@@ -72,7 +72,7 @@ flowchart LR
 
 | リスク | 兆候 | 対応 |
 |---|---|---|
-| npm workspaces のリンクが効かない | `npm ls -ws` で cli の依存が `missing` | `"@kuroko/core": "*"` とルート `workspaces` の glob を確認。`packages/adapters/*` の glob が空でも壊れないこと |
+| npm workspaces のリンクが効かない | `npm ls -ws` で cli の依存が `missing` | `"@kuroko/core": "^<コアの現在のバージョン>"` とルート `workspaces` の指定を確認。`packages/adapters/*` の glob が空でも壊れないこと |
 | `ai` のバージョン差で `generateObject` の型が合わない | アダプタの型エラー | Phase 0 で対応範囲を確定。合わなければ最小の `ModelPort` 実装を先に作り、アダプタは Phase 1 へ |
 | d.ts が CJS 側で解決しない | `require` 側だけ any になる | `types` 条件の順序と `main`/`types` の併記を smoke で固定 |
 | workspaces のビルド順が崩れる | cli のビルドが core より先に走る | `packages` の並びを core, cli に固定し、cli の build は core の dist を参照する形にする（`prepublishOnly` でも順序を明示） |

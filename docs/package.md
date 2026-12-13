@@ -39,7 +39,7 @@ kuroko/                  private（ワークスペースルート）
 
 - **npm workspaces**（Node 同梱。pnpm は追加ツールが要るため、2〜4パッケージ規模では過剰）
 - ルートは `private: true`。公開するのは `packages/*` のみ
-- 依存の参照は `"@kuroko/core": "*"`（npm が同一ワークスペースへリンクする）。changesets がリリース時に実バージョンへ更新する
+- 依存の参照は `"@kuroko/core": "^0.0.0"` のように現在のコアのバージョンを含む範囲で書く（範囲を満たすので npm が同一ワークスペースへリンクする）。`changeset version` が fixed グループのバージョンに合わせてこの範囲を更新する（例: `^0.0.0` → `^0.1.0`）。`"*"` は changesets が書き換えず、そのまま公開されると任意のコアを受け入れてしまうため使わない
 - ルートのスクリプトは全ワークスペースへ委譲する
 
 ```json
@@ -165,7 +165,7 @@ kuroko/                  private（ワークスペースルート）
   "bin": { "kuroko": "./dist/index.js" },
   "files": ["dist", "README.md"],
   "engines": { "node": ">=22" },
-  "dependencies": { "@kuroko/core": "*" },
+  "dependencies": { "@kuroko/core": "^0.0.0" },
   "peerDependencies": { "ai": "^5.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
@@ -196,7 +196,7 @@ kuroko/                  private（ワークスペースルート）
 - `postinstall` などの install 時スクリプトは**持たない**
 - ルートからのビルドは core → cli の順（`npm run build --workspaces` は定義順に実行されるため、`packages` の並びを core, cli にする）
 - cli は `@kuroko/core` を利用者と同じく `exports` 経由で core の `dist` から解決する（tsconfig の `paths` や Vitest の alias で core の `src` を直接見ない）。そのため `build` を `typecheck` / `test` より先に実行する
-- テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（子プロセスで実行）
+- テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（標準出力・標準エラーを注入してプロセス内で実行し、終了コードを検証する）。配布物の CLI を子プロセスで動かす確認は `package-smoke` が担う
 
 ---
 

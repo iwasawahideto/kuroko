@@ -25,7 +25,7 @@ packages/adapters/
 1. `packages/adapters/<name>/` を作り、`package.json` を用意する
    - 名前: `@kuroko/adapter-<name>`
    - `peerDependencies` に `@kuroko/core` と、使う外部 SDK
-   - `dependencies` は最小限。コアへの依存は `"@kuroko/core": "*"`（ワークスペース解決）
+   - `dependencies` は最小限。コアへの依存は `"@kuroko/core": "^<コアの現在のバージョン>"`（範囲を満たすのでワークスペースにリンクされる。`"*"` は公開時に任意のコアを受け入れてしまうため使わない）
    - `exports` は ESM/CJS + `types`（コアと同じ形式。[package.md](../../docs/package.md)）
 2. コアの**公開ポート**（`ModelPort` / `RunStore` / `HumanGateHandler` / `SpecExporter` / `Logger` など）を実装する
    - コアの内部パス（`src/**`, `dist/**`）を import しない。`@kuroko/core` の `exports` のみ
