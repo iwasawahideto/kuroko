@@ -8,8 +8,5 @@
 
 ### Patch Changes
 
-- 配布を整えた。README に公開シンボルの全件・サンプル・変更履歴へのリンクを載せ、`CHANGELOG.md` を同梱した。`publishConfig` で公開先を npm 公共レジストリに固定し、provenance を必須にした。
-- Updated dependencies [79f756c]
-- Updated dependencies
-- Updated dependencies
-  - @kuroko/core@0.1.0
+- 配布を整えた。README にサンプルとドキュメントへのリンクを載せ、`CHANGELOG.md` を同梱した。`publishConfig` で公開先を npm 公共レジストリに固定し、provenance を必須にした。
+- Updated dependencies: @kuroko/core@0.1.0

@@ -12,8 +12,8 @@
   - `validateSpec` / `specLint`（3 境界の強制）、`formatSpecMarkdown` / `formatSpecJson`、`createDefaultRedactor()`（メール・電話・カード番号・住所のマスク）、`KurokoError` / `isKurokoError`
   - `@kuroko/core/eval`: 既定ルーブリック `default-v1`、決定論チェック（`checkSpec`）と LLM 採点（`scoreSpec`）、Golden Dataset の解析と実行、回帰ゲート、Markdown レポート
   - `@kuroko/core/adapters/ai-sdk`（Vercel AI SDK 5 系）、`@kuroko/core/adapters/memory`（`inMemoryStore()`）、`@kuroko/core/testing`（`createFakeModel()` / `autoApprove()`）
+  - `autoApprove()` は推奨の選択肢を選ぶが、`risk` ゲート・推奨のないゲート・草案に確認待ちの推測の前提（`inferred` かつ `needsConfirmation: true`）があるのに `approve` を推すゲートは選ばない（期限切れの自動決定と同じ除外）。この判定のため、`HumanGateHandler` の `ctx` にゲートを開いた時点の草案 `draft`（任意）を渡す
 
 ### Patch Changes
 
-- 79f756c: `autoApprove()` は、推奨が `approve` で草案に確認待ちの推測の前提（`inferred` かつ `needsConfirmation: true`）があるゲートを選ばなくなった（期限切れの自動決定と同じ除外）。判定のため、`HumanGateHandler` の `ctx` にゲートを開いた時点の草案 `draft`（任意）を渡すようにした。
 - 配布を整えた。README に公開シンボルの全件・サンプル・変更履歴へのリンクを載せ、`CHANGELOG.md` を同梱した。`publishConfig` で公開先を npm 公共レジストリに固定し、provenance を必須にした。
