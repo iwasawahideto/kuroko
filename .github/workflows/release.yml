@@ -106,7 +106,7 @@ jobs:
           fi
           for name in core cli; do
             package="@kuroko/$name"
-            tarball="release/tarballs/kuroko-$name-$VERSION.tgz"
+            tarball="./release/tarballs/kuroko-$name-$VERSION.tgz"
             if [ "$DRY_RUN" != "true" ] && npm view "$package@$VERSION" version --registry https://registry.npmjs.org/ > /dev/null 2>&1; then
               echo "::notice::$package@$VERSION is already published; skipping"
               continue
