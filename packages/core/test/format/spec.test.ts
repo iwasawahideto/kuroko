@@ -67,11 +67,11 @@ describe('formatSpecJson', () => {
     expect(JSON.parse(json)).toEqual(spec())
   })
 
-  it('keeps nested optional objects in schema order and appends unknown keys sorted', () => {
+  it('keeps nested optional objects in schema order and drops keys outside the schema', () => {
     const withExtra = { ...metricSpec(), zeta: 1, alpha: { b: 1, a: 2 } } as Spec
     const parsed = JSON.parse(formatSpecJson(reversed(withExtra) as Spec))
-    expect(Object.keys(parsed).slice(-2)).toEqual(['alpha', 'zeta'])
-    expect(Object.keys(parsed.alpha)).toEqual(['a', 'b'])
+    expect(parsed).not.toHaveProperty('zeta')
+    expect(parsed).not.toHaveProperty('alpha')
     expect(Object.keys(parsed.acceptanceCriteria[1].metric)).toEqual(['name', 'target', 'window'])
   })
 
@@ -87,6 +87,17 @@ describe('formatSpecMarkdown', () => {
 
   it('renders English labels when asked', () => {
     expect(formatSpecMarkdown(metricSpec(), { language: 'en' })).toMatchSnapshot()
+  })
+
+  it('escapes < in the text the model wrote so that it is not read as HTML', () => {
+    const markdown = formatSpecMarkdown({
+      ...spec(),
+      title: '<script>alert(1)</script> を表示しない',
+      goals: [{ id: 'G<1>', statement: '1 < 2 のときも > は残す' }],
+    })
+    expect(markdown).toContain('# &lt;script>alert(1)&lt;/script> を表示しない')
+    expect(markdown).toContain('- **G&lt;1>** 1 &lt; 2 のときも > は残す')
+    expect(markdown).not.toMatch(/<script/)
   })
 
   it('omits optional sections that are empty', () => {

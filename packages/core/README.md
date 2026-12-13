@@ -66,8 +66,8 @@ if (run.status === 'awaiting_human') {
 | `defineRubric(input)` | ルーブリックを検証して返す。重みの合計が 1.0 ± 0.001 でなければ `KurokoError('invalid_rubric')` |
 | `validateSpec(input, options?)` | スキーマ検証と SpecLint（finalize 相当）をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
-| `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options.language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない |
-| `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。キーは Spec のスキーマ定義の順に並べ（スキーマにないキーは末尾に辞書順）、入力のキー順に左右されない |
+| `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options.language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
+| `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない |
 | `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent({ redactor: createDefaultRedactor(), ... })` のように渡したときだけ、モデルへ送る前に適用される |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_input` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `run_not_found` / `version_conflict` |
 | `isKurokoError(error)` | `KurokoError` かどうかを `name` と `code` で判定する型ガード |

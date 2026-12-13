@@ -158,19 +158,25 @@ const LABELS: Record<'ja' | 'en', Labels> = {
   },
 }
 
-const inline = (text: string): string => text.replace(/\s*[\r\n]+\s*/g, ' ').trim()
+const inline = (text: string): string =>
+  text
+    .replace(/\s*[\r\n]+\s*/g, ' ')
+    .trim()
+    .replace(/</g, '&lt;')
+
+const idList = (ids: readonly string[]): string => ids.map(inline).join(', ')
 
 const section = (title: string, lines: readonly string[]): string[] =>
   lines.length === 0 ? [] : [`## ${title}`, '', ...lines, '']
 
-/** 人間向けの Markdown。任意項目が空のセクションは出さず、本文中の改行は空白1つにまとめる */
+/** 人間向けの Markdown。任意項目が空のセクションは出さず、本文中の改行は空白1つにまとめ、`<` は `&lt;` にして HTML として解釈させない */
 export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOptions = {}): string {
   const l = LABELS[options.language ?? 'ja']
   const join = (parts: readonly string[]) => parts.join(l.separator)
   const { paren } = l
 
   const criteria = spec.acceptanceCriteria.flatMap((ac) => [
-    `### ${ac.id}`,
+    `### ${inline(ac.id)}`,
     '',
     `- **Given** ${inline(ac.given)}`,
     `- **When** ${inline(ac.when)}`,
@@ -183,7 +189,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
           )}`,
         ]
       : []),
-    `- ${l.evidence}: ${ac.factIds.join(', ')}`,
+    `- ${l.evidence}: ${idList(ac.factIds)}`,
     '',
   ])
 
@@ -191,27 +197,27 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
     `# ${inline(spec.title)}`,
     '',
     `- ${l.specId}: \`${spec.specId}\`${l.separator}${l.version}: ${spec.version}`,
-    `- ${l.feedback}: ${spec.traceability.feedbackIds.join(', ')}`,
-    `- ${l.facts}: ${spec.traceability.factIds.join(', ')}`,
+    `- ${l.feedback}: ${idList(spec.traceability.feedbackIds)}`,
+    `- ${l.facts}: ${idList(spec.traceability.factIds)}`,
     `- ${l.provenance(spec.provenance)}`,
     '',
     ...section(l.problem, [inline(spec.problemStatement)]),
     ...section(
       l.goals,
-      spec.goals.map((goal) => `- **${goal.id}** ${inline(goal.statement)}`),
+      spec.goals.map((goal) => `- **${inline(goal.id)}** ${inline(goal.statement)}`),
     ),
     ...(criteria.length > 0 ? [`## ${l.acceptanceCriteria}`, '', ...criteria] : []),
     ...section(
       l.outOfScope,
       spec.outOfScope.map(
         (oos) =>
-          `- **${oos.id}** ${inline(oos.statement)}${paren(`${l.reason}: ${inline(oos.reason)}`)}`,
+          `- **${inline(oos.id)}** ${inline(oos.statement)}${paren(`${l.reason}: ${inline(oos.reason)}`)}`,
       ),
     ),
     ...section(
       l.constraints,
       spec.constraints.map(
-        (c) => `- **${c.id}** [${l.constraintKinds[c.kind]}] ${inline(c.statement)}`,
+        (c) => `- **${inline(c.id)}** [${l.constraintKinds[c.kind]}] ${inline(c.statement)}`,
       ),
     ),
     ...section(
@@ -222,14 +228,14 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       l.priorityRules,
       spec.priorityRules.map(
         (rule, i) =>
-          `${i + 1}. **${rule.id}** ${inline(rule.when)} → ${inline(rule.prefer)}${paren(`${l.rationale}: ${inline(rule.rationale)}`)}`,
+          `${i + 1}. **${inline(rule.id)}** ${inline(rule.when)} → ${inline(rule.prefer)}${paren(`${l.rationale}: ${inline(rule.rationale)}`)}`,
       ),
     ),
     ...section(
       l.assumptions,
       spec.assumptions.map(
         (a) =>
-          `- **${a.id}** ${inline(a.statement)}${paren(
+          `- **${inline(a.id)}** ${inline(a.statement)}${paren(
             join([
               l.sources[a.source],
               `${l.riskIfWrong}: ${l.levels[a.riskIfWrong]}`,
@@ -242,7 +248,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       l.openQuestions,
       spec.openQuestions.map(
         (q) =>
-          `- **${q.id}** ${inline(q.question)}${paren(
+          `- **${inline(q.id)}** ${inline(q.question)}${paren(
             join([
               q.blocking ? l.blocking : l.nonBlocking,
               ...(q.owner ? [`${l.owner}: ${inline(q.owner)}`] : []),
@@ -254,7 +260,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       l.risks,
       spec.risks.map(
         (r) =>
-          `- **${r.id}** ${inline(r.statement)}${paren(
+          `- **${inline(r.id)}** ${inline(r.statement)}${paren(
             join([
               `${l.likelihood}: ${l.levels[r.likelihood]}`,
               `${l.impact}: ${l.levels[r.impact]}`,
@@ -269,7 +275,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
     ),
     ...section(
       l.testPlan,
-      spec.testPlan.map((item) => `- **${item.criterionId}** ${inline(item.approach)}`),
+      spec.testPlan.map((item) => `- **${inline(item.criterionId)}** ${inline(item.approach)}`),
     ),
   ]
     .join('\n')

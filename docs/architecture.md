@@ -748,8 +748,8 @@ type RunResult =   // Zod 定義は §5.6。各バリアントに schemaVersion:
 export function defineRubric(input: RubricInit): Rubric          // 不正なら KurokoError('invalid_rubric')
 export function validateSpec(input: unknown, options?: Omit<SpecLintOptions, 'phase'>): SpecValidationResult  // 常に finalize で検査
 export function specLint(spec: Spec | SpecDraft, options?: SpecLintOptions): SpecIssue[]
-export function formatSpecMarkdown(spec: Spec, options?: { language?: 'ja' | 'en' }): string  // 見出しの言語。本文は翻訳しない
-export function formatSpecJson(spec: Spec): string   // キーは Spec のスキーマ定義の順（スキーマにないキーは末尾に辞書順）
+export function formatSpecMarkdown(spec: Spec, options?: { language?: 'ja' | 'en' }): string  // 見出しの言語。本文は翻訳しない。本文と ID の `<` は `&lt;` にする
+export function formatSpecJson(spec: Spec): string   // Spec.parse し直した JSON。キーは Spec のスキーマ定義の順
 
 type SpecValidationResult = { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
 
