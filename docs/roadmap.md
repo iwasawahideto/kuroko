@@ -32,7 +32,7 @@ flowchart LR
 | Phase | Issue | 状態 |
 |---|---|---|
 | 0 | #1 モノレポ基盤 / #2 公開契約と DI ポート | 完了（PR #10 / #11） |
-| 0・3 | #9 ライセンス・セキュリティ・サプライチェーン | 進行中（`LICENSE`（MIT）と core / cli の `license` は済み。`SECURITY.md`・Dependabot・CodeQL・`repository` などのメタデータ・同梱物の CI 検査は未了） |
+| 0・3 | #9 ライセンス・セキュリティ・サプライチェーン | リポジトリ内の作業は済み（`LICENSE`・`SECURITY.md`・Dependabot・CodeQL・gitleaks・dependency-review・`repository` などのメタデータ・同梱物と install スクリプトの CI 検査・攻撃ケースの Golden Dataset・送信先の表）。残りは所有者の作業（GitHub の Private vulnerability reporting / Secret scanning / Push protection の有効化、npm の Organization と Trusted Publisher。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)） |
 | 1 | #3 Intake / Triage / #4 PM と Spec Critic | 完了（PR #12 / #13）。ただし完了条件の「実際の顧客要望 10 件」は、実データでは未確認（合成データとフェイクモデルで確認） |
 | 2 | #5 Human Gate / #6 Eval / #7 CLI | 完了（PR #15 / #14 / #16）。holdout の実モデル採点と `baseline.json` は未作成 |
 | 3 | #8 配布整備 | 進行中（examples・リリースのワークフローと手順書・CHANGELOG・アダプタ追加ガイド。npm への公開は `@kuroko` スコープの取得待ち） |

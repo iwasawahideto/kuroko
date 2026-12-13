@@ -245,7 +245,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 - `sideEffects: false`、`files: ["dist", "README.md", "LICENSE", "CHANGELOG.md"]`、`engines.node >= 22`
 - ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets` + GitHub Actions（タグで core → cli の順に Trusted Publishing。[docs/release.md](docs/release.md)）
 - 公開範囲: このリポジトリは **Public（MIT）**。npm 公共レジストリに公開する（決定済み）。`@kuroko` スコープの取得までは tarball で配る（[§11](#11-現状と公開範囲)）
-- ライセンス: MIT（[#9](https://github.com/iwasawahideto/kuroko/issues/9) で `LICENSE`・`SECURITY.md`・Dependabot・CodeQL・provenance を整備）
+- ライセンス: [MIT](LICENSE)。脆弱性の報告窓口・自動チェック・配布物の検査は [§14](#14-セキュリティ)
 
 詳細は [docs/package.md](docs/package.md)。
 
@@ -325,6 +325,7 @@ kuroko/
 | [docs/roadmap.md](docs/roadmap.md) | Phase 0〜3 のスケジュール、各フェーズの完了条件、実装エージェントへの引き渡しルール |
 | [docs/release.md](docs/release.md) | リリース手順（版の決め方・タグ・publish 順・ドライラン・ロールバック）、公開範囲の判断、`1.0.0` を切らない理由と条件 |
 | [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成） |
+| [SECURITY.md](SECURITY.md) | 脆弱性の報告方法・対象バージョン・対応と開示の方針・データの扱い |
 | [packages/core/README.md](packages/core/README.md) | `@kuroko/core` の使い方と API 一覧（公開シンボル全件） |
 | [packages/cli/README.md](packages/cli/README.md) | `@kuroko/cli` のコマンド・フラグ・終了コード |
 | [packages/adapters/README.md](packages/adapters/README.md) | アダプタ（Slack / GitHub Issue / 永続 Store など）の追加ガイド |
@@ -393,6 +394,8 @@ npm に公開されるまでは tarball で配る。GitHub Release の添付フ�
 
 脆弱性を見つけた場合は、公開の Issue ではなく [SECURITY.md](SECURITY.md) の手順（GitHub Security Advisories の private reporting）で報告してください。報告に実際の顧客データ・個人情報を含めないでください。
 
+モデル・保存先・ログ・アダプタへ何が送られるかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか)。
+
 リポジトリには次の自動チェックを置いている。
 
 | チェック | 設定 |
@@ -401,5 +404,7 @@ npm に公開されるまでは tarball で配る。GitHub Release の添付フ�
 | CodeQL（JavaScript / TypeScript、GitHub Actions） | [.github/workflows/codeql.yml](.github/workflows/codeql.yml) |
 | シークレットスキャン（gitleaks、履歴全体）・`npm audit`（レポートのみ） | [.github/workflows/security.yml](.github/workflows/security.yml) |
 | 依存の差分レビュー（脆弱性・ライセンス、PR のみ） | [.github/workflows/dependency-review.yml](.github/workflows/dependency-review.yml) |
+| 配布物の同梱物（`src` / `test` / `docs` / `.env` を含まない）・install スクリプトがないこと・`repository` などのメタデータ | `package-smoke`（[scripts/package-smoke.mjs](scripts/package-smoke.mjs)。[.github/workflows/ci.yml](.github/workflows/ci.yml)） |
+| 同梱する `LICENSE` がルートと同じか | [.github/workflows/license.yml](.github/workflows/license.yml) |
 
 コミット前にも gitleaks を走らせる場合は、[pre-commit](https://pre-commit.com/) を入れて `pre-commit install` を実行する（設定は [.pre-commit-config.yaml](.pre-commit-config.yaml)）。
