@@ -30,7 +30,7 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "@kuroko/core": "^0.0.0"
+    "@kuroko/core": "^0.1.0"
   },
   "scripts": {
     "build": "tsup",
