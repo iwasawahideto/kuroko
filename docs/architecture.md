@@ -63,6 +63,7 @@ kuroko/
     ├── cli/                      # ← 「@kuroko/cli」。コアの一利用者
     │   ├── src/
     │   │   ├── index.ts          # エントリ（bin）
+    │   │   ├── run.ts            # コマンドの振り分け・ヘルプ・終了コード
     │   │   ├── args.ts           # 引数解析
     │   │   ├── input.ts          # stdin / ファイル / 文字列の読み込み
     │   │   ├── gate.ts           # 人間ゲートの対話プロンプト
