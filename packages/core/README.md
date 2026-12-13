@@ -72,7 +72,7 @@ if (run.status === 'awaiting_human') {
 | `defineRubric(input)` | ルーブリックを検証して返す。重みの合計が 1.0 ± 0.001 でなければ `KurokoError('invalid_rubric')` |
 | `validateSpec(input, options?)` | スキーマ検証と SpecLint（finalize 相当）をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
-| `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options.language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
+| `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options`（`FormatSpecMarkdownOptions`）の `language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
 | `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない |
 | `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent({ redactor: createDefaultRedactor(), ... })` のように渡したときだけ、モデルへ送る前に適用される |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_input` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `run_not_found` / `version_conflict` |
@@ -114,7 +114,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
 | `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すとその場で記録して適用し（`resume()` と同じ）、`undefined` を返すと保留する。`ctx` は `runId`・`draft`（ゲートを開いた時点の草案の複製。Intake 段階のゲートにはない）・`signal` |
-| `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
+| `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先（Issue 起票など）。`ctx` は `runId` / `source` / `inputHash?` で、原文と `meta` は入らない。**現在のコアは `ReqPmConfig.exporter` を受け付けてメソッドの有無を検査するだけで、自分からは呼ばない**。`completed` の後に利用側が `export()` を呼ぶ |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
 | `KurokoErrorCode` | `KurokoError` の `code` |
@@ -186,6 +186,8 @@ createReqPmAgent({ ..., gateTimeout: { afterMs: 24 * 60 * 60 * 1000 } })
 
 Spec Critic と `score()` は `judgeModel` を指定するとそのモデルで、指定しなければ `model` で実行します。
 
+`start()` / `resume()` は採点しません（`RunResult` の `completed` の `score` は任意項目で、現在のパイプラインは埋めません）。採点するときは確定した Spec を `score()` に渡してください。
+
 ### ModelPort を自作する場合
 
 `ModelPort.generateObject` は構造化出力だけを返します。失敗は次の `KurokoError` で伝えてください（コアがリトライを判断します）。
@@ -250,7 +252,12 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 | `formatEvalReport(result, gate, options?)` | Markdown レポート（全体・軸別・失敗した Spec と理由・前回との差分・各バージョン） |
 | `createEvalBaseline(result)` / `EvalBaseline` | 回帰ゲートの基準の作成とスキーマ |
 | `GoldenRecord` | Golden Dataset の1行のスキーマ（Zod） |
-| `ScoreSpecOptions`, `CheckSpecOptions`, `DeterministicReport`, `EvalIssue`, `EvalIssueCode`, `RunDatasetOptions`, `GeneratedSpec`, `DatasetResult`, `RecordResult`, `DatasetSummary`, ほか | 上の関数の入出力の型 |
+| `ScoreSpecOptions` | `scoreSpec` の第3引数（`model` 必須。`rubric` / `idealSpec` / `triage` / `glossary` / `expectations` / `redactor` / `logger` / `clock` / `abortSignal`） |
+| `CheckSpecOptions`, `DeterministicReport`, `EvalIssue`, `EvalIssueCode` | `checkSpec` の入出力。`EvalIssue` は `SpecIssue` と同じ形で、`code` に `TRACEABILITY_INCOMPLETE` / `QUOTE_MISMATCH` / `CLAIM_FORBIDDEN` / `EXPECTED_*_MISSING` を足したもの |
+| `GoldenRecordInit`, `GoldenExpectationsInit` | Golden Dataset の1行と `expectations` の入力型（`z.input`。省略できる配列は省略可） |
+| `GoldenSource`, `GoldenParseResult`, `GoldenParseError` | `parseGoldenDataset` の入力（`{ name, text, split? }`）と出力（`{ records, errors }`。エラーはファイル名と1始まりの行番号つき） |
+| `RunDatasetOptions`, `GeneratedSpec`, `DatasetResult`, `RecordResult`, `RecordStatus`, `DatasetSummary`, `SplitSummary`, `DimensionSummary`, `EvalMode` | `runDataset` の入出力。`RecordStatus` は `scored` / `checked` / `no_spec` / `skipped` / `error`、`EvalMode` は `llm` / `deterministic`。集計は分割（dev / holdout / 全体）ごとの件数・合格数・平均と、軸ごとの平均・最低点未満の件数 |
+| `EvalGateResult`, `RegressionResult`, `EvalReportOptions` | `evaluateGate`（`{ passed, failures, regression }`）・`checkRegression`（`pass` / `fail` と差分、または理由つきの `skipped`）・`formatEvalReport` のオプション（`baseline` / `datasets` / `notes`） |
 
 リポジトリでは `npm run eval` で `packages/core/test/golden/` の合成データを採点します（`ANTHROPIC_API_KEY` がなければ決定論チェックのみ）。
 
@@ -279,6 +286,18 @@ model.remaining  // 残りの応答数
 | `FakeModelResponse`, `FakeModelCall` | 応答と呼び出し履歴の要素の型 |
 | `autoApprove(options?)` | ゲートで推奨の選択肢を選ぶテスト用の `HumanGateHandler`（`decidedBy` の既定は `'autoApprove'`）。`risk` ゲート・推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）・推奨が `approve` で草案に確認待ちの推測の前提（`inferred` かつ `needsConfirmation: true`）があるゲートは選ばずに `undefined` を返すため、run は `awaiting_human` で止まる（期限切れの自動決定と同じ除外）。`resume()` の後に開いたゲートでも同じ |
 
+## サンプル
+
+パッケージを入れるだけで動くサンプルがあります（API キーがなければモックのモデルで動きます）。
+
+- Vercel AI SDK + 推奨を自動で選ぶ: https://github.com/iwasawahideto/kuroko/tree/main/examples/ai-sdk-auto
+- Vercel AI SDK + 人間がゲートを選ぶ（`onHumanGate`）: https://github.com/iwasawahideto/kuroko/tree/main/examples/ai-sdk-human
+- `@kuroko/cli`: https://github.com/iwasawahideto/kuroko/tree/main/examples/cli
+
+## API リファレンス
+
+この README の「公開 API」「サブパス」が、各エントリポイント（`@kuroko/core` と4つのサブパス）が export するシンボルの全件です（リポジトリのテストで、export と README の記載が一致することを検査しています）。引数と戻り値の詳しい型は、同梱の型定義（`dist/**/*.d.ts` / `.d.cts`）をエディタで参照してください。
+
 ## このパッケージがやらないこと
 
 Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。これらは利用側か、`@kuroko/adapter-*` のアダプタで担います。
@@ -289,7 +308,8 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 - パッケージ構成・配布: https://github.com/iwasawahideto/kuroko/blob/main/docs/package.md
 - ロードマップ: https://github.com/iwasawahideto/kuroko/blob/main/docs/roadmap.md
 - 設計判断（ADR）: https://github.com/iwasawahideto/kuroko/tree/main/docs/adr
+- 変更履歴: 同梱の `CHANGELOG.md`（https://github.com/iwasawahideto/kuroko/blob/main/packages/core/CHANGELOG.md）
 
 ## 状態
 
-Phase 1（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` / `formatSpecMarkdown` / `formatSpecJson` と、`start` / `resume` / `expire` / `cancel` / `getRun`（Intake・PM・Spec Critic・人間ゲートの中断と再開）・`score`（ルーブリック採点）は実装済みです。サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）はすべて実装済みです。
+`0.x`（`1.0.0` 前）。公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・人間ゲートの中断と再開・回答期限・ルーブリック採点と Golden Dataset（`@kuroko/core/eval`）・サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）まで実装済みです。`1.0.0` までは minor で破壊的な変更がありえます（`CHANGELOG.md` に書きます）。契約の破壊的な変更では `schemaVersion` も上げます。

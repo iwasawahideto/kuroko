@@ -156,4 +156,11 @@ Spec の JSON をルーブリックで採点し（`agent.score()`）、`EvalScor
 | 4 | 検証エラー（`validate` の error、`score` で Spec がスキーマを満たさない） |
 | 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・run が中止（reject）された） |
 
-設計の詳細: [docs/architecture.md §6.4](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md)
+## サンプル
+
+tarball（または npm）から入れて `kuroko spec` を動かす手順と、モデルを呼ばずに試すための応答ファイル（`fake:`）: https://github.com/iwasawahideto/kuroko/tree/main/examples/cli
+
+## ドキュメント
+
+- 設計の詳細: [docs/architecture.md §6.4](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#64-cli-アダプタ仕様packagescli)
+- 変更履歴: 同梱の `CHANGELOG.md`（https://github.com/iwasawahideto/kuroko/blob/main/packages/cli/CHANGELOG.md）
