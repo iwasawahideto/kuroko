@@ -1,7 +1,7 @@
+import { randomUUID } from 'node:crypto'
 import {
-  closeSync,
+  linkSync,
   mkdirSync,
-  openSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -10,19 +10,59 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { KurokoError, type RunListFilter, type RunSnapshot, type RunStore } from '@kuroko/core'
+import { CliError } from './io'
 
-const LOCK_TIMEOUT_MS = 5_000
-const LOCK_STALE_MS = 30_000
 const LOCK_RETRY_MS = 20
 
-export const defaultStoreDir = (): string => join(tmpdir(), 'kuroko', 'runs')
+export type FileRunStoreOptions = { lockTimeoutMs?: number; staleMs?: number }
 
 const isErrno = (error: unknown, code: string): boolean =>
   (error as NodeJS.ErrnoException | undefined)?.code === code
-export function fileRunStore(dir: string): RunStore {
+
+export const defaultStoreDir = (): string => {
+  const uid = process.getuid?.()
+  return join(tmpdir(), uid === undefined ? 'kuroko' : `kuroko-${uid}`, 'runs')
+}
+
+function ensurePrivateDir(dir: string): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const uid = process.getuid?.()
+  if (uid === undefined) return
+  const stat = statSync(dir)
+  if (stat.uid !== uid || (stat.mode & 0o077) !== 0) {
+    throw new CliError(
+      `保存先 ${dir} が自分だけの読み書きになっていません（所有者が別のユーザー、または group / other に権限がある）。` +
+        '--store に自分だけが読み書きできるディレクトリを指定してください',
+    )
+  }
+}
+
+export function prepareStoreDir(store: string | undefined): string {
+  if (store !== undefined) {
+    ensurePrivateDir(store)
+    return store
+  }
+  const dir = defaultStoreDir()
+  ensurePrivateDir(dirname(dir))
+  ensurePrivateDir(dir)
+  return dir
+}
+
+const ageOf = (path: string): number | undefined => {
+  try {
+    return Date.now() - statSync(path).mtimeMs
+  } catch (error) {
+    if (isErrno(error, 'ENOENT')) return undefined
+    throw error
+  }
+}
+
+export function fileRunStore(dir: string, options: FileRunStoreOptions = {}): RunStore {
+  const lockTimeoutMs = options.lockTimeoutMs ?? 5_000
+  const staleMs = options.staleMs ?? 30_000
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const pathOf = (runId: string) => join(dir, `${encodeURIComponent(runId)}.json`)
 
@@ -42,36 +82,60 @@ export function fileRunStore(dir: string): RunStore {
     renameSync(temporary, path)
   }
 
-  const withLock = async <T>(runId: string, action: () => T): Promise<T> => {
-    const lock = `${pathOf(runId)}.lock`
-    const deadline = Date.now() + LOCK_TIMEOUT_MS
+  const stealIfStale = (lock: string): boolean => {
+    const age = ageOf(lock)
+    if (age === undefined) return true
+    if (age <= staleMs) return false
+    const moved = `${lock}.${randomUUID()}.stale`
+    try {
+      renameSync(lock, moved)
+    } catch (error) {
+      if (isErrno(error, 'ENOENT')) return true
+      throw error
+    }
+    try {
+      if ((ageOf(moved) ?? 0) <= staleMs) linkSync(moved, lock)
+    } catch (error) {
+      if (!isErrno(error, 'EEXIST')) throw error
+    } finally {
+      rmSync(moved, { force: true })
+    }
+    return true
+  }
+
+  const acquire = async (runId: string, lock: string): Promise<string> => {
+    const token = `${process.pid}:${randomUUID()}`
+    const deadline = Date.now() + lockTimeoutMs
     for (;;) {
       try {
-        closeSync(openSync(lock, 'wx'))
-        break
+        writeFileSync(lock, token, { flag: 'wx', mode: 0o600 })
+        return token
       } catch (error) {
         if (!isErrno(error, 'EEXIST')) throw error
-        const age = (() => {
-          try {
-            return Date.now() - statSync(lock).mtimeMs
-          } catch {
-            return 0
-          }
-        })()
-        if (age > LOCK_STALE_MS) {
-          rmSync(lock, { force: true })
-          continue
-        }
-        if (Date.now() > deadline) {
-          throw new KurokoError('version_conflict', `run "${runId}" is locked by another process`)
-        }
-        await sleep(LOCK_RETRY_MS)
       }
+      if (stealIfStale(lock)) continue
+      if (Date.now() > deadline) {
+        throw new KurokoError('version_conflict', `run "${runId}" is locked by another process`)
+      }
+      await sleep(LOCK_RETRY_MS)
     }
+  }
+
+  const release = (lock: string, token: string) => {
+    try {
+      if (readFileSync(lock, 'utf8') === token) rmSync(lock, { force: true })
+    } catch (error) {
+      if (!isErrno(error, 'ENOENT')) throw error
+    }
+  }
+
+  const withLock = async <T>(runId: string, action: () => T): Promise<T> => {
+    const lock = `${pathOf(runId)}.lock`
+    const token = await acquire(runId, lock)
     try {
       return action()
     } finally {
-      rmSync(lock, { force: true })
+      release(lock, token)
     }
   }
 
