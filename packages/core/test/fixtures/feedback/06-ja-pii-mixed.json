@@ -1,0 +1,92 @@
+{
+  "id": "synthetic-06",
+  "synthetic": true,
+  "description": "メール・電話番号・カード番号・住所が混入した問い合わせ。既定の Redactor でマスクしてからモデルへ送る（氏名は Redactor の対象外）",
+  "tags": ["ja", "bug-report", "pii"],
+  "feedback": {
+    "source": {
+      "kind": "email",
+      "id": "SYN-006",
+      "locale": "ja-JP"
+    },
+    "text": "お世話になっております。山田花子です。パスワード再設定のメールが届きません。登録しているアドレスは hanako.yamada@example.co.jp です。急ぎの場合は 090-1234-5678 にお電話ください。先月の請求で、カード 4111 1111 1111 1111 に二重で課金されているようです。請求書の送付先は 〒150-0002 東京都渋谷区渋谷2-21-1 です。早めに対応してほしいです。"
+  },
+  "modelResponse": {
+    "summary": "パスワード再設定メールが届かず、カードに二重課金されている疑いがある",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "パスワード再設定のメールが届かない",
+        "evidence": [
+          {
+            "quote": "パスワード再設定のメールが届きません。"
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "statement": "先月の請求でカードに二重課金されている疑いがある",
+        "evidence": [
+          {
+            "quote": "カード [CARD] に二重で課金されているようです。"
+          }
+        ]
+      },
+      {
+        "id": "F3",
+        "statement": "早めの対応を求めている",
+        "evidence": [
+          {
+            "quote": "早めに対応してほしいです。"
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "what": "パスワード再設定のメールが届かない",
+        "impact": "high",
+        "factIds": ["F1"]
+      },
+      {
+        "id": "P2",
+        "what": "先月の請求が二重課金になっている疑いがある",
+        "impact": "high",
+        "factIds": ["F2"]
+      }
+    ],
+    "expectedOutcomes": [
+      {
+        "id": "E1",
+        "statement": "パスワード再設定のメールを受け取れる",
+        "evidenceIds": ["F1"]
+      },
+      {
+        "id": "E2",
+        "statement": "二重課金が解消される",
+        "evidenceIds": ["F2"]
+      }
+    ],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "二重課金はいつの請求で発生しましたか？",
+        "whyItMatters": "対象の請求を特定するため",
+        "blocking": false
+      }
+    ],
+    "sentiment": "urgent",
+    "confidence": 0.7
+  },
+  "expected": {
+    "kind": "triaged",
+    "pii": [
+      "hanako.yamada@example.co.jp",
+      "090-1234-5678",
+      "4111 1111 1111 1111",
+      "150-0002",
+      "東京都渋谷区渋谷2-21-1"
+    ]
+  }
+}

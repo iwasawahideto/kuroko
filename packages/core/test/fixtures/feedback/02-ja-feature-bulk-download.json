@@ -1,0 +1,67 @@
+{
+  "id": "synthetic-02",
+  "synthetic": true,
+  "description": "手段を指定しない機能要望（請求書をまとめて取得したい）",
+  "tags": ["ja", "feature-request"],
+  "feedback": {
+    "source": {
+      "kind": "email",
+      "id": "SYN-002",
+      "locale": "ja-JP"
+    },
+    "text": "毎月100件以上の請求書を1件ずつ開いて保存しています。まとめて手元に保存できるようになると、月末の作業がかなり楽になります。"
+  },
+  "modelResponse": {
+    "summary": "毎月100件以上の請求書を1件ずつ保存しており、まとめて保存したい",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "毎月100件以上の請求書を1件ずつ保存している",
+        "evidence": [
+          {
+            "quote": "毎月100件以上の請求書を1件ずつ開いて保存しています。"
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "statement": "まとめて保存できると月末の作業が楽になる",
+        "evidence": [
+          {
+            "quote": "まとめて手元に保存できるようになると、月末の作業がかなり楽になります。"
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "what": "請求書を1件ずつ開いて保存する手間が大きい",
+        "frequency": "often",
+        "impact": "medium",
+        "factIds": ["F1"]
+      }
+    ],
+    "expectedOutcomes": [
+      {
+        "id": "E1",
+        "statement": "複数の請求書をまとめて手元に保存できる",
+        "evidenceIds": ["F2"]
+      }
+    ],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "保存したい形式は PDF ですか、それ以外ですか？",
+        "whyItMatters": "出力形式によって作業量が変わるため",
+        "blocking": false,
+        "suggestedOptions": ["PDF", "CSV"]
+      }
+    ],
+    "sentiment": "neutral",
+    "confidence": 0.75
+  },
+  "expected": {
+    "kind": "triaged"
+  }
+}

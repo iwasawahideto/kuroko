@@ -1,0 +1,75 @@
+{
+  "id": "synthetic-03",
+  "synthetic": true,
+  "description": "顧客が「ボタンを追加して」と解決策を指定したケース。requestedSolutions に入り、problems / expectedOutcomes に混ざらないこと",
+  "tags": ["ja", "solution-specified"],
+  "feedback": {
+    "source": {
+      "kind": "chat",
+      "id": "SYN-003",
+      "locale": "ja-JP"
+    },
+    "text": "承認待ちの申請が多くて、1件ずつ承認するのに毎朝30分かかっています。一覧画面に一括承認ボタンを追加してください。"
+  },
+  "modelResponse": {
+    "summary": "承認待ちの申請を1件ずつ承認するのに毎朝30分かかっている",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "承認待ちの申請を1件ずつ承認するのに毎朝30分かかっている",
+        "evidence": [
+          {
+            "quote": "承認待ちの申請が多くて、1件ずつ承認するのに毎朝30分かかっています。"
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "statement": "顧客は一覧画面への一括承認ボタンの追加を求めている",
+        "evidence": [
+          {
+            "quote": "一覧画面に一括承認ボタンを追加してください。"
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "who": "承認者",
+        "what": "承認待ちの申請を1件ずつ承認する作業に時間がかかる",
+        "frequency": "always",
+        "impact": "medium",
+        "factIds": ["F1"]
+      }
+    ],
+    "expectedOutcomes": [
+      {
+        "id": "E1",
+        "statement": "毎朝の承認作業にかかる時間が短くなる",
+        "evidenceIds": ["F1"]
+      }
+    ],
+    "requestedSolutions": [
+      {
+        "id": "S1",
+        "statement": "一覧画面に一括承認ボタンを追加する",
+        "evidenceIds": ["F2"]
+      }
+    ],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "一度に承認する件数はどのくらいですか？",
+        "whyItMatters": "まとめて承認する単位を決めるため",
+        "blocking": false
+      }
+    ],
+    "sentiment": "frustrated",
+    "confidence": 0.8
+  },
+  "expected": {
+    "kind": "triaged",
+    "requestedSolutionQuote": "一括承認ボタン"
+  }
+}

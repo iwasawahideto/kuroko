@@ -1,0 +1,81 @@
+{
+  "id": "synthetic-01",
+  "synthetic": true,
+  "description": "CSV を Excel で開くと文字化けするバグ報告。顧客が「今のままで構わない」と言った範囲がある",
+  "tags": ["ja", "bug-report"],
+  "feedback": {
+    "source": {
+      "kind": "support_ticket",
+      "id": "SYN-001",
+      "locale": "ja-JP",
+      "segment": "enterprise"
+    },
+    "text": "CSVをダウンロードしてExcelで開くと、日本語の列がすべて文字化けします。\n毎週3回は手で直していて、かなりの手間です。\n管理画面のデザインは今のままで構いません。"
+  },
+  "modelResponse": {
+    "summary": "CSV を Excel で開くと日本語が文字化けし、週3回手作業で修正している",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "CSV を Excel で開くと日本語の列が文字化けする",
+        "evidence": [
+          {
+            "quote": "CSVをダウンロードしてExcelで開くと、日本語の列がすべて文字化けします。"
+          }
+        ]
+      },
+      {
+        "id": "F2",
+        "statement": "週に3回手作業で修正している",
+        "evidence": [
+          {
+            "quote": "毎週3回は手で直していて"
+          }
+        ]
+      },
+      {
+        "id": "F3",
+        "statement": "管理画面のデザイン変更は求めていない",
+        "evidence": [
+          {
+            "quote": "管理画面のデザインは今のままで構いません。"
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "what": "CSV を Excel で開くと日本語が文字化けする",
+        "reproductionSteps": ["CSV をダウンロードする", "Excel で開く"],
+        "frequency": "always",
+        "impact": "medium",
+        "factIds": ["F1", "F2"]
+      }
+    ],
+    "expectedOutcomes": [
+      {
+        "id": "E1",
+        "statement": "CSV を Excel で開いても日本語が正しく表示される",
+        "evidenceIds": ["F1"]
+      }
+    ],
+    "requestedSolutions": [],
+    "affectedSegments": ["enterprise"],
+    "outOfScopeHints": ["管理画面のデザイン変更"],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "お使いの Excel のバージョンを教えてください",
+        "whyItMatters": "文字コードの扱いが変わるため",
+        "blocking": false,
+        "suggestedOptions": ["Microsoft 365", "Excel 2019"]
+      }
+    ],
+    "sentiment": "frustrated",
+    "confidence": 0.85
+  },
+  "expected": {
+    "kind": "triaged"
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "id": "synthetic-10",
+  "synthetic": true,
+  "description": "Vague English feedback: the problem is named but no expected outcome is given",
+  "tags": ["en", "insufficient"],
+  "feedback": {
+    "source": {
+      "kind": "review",
+      "id": "SYN-010",
+      "locale": "en-US"
+    },
+    "text": "The dashboard is confusing."
+  },
+  "modelResponse": {
+    "summary": "The customer finds the dashboard confusing",
+    "facts": [
+      {
+        "id": "F1",
+        "statement": "The customer finds the dashboard confusing",
+        "evidence": [
+          {
+            "quote": "The dashboard is confusing."
+          }
+        ]
+      }
+    ],
+    "problems": [
+      {
+        "id": "P1",
+        "what": "The dashboard is confusing",
+        "factIds": ["F1"]
+      }
+    ],
+    "expectedOutcomes": [],
+    "unknowns": [
+      {
+        "id": "U1",
+        "question": "Which part of the dashboard is confusing?",
+        "whyItMatters": "The problem cannot be located otherwise",
+        "blocking": true
+      }
+    ],
+    "sentiment": "frustrated",
+    "confidence": 0.2
+  },
+  "expected": {
+    "kind": "insufficient"
+  }
+}
