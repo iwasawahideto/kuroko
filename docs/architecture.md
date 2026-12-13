@@ -29,19 +29,27 @@ kuroko/
     ├── core/                     # ← npm 配布の本体「@kuroko/core」
     │   ├── src/
     │   │   ├── index.ts          # 公開ファサード（createReqPmAgent / defineRubric / validateSpec / specLint）
+    │   │   ├── agent.ts          # createReqPmAgent, ReqPmConfig, ReqPmAgent
+    │   │   ├── errors.ts         # KurokoError（code 付きの例外）
     │   │   ├── contracts/        # 公開型。Zod スキーマ + 推論型 + schemaVersion
+    │   │   │   ├── common.ts     # schemaVersion・日時の共通定義
     │   │   │   ├── feedback.ts   # FeedbackInput, FeedbackSource
     │   │   │   ├── triage.ts     # TriageResult, Fact, Problem, Unknown
-    │   │   │   ├── spec.ts       # Spec, AcceptanceCriterion, Assumption, PriorityRule
+    │   │   │   ├── spec.ts       # Spec, SpecDraft, AcceptanceCriterion, Assumption, PriorityRule
+    │   │   │   ├── critique.ts   # CritiqueReport
     │   │   │   ├── gate.ts       # HumanGate, HumanDecision
     │   │   │   ├── eval.ts       # Rubric, EvalScore
-    │   │   │   └── run.ts        # RunSnapshot, RunStatus, RunEvent
+    │   │   │   └── run.ts        # RunSnapshot, RunStatus, RunEvent, RunResult, RunFailureReason
     │   │   ├── ports/            # DI インターフェース（型のみ）
     │   │   │   ├── model.ts      # ModelPort
     │   │   │   ├── store.ts      # RunStore
     │   │   │   ├── human-gate.ts # HumanGateHandler
     │   │   │   ├── exporter.ts   # SpecExporter
-    │   │   │   └── observability.ts  # Logger, Clock, Redactor
+    │   │   │   └── observability.ts  # Logger, Clock, IdGenerator, Redactor
+    │   │   ├── lint/             # SpecLint（決定的検証。§8）
+    │   │   │   ├── rules.ts      # ルール表・判定語リスト・SpecIssue
+    │   │   │   ├── spec-lint.ts  # specLint()
+    │   │   │   └── validate.ts   # validateSpec()（スキーマ検証 + SpecLint）
     │   │   ├── pipeline/         # 状態機械とオーケストレーション
     │   │   │   ├── machine.ts    # 遷移表（純粋関数）
     │   │   │   ├── runner.ts     # start / resume / cancel
@@ -196,7 +204,8 @@ stateDiagram-v2
 RunEvent = {
   seq, runId, at, type,
   type: 'run_started' | 'stage_started' | 'stage_completed' | 'gate_opened'
-      | 'gate_decided' | 'spec_revised' | 'critique_recorded' | 'run_failed' | 'run_completed'
+      | 'gate_decided' | 'spec_revised' | 'critique_recorded' | 'run_failed'
+      | 'run_cancelled' | 'run_completed'
   payload,          // 各イベント固有（gate なら gateId・決定内容・決定者）
   promptVersion?, modelId?, inputHash?
 }
@@ -210,7 +219,9 @@ RunEvent = {
 
 ```ts
 type RunSnapshot = {
+  schemaVersion: '1'
   id: string
+  version: number                 // 楽観的ロック用（1始まり、保存ごとに +1）
   status: RunStatus
   input: FeedbackInput            // 既定では保存時に原文を伏せる（Redactor 適用後）
   triage?: TriageResult
@@ -220,10 +231,16 @@ type RunSnapshot = {
   decisions: HumanDecision[]      // 決定履歴（追記のみ）
   events: RunEvent[]
   attempts: { intake: number; pm: number; critic: number }
+  spec?: Spec                     // completed のとき
+  score?: EvalScore               // completed のとき（任意）
+  failure?: { reason: RunFailureReason; detail?: string }  // failed のとき
+  cancelReason?: string           // cancelled のとき（任意）
   createdAt: string
   updatedAt: string
 }
 ```
+
+Zod 定義は §5.6。
 
 `RunStore` は楽観的ロック（`version`）を持ち、`resume()` は同一 `gateId` に対して冪等。同じ決定を2回送っても Spec が二重適用されない。
 
@@ -232,6 +249,13 @@ type RunSnapshot = {
 ## 5. 型契約（Zod 擬似定義）
 
 > 実装時の Zod バージョンは 4 系を想定。`schemaVersion` は破壊的変更のたびに上げる。
+>
+> 実装は `packages/core/src/contracts/` にあり、この節と一致させる。共通ルール:
+>
+> - トップレベルの契約（`FeedbackInput` / `TriageResult` / `Spec` / `SpecDraft` / `CritiqueReport` / `HumanGate` / `HumanDecision` / `Rubric` / `EvalScore` / `RunEvent` / `RunSnapshot` / `RunResult`）はすべて `schemaVersion: '1'` を持つ
+> - 利用者が手で渡す契約（`FeedbackInput` / `HumanDecision` / `Rubric`）は `schemaVersion` を省略でき、省略時は `'1'` が入る。公開 API の引数はこれらの入力型（`FeedbackInputInit` / `HumanDecisionInit` / `RubricInit` = `z.input<...>`）で受け取る
+> - 日時は ISO 8601（`z.iso.datetime({ offset: true })`）。`Z` とオフセット付き（`+09:00`）の両方を受け付ける
+> - スキーマ名と型名は同じ識別子で公開する（`Spec` は Zod スキーマであり、`z.infer<typeof Spec>` の型でもある）
 
 ### 5.1 入力
 
@@ -245,6 +269,7 @@ const FeedbackSource = z.object({
 })
 
 const FeedbackInput = z.object({
+  schemaVersion: z.literal('1').default('1'),
   source: FeedbackSource,
   text: z.string().min(1).max(20_000),
   attachments: z.array(z.object({ kind: z.enum(['image', 'log', 'url']), ref: z.string() })).default([]),
@@ -308,6 +333,8 @@ const TriageResult = z.object({
   confidence: z.number().min(0).max(1),               // 構造化の確からしさ
   // 解決策・実装仕様のフィールドは意図的に存在しない
 })
+// superRefine: problems[].factIds / expectedOutcomes[].evidenceIds / requestedSolutions[].evidenceIds は
+// すべて facts[].id に存在すること（evidenceIds は Fact の ID を指す）
 ```
 
 ### 5.3 Spec
@@ -322,6 +349,7 @@ const AcceptanceCriterion = z.object({
   metric: z.object({
     name: z.string(), target: z.number(), window: z.string(),
   }).optional(),                   // verification === 'metric' のとき必須（superRefine）
+  factIds: z.array(z.string()).min(1),   // 根拠となる Fact の ID（§4.2 不変条件3 の AC → fact）
 })
 
 const OutOfScope = z.object({
@@ -401,12 +429,34 @@ const Spec = z.object({
     createdAt: z.string().datetime(),
   }),
 })
+
+// PM の草案。provenance（パイプラインが確定時に埋める）以外は Spec と同じ形。
+// 未確定事項は assumptions / openQuestions に入る
+const SpecDraft = Spec.omit({ provenance: true })
+```
+
+`Assumption` の superRefine はスキーマとしての最低線（`inferred` かつ `riskIfWrong: 'high'` なら `needsConfirmation: true`）。§3.2 の「`inferred` は常に `needsConfirmation: true`」は SpecLint の `ASSUMPTION_UNMARKED`（error）で強制する。`priorityRules` の「3件以上」（§3.2）は PM プロンプトの指針であり、スキーマは1件以上。
+
+### 5.3.1 Spec Critic の出力
+
+```ts
+const CritiqueReport = z.object({
+  schemaVersion: z.literal('1'),
+  findings: z.array(z.object({
+    id: z.string(),
+    aspect: z.enum(['contradiction', 'unverifiable', 'unsupported', 'missing', 'scope_creep', 'terminology']),
+    severity: z.enum(['high', 'medium', 'low']),   // §3.3 の重要度
+    message: z.string(),
+    targetIds: z.array(z.string()).default([]),     // 指摘対象の AC・Goal などの ID
+  })),                                              // 空なら finalize 可
+})
 ```
 
 ### 5.4 人間ゲート
 
 ```ts
 const HumanGate = z.object({
+  schemaVersion: z.literal('1'),
   id: z.string(),
   runId: z.string(),
   kind: z.enum(['decision', 'missing_info', 'conflict', 'scope', 'risk']),
@@ -424,12 +474,18 @@ const HumanGate = z.object({
   deadlineAt: z.string().datetime().optional(),
   defaultOnTimeout: z.object({ optionId: z.string() }).optional(),  // 既定は undefined（自動で進めない）
 })
+// superRefine:
+// - recommended: true は最大1件
+// - options[].id は重複しない
+// - defaultOnTimeout.optionId は options に存在する
+// - kind === 'risk' なら blocking === true（§7.1 #5。設定でも外せない）
 
+// 各バリアントに schemaVersion（省略時 '1'）と decidedBy?: string（§7.4 の監査用。利用側の識別子）を持つ
 const HumanDecision = z.discriminatedUnion('type', [
   z.object({ type: z.literal('choose'), optionId: z.string(), comment: z.string().optional() }),
   z.object({ type: z.literal('answer'), text: z.string() }),           // missing_info
   z.object({ type: z.literal('edit'), patch: z.string() }),            // 人間が Spec を直接修正
-  z.object({ type: z.literal('reject'), reason: z.string() }),
+  z.object({ type: z.literal('reject'), reason: z.string() }),         // run は cancelled になる
 ])
 ```
 
@@ -444,18 +500,21 @@ const RubricDimension = z.object({
   anchors: z.array(z.object({
     score: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
     description: z.string(),
-  })).length(5),
+  })).length(5),                   // superRefine: 0〜4 が1回ずつ（点数の重複なし）
 })
 
 const Rubric = z.object({
+  schemaVersion: z.literal('1').default('1'),
   id: z.string(),
   version: z.string(),
   dimensions: z.array(RubricDimension).min(3),
   passThreshold: z.number().min(0).max(1).default(0.8),  // 重み付きスコア
   minDimensionScore: z.number().int().min(0).max(4).default(2),
 })
+// superRefine: dimensions[].weight の合計が 1.0 ± 0.001（RUBRIC_WEIGHT_TOLERANCE）
 
 const EvalScore = z.object({
+  schemaVersion: z.literal('1'),
   specId: z.string(),
   rubricId: z.string(),
   rubricVersion: z.string(),
@@ -481,6 +540,51 @@ const EvalScore = z.object({
 })
 ```
 
+### 5.6 実行（Run）
+
+```ts
+const RunStatus = z.enum([
+  'created', 'intaking', 'needs_input', 'drafting', 'critiquing',
+  'awaiting_human', 'finalizing', 'completed', 'failed', 'cancelled',
+])
+
+const RunFailureReason = z.enum([
+  'invalid_model_output',     // §11 スキーマ不正が2回
+  'model_unavailable',        // §11 レート制限・タイムアウトが3回
+  'no_human_gate_handler',    // §6.2 onHumanGate 未指定でゲートが開いた
+  'gate_timeout',             // §7.2 deadlineAt 超過
+  'gate_budget_exceeded',     // §4.2 不変条件5
+  'concurrent_update',        // §11 Store の競合が解消しない
+])
+
+const RunEvent = z.object({
+  schemaVersion: z.literal('1'),
+  seq: z.number().int().nonnegative(),
+  runId: z.string(),
+  at: z.string().datetime(),
+  type: z.enum([
+    'run_started', 'stage_started', 'stage_completed', 'gate_opened', 'gate_decided',
+    'spec_revised', 'critique_recorded', 'run_failed', 'run_cancelled', 'run_completed',
+  ]),
+  payload: z.record(z.string(), z.unknown()).default({}),   // イベント固有（型付けは #5 で詰める）
+  promptVersion: z.string().optional(),
+  modelId: z.string().optional(),
+  inputHash: z.string().optional(),
+})
+
+// RunSnapshot は §4.4 の形をそのまま Zod にしたもの
+
+const RunResult = z.discriminatedUnion('status', [
+  z.object({ schemaVersion, status: z.literal('completed'), runId, spec: Spec, score: EvalScore.optional() }),
+  z.object({ schemaVersion, status: z.literal('awaiting_human'), runId, gate: HumanGate }),
+  z.object({ schemaVersion, status: z.literal('failed'), runId, reason: RunFailureReason, detail: z.string().optional() }),
+  z.object({ schemaVersion, status: z.literal('cancelled'), runId, reason: z.string().optional() }),
+])
+```
+
+- `needs_input`（`missing_info` ゲート）も `awaiting_human` も、呼び出し側には `status: 'awaiting_human'` として返る。区別は `gate.kind` で行う
+- `cancelled` は `cancel()` または `reject` の決定で返る
+
 ---
 
 ## 6. 公開 API と DI ポート
@@ -491,22 +595,53 @@ const EvalScore = z.object({
 export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent
 
 interface ReqPmAgent {
-  start(input: { feedback: FeedbackInput }): Promise<RunResult>
-  resume(input: { runId: string; gateId: string; decision: HumanDecision }): Promise<RunResult>
+  start(input: { feedback: FeedbackInputInit }): Promise<RunResult>
+  resume(input: { runId: string; gateId: string; decision: HumanDecisionInit }): Promise<RunResult>
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
   // 単体利用（パイプラインを通さず、既存 Spec を採点・検証したい場合）
-  score(spec: Spec, input?: FeedbackInput): Promise<EvalScore>
-  validate(spec: unknown): { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
+  score(spec: Spec, input?: FeedbackInputInit): Promise<EvalScore>
+  validate(spec: unknown): SpecValidationResult
 }
 
-type RunResult =
+type RunResult =   // Zod 定義は §5.6。各バリアントに schemaVersion: '1' を持つ
   | { status: 'completed'; runId: string; spec: Spec; score?: EvalScore }
   | { status: 'awaiting_human'; runId: string; gate: HumanGate }
   | { status: 'failed'; runId: string; reason: RunFailureReason; detail?: string }
+  | { status: 'cancelled'; runId: string; reason?: string }
+
+// ファサードの単体関数
+export function defineRubric(input: RubricInit): Rubric          // 不正なら KurokoError('invalid_rubric')
+export function validateSpec(input: unknown, options?: SpecLintOptions): SpecValidationResult
+export function specLint(spec: Spec | SpecDraft, options?: SpecLintOptions): SpecIssue[]
+
+type SpecValidationResult = { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
+
+type SpecIssue = {
+  code: SpecLintRuleId | 'SCHEMA_INVALID'   // §8 のルール ID、またはスキーマ違反
+  severity: 'error' | 'warning' | 'info'
+  message: string
+  path: (string | number)[]                 // 例: ['acceptanceCriteria', 0, 'then']
+}
 ```
 
-`start()` は「完了」か「人間待ち」か「失敗」のどれかを返し、**内部で無限に待たない**。待つのは利用側の責務（Web なら 202、CLI ならプロンプト、バッチなら再実行）。
+`start()` は「完了」か「人間待ち」か「失敗」か「中止」のどれかを返し、**内部で無限に待たない**。待つのは利用側の責務（Web なら 202、CLI ならプロンプト、バッチなら再実行）。
+
+`validateSpec()` はまずスキーマで検証し、通らなければ `SCHEMA_INVALID` の issue だけを返す。通れば `specLint()` を実行し、`error` が1件でもあれば `ok: false`（warning / info も含めて返す）、なければ `ok: true`（warning / info は返さないので、必要なら `specLint()` を直接呼ぶ）。`agent.validate(spec)` は `validateSpec(spec)` と同じ。
+
+#### エラー
+
+コアが投げる例外は `KurokoError`（`code` プロパティ付き）に統一する。
+
+core は ESM と CJS の両方を配布するため、両方が読み込まれる環境では `KurokoError` が別クラスになり `instanceof` が成り立たない（dual package hazard）。判定は `isKurokoError(error)`（`name === 'KurokoError'` かつ `code` が `KUROKO_ERROR_CODES` のいずれか）か `error.code` で行う。
+
+| code | 投げる場所 |
+|---|---|
+| `invalid_config` | `createReqPmAgent()`。`model` / `store` の欠落、ポートのメソッド欠落、`maxHumanGates` が正の整数でない、`rubric` が不正 |
+| `invalid_rubric` | `defineRubric()`。重みの合計が 1.0 ± 0.001 でないなど |
+| `invalid_human_decision` | `onHumanGate` が `HumanDecision` として不正な値を返した |
+| `version_conflict` | `RunStore.save()` で `expectedVersion` が一致しない（アダプタが投げる） |
+| `not_implemented` | Phase 0 の `start` / `resume` / `cancel` / `getRun` / `score` と、サブパス（`adapters/*` / `eval` / `testing`）のスタブ（Phase 1 以降で実装） |
 
 ### 6.2 ポート定義
 
@@ -531,7 +666,7 @@ interface RunStore {
   list(filter?: { status?: RunStatus; since?: string }): Promise<RunSnapshot[]>
 }
 
-type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; signal?: AbortSignal }) => Promise<HumanDecision>
+type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; signal?: AbortSignal }) => Promise<HumanDecisionInit>
 
 interface SpecExporter {
   export(spec: Spec, ctx: { runId: string; feedback: FeedbackInput }): Promise<{ refs: string[] }>
@@ -539,10 +674,29 @@ interface SpecExporter {
 
 interface Logger { debug/info/warn/error(msg: string, fields?: Record<string, unknown>): void }
 interface Clock { now(): Date }
+interface IdGenerator { next(): string }              // §4.2 不変条件6。run・ゲート・イベントの ID
 interface Redactor { redact(text: string): string }   // 保存・ログ前の PII 除去
 ```
 
-`ReqPmConfig` は `model` と `store` を必須、`rubric` / `onHumanGate` / `exporter` / `redactor` / `logger` / `clock` を任意にする。`onHumanGate` 未指定時の既定は「即座に `failed`（`reason: 'no_human_gate_handler'`）」— **暗黙の自動承認はしない**。
+`RunStore.save()` は `expectedVersion` が保存済みの `version` と一致しなければ `KurokoError('version_conflict')` を投げる。
+
+```ts
+interface ReqPmConfig {
+  model: ModelPort               // 必須
+  store: RunStore                // 必須
+  rubric?: Rubric                // defineRubric() で作る
+  onHumanGate?: HumanGateHandler
+  exporter?: SpecExporter
+  redactor?: Redactor
+  logger?: Logger                // 未指定なら何も出さない（コアは console を使わない）
+  clock?: Clock
+  idGenerator?: IdGenerator
+  judgeModel?: ModelPort         // §9.2 採点用の別モデル。未指定なら model
+  maxHumanGates?: number         // §4.2 不変条件5。既定 3（DEFAULT_MAX_HUMAN_GATES）
+}
+```
+
+`onHumanGate` 未指定時の既定は「即座に `failed`（`reason: 'no_human_gate_handler'`）」— **暗黙の自動承認はしない**。ゲートの呼び出しは内部の `dispatchHumanGate()` に集約し、その結果は `{ type: 'decided'; decision } | { type: 'failed'; reason: 'no_human_gate_handler' }` のどちらかで、自動承認のバリアントは型として存在しない。`ReqPmConfig.redaction`（§10）の形は未定（Redactor の適用範囲を決める Issue で定義する）。
 
 ### 6.3 アダプタ
 
@@ -658,7 +812,7 @@ $ kuroko spec --in feedback.md
 
 ## 8. SpecLint（3境界の強制）
 
-`specLint(spec)` は決定的な検証のみを行う（モデル不使用）。
+`specLint(spec, options?)` は決定的な検証のみを行う（モデル不使用）。実装は `packages/core/src/lint/`。ルール表は `SPEC_LINT_RULES` として公開し、テストで固定している。
 
 | ルール ID | 内容 | 重要度 |
 |---|---|---|
@@ -674,6 +828,32 @@ $ kuroko spec --in feedback.md
 | `TERM_UNDEFINED` | 社内用語辞書（任意設定）にない略語 | info |
 
 `error` が1件でもあれば `finalize` しない。`warning` は Critic に回す。
+
+### 8.1 判定の詳細
+
+```ts
+type SpecLintOptions = {
+  phase?: 'draft' | 'finalize'     // 既定 'finalize'
+  triage?: TriageResult            // SCOPE_CREEP と traceability.factIds の実在検査に使う
+  feedback?: { text: string }      // METRIC_UNSOURCED に使う原文
+  glossary?: readonly string[]     // TERM_UNDEFINED に使う社内用語辞書
+}
+```
+
+| ルール ID | 判定 | 必要な入力 |
+|---|---|---|
+| `AC_EMPTY` / `OOS_EMPTY` / `PRIORITY_EMPTY` | 配列が空。スキーマでも `min(1)` で落ちるため、主にスキーマを通さない草案（TS 型だけのオブジェクト）に効く | — |
+| `AC_UNVERIFIABLE` | `then` を NFKC 正規化・小文字化したうえで、判定語（`UNVERIFIABLE_TERMS`）を1つ以上含み、かつ**計測可能な手がかり**（数字、または「」『』"" で囲んだ文言）を含まない。英語の判定語は単語境界で照合する | — |
+| `AC_NO_TRACE` | AC の `factIds` が空／AC の `factIds` が `traceability.factIds` にない／（`triage` 指定時）`traceability.factIds` が `triage.facts` に存在しない。fact が AC から参照されていないことは問題にしない | `triage`（任意） |
+| `ASSUMPTION_UNMARKED` | `source: 'inferred'` で `needsConfirmation: false`（risk を問わない） | — |
+| `OPEN_BLOCKING` | `blocking: true` の `openQuestions` が残っている。`phase: 'finalize'` のときだけ検査する | — |
+| `SCOPE_CREEP` | 各 goal の文字 bigram のうち、Triage の `expectedOutcomes` / `requestedSolutions` / `problems[].what` に現れるものの割合が `SCOPE_CREEP_MIN_COVERAGE`（0.3）未満。warning なので誤検知は Critic で吸収する | `triage` |
+| `METRIC_UNSOURCED` | AC の `metric.target` が原文中の数値（NFKC 正規化・桁区切り除去後）に一致しない | `feedback` |
+| `TERM_UNDEFINED` | Spec の本文フィールドに出る略語（大文字2文字以上の英数字）が `glossary` にない。同じ語は1回だけ報告する | `glossary` |
+
+判定に必要な入力が渡されないルールは検査しない（報告もしない）。
+
+判定語リスト（`UNVERIFIABLE_TERMS`）: 使いやす / 使い易 / 分かりやす / わかりやす / 見やす / 快適 / 早い / 早く / 速い / 速く / いい感じ / 良い感じ / スムーズ / 直感的 / 便利 / シンプル / ストレスなく / ストレスフリー / きれい / 綺麗 / 適切 / 最適 / user-friendly / easy to use / intuitive / fast / quick / quickly / smooth / smoothly / seamless / better / improved。変更する場合はテストの期待値も同時に更新する。
 
 ---
 

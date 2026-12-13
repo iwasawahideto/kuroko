@@ -184,7 +184,7 @@ const run = await agent.start({
 
 if (run.status === 'awaiting_human') {
   const resumed = await agent.resume({
-    runId: run.id,
+    runId: run.runId,
     gateId: run.gate.id,
     decision: { type: 'choose', optionId: 'A' },
   })
