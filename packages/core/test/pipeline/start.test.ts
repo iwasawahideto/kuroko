@@ -157,7 +157,10 @@ describe('start(): the critic loop', () => {
     expect(model.remaining).toBe(0)
     expect(model.calls).toHaveLength(5)
     expect(onHumanGate).toHaveBeenCalledOnce()
-    expect(onHumanGate).toHaveBeenCalledWith(result.gate, { runId: result.runId })
+    expect(onHumanGate).toHaveBeenCalledWith(result.gate, {
+      runId: result.runId,
+      draft: (await agent.getRun(result.runId)).specDraft,
+    })
     expect(result.gate).toMatchObject({
       kind: 'conflict',
       blocking: true,
@@ -209,7 +212,7 @@ describe('start(): human gates', () => {
 
   it('completes through autoApprove and records the decision', async () => {
     const { agent } = setup(
-      [intakeOf('synthetic-01'), pmOf('synthetic-01', { inferredAssumption: true }), noFindings()],
+      [intakeOf('synthetic-01'), pmOf('synthetic-01', { defaultAssumption: true }), noFindings()],
       { onHumanGate: autoApprove() },
     )
     const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
@@ -243,6 +246,25 @@ describe('start(): human gates', () => {
       'gate_opened',
       'gate_decided',
       'run_completed',
+    ])
+  })
+
+  it('leaves approving an unconfirmed inferred assumption to a human even with autoApprove', async () => {
+    const handler = vi.fn(autoApprove())
+    const { agent } = setup(
+      [intakeOf('synthetic-01'), pmOf('synthetic-01', { inferredAssumption: true }), noFindings()],
+      { onHumanGate: handler },
+    )
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'awaiting_human')
+    expect(handler).toHaveBeenCalledOnce()
+    expect(result.gate).toMatchObject({
+      kind: 'decision',
+      options: [expect.objectContaining({ id: 'approve', recommended: true }), expect.anything()],
+    })
+    const run = await agent.getRun(result.runId)
+    expect(run.decisions).toEqual([])
+    expect(run.specDraft?.assumptions).toEqual([
+      expect.objectContaining({ id: 'A1', source: 'inferred', needsConfirmation: true }),
     ])
   })
 
@@ -601,6 +623,7 @@ describe('start(): failures', () => {
     await agent.start({ feedback: csv().feedback, signal: controller.signal })
     expect(onHumanGate).toHaveBeenCalledWith(expect.anything(), {
       runId: 'id-1',
+      draft: expect.objectContaining({ assumptions: [expect.objectContaining({ id: 'A1' })] }),
       signal: controller.signal,
     })
   })
@@ -847,7 +870,7 @@ describe('start(): the synthetic feedback samples', () => {
       ? [{ object: s.modelResponse }]
       : [
           { object: s.modelResponse },
-          { object: pmResponseFor(s, { inferredAssumption: true }) },
+          { object: pmResponseFor(s, { defaultAssumption: true }) },
           noFindings(),
         ]
     const { agent, store } = setup(responses, {

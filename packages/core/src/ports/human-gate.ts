@@ -1,7 +1,9 @@
-import type { HumanDecisionInit, HumanGate } from '../contracts'
+import type { HumanDecisionInit, HumanGate, SpecDraft } from '../contracts'
 
 export interface HumanGateContext {
   runId: string
+  /** ゲートを開いた時点の草案（Intake 段階のゲートにはない）。複製なので書き換えても run には影響しない */
+  draft?: SpecDraft
   signal?: AbortSignal
 }
 

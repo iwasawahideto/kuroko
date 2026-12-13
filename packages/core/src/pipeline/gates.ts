@@ -549,6 +549,11 @@ const needsHumanConfirmation = (draft: SpecDraft | undefined): boolean =>
     (assumption) => assumption.needsConfirmation && assumption.source === 'inferred',
   )
 
+export const approveNeedsHuman = (
+  recommended: Pick<HumanGateOption, 'id'> | undefined,
+  draft: SpecDraft | undefined,
+): boolean => recommended?.id === APPROVE_OPTION_ID && needsHumanConfirmation(draft)
+
 export const withTimeout = (
   candidate: GateCandidate,
   now: Date,
@@ -557,7 +562,7 @@ export const withTimeout = (
 ): GateCandidate => {
   if (!timeout) return candidate
   const recommended = candidate.options.find((option) => option.recommended)
-  const confirmsByHand = recommended?.id === APPROVE_OPTION_ID && needsHumanConfirmation(draft)
+  const confirmsByHand = approveNeedsHuman(recommended, draft)
   const automatic =
     (timeout.defaultOnTimeout === 'recommended' || !candidate.blocking) &&
     candidate.kind !== 'risk' &&

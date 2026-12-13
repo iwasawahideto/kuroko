@@ -113,7 +113,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `GateTimeoutConfig` | `ReqPmConfig.gateTimeout` の型（`afterMs` / `defaultOnTimeout?: 'recommended'`） |
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
-| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すとその場で記録して適用し（`resume()` と同じ）、`undefined` を返すと保留する |
+| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すとその場で記録して適用し（`resume()` と同じ）、`undefined` を返すと保留する。`ctx` は `runId`・`draft`（ゲートを開いた時点の草案の複製。Intake 段階のゲートにはない）・`signal` |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
@@ -277,7 +277,7 @@ model.remaining  // 残りの応答数
 | `createFakeModel(responses, options?)` | `responses` を先頭から1件ずつ返す `ModelPort`。`{ object }` はスキーマで検証せずにそのまま返し（不正な出力の再現に使える）、`{ error }` はその値を投げる。応答を使い切った後の呼び出しは `Error` を投げる。`options.modelId` で既定のモデル ID（`'fake-model'`）を変えられる |
 | `FakeModel` | `ModelPort` に `calls`（呼び出し履歴。`abortSignal` は含まない）と `remaining` を加えた型 |
 | `FakeModelResponse`, `FakeModelCall` | 応答と呼び出し履歴の要素の型 |
-| `autoApprove(options?)` | ゲートで推奨の選択肢を選ぶテスト用の `HumanGateHandler`（`decidedBy` の既定は `'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）は選ばずに `undefined` を返すため、run は `awaiting_human` で止まる。`resume()` の後に開いたゲートでも同じ |
+| `autoApprove(options?)` | ゲートで推奨の選択肢を選ぶテスト用の `HumanGateHandler`（`decidedBy` の既定は `'autoApprove'`）。`risk` ゲート・推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）・推奨が `approve` で草案に確認待ちの推測の前提（`inferred` かつ `needsConfirmation: true`）があるゲートは選ばずに `undefined` を返すため、run は `awaiting_human` で止まる（期限切れの自動決定と同じ除外）。`resume()` の後に開いたゲートでも同じ |
 
 ## このパッケージがやらないこと
 

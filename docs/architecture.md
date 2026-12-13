@@ -893,7 +893,7 @@ interface RunStore {
   list(filter?: { status?: RunStatus; since?: string }): Promise<RunSnapshot[]>
 }
 
-type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; signal?: AbortSignal }) => Promise<HumanDecisionInit | undefined>
+type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; draft?: SpecDraft; signal?: AbortSignal }) => Promise<HumanDecisionInit | undefined>
 // 返した決定はその場で記録して適用する（resume() と同じ。§4.6）。undefined を返すと何も記録せずに保留する（§4.5）
 // gate は複製を渡す（ハンドラが書き換えても run には影響しない）
 
@@ -907,6 +907,8 @@ interface Clock { now(): Date; sleep?(ms: number, signal?: AbortSignal): Promise
 interface IdGenerator { next(): string }              // §4.2 不変条件6。run・ゲート・イベントの ID
 interface Redactor { redact(text: string): string | Promise<string> }   // 保存・ログ前の PII 除去。外部サービスで判定する実装のため非同期も可
 ```
+
+`HumanGateHandler` の `ctx.draft` は、ゲートを開いた時点の草案の複製（Intake 段階の `needs_input` のゲートにはない）。ハンドラが自動で決めてよいかを判断するのに使う（`autoApprove()` の §6.3）。
 
 `ModelPort` の失敗の伝え方: 一時的な失敗は `KurokoError('model_unavailable')`（`Retry-After` などで待ち時間が分かれば `{ retryAfterMs }` を添える）、構造化出力の不正は `KurokoError('invalid_model_output')` で投げる。それ以外の例外（認証エラーなど）はリトライせずそのまま呼び出し側へ伝わる。コアは戻り値の `object` も必ず Zod で検証する（アダプタの検証を信用しない）。
 
@@ -951,7 +953,7 @@ interface GateTimeoutConfig {
 
 - `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@5 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError` を `invalid_model_output`、`isRetryable === true` を持つ `Error`（`APICallError` の 429・5xx、ゲートウェイの `GatewayError` など。クラスではなく構造で判定する）と `TimeoutError` を `model_unavailable` に変換する。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateObject` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateObject` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）。429 などの応答ヘッダに `retry-after-ms` または `retry-after`（秒数か HTTP 日付）があれば、ミリ秒に直して `KurokoError` の `retryAfterMs` に入れる。公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
 - `adapters/memory`（core 同梱・サブパス公開）: `inMemoryStore()`。テスト・ローカル実行用で、プロセス内の `Map` に保存し永続化しない（README に明記）。上の `RunStore` の責務どおりに動く（`create` の重複と `version !== 1`・`save` の版の不一致と `snapshot.version !== expectedVersion + 1` は `version_conflict`、`appendEvent` は `seq` が次の連番でなければ `version_conflict` で版は変えず、`save` は `events` を無視する）。出し入れのたびに `structuredClone` で複製し、呼び出し側とオブジェクトを共有しない。`list({ since })` は `updatedAt` が `since` 以降の run を返す（`since` が日時として読めなければ `KurokoError('invalid_input')`）
-- `testing`（core 同梱・サブパス公開）: `createFakeModel()` と、テスト用のゲートハンドラ `autoApprove()`。`autoApprove()` は推奨の選択肢を `choose` する（`decidedBy: 'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）は選ばずに `undefined` を返す（§7.1 の「`risk` は自動選択しない」）。`resume()` の後に開いたゲートでも同じように振る舞う
+- `testing`（core 同梱・サブパス公開）: `createFakeModel()` と、テスト用のゲートハンドラ `autoApprove()`。`autoApprove()` は推奨の選択肢を `choose` する（`decidedBy: 'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）は選ばずに `undefined` を返す（§7.1 の「`risk` は自動選択しない」）。推奨が `approve` で、`ctx.draft` に `inferred` かつ `needsConfirmation: true` の仮定があるゲートも選ばない（§7.2 の期限切れの自動決定と同じ除外。判定は `pipeline/gates.ts` の `approveNeedsHuman()` を共有する。`approve` は仮定を「関係者が確認した」ものに替えるため、自動では人間の確認の代わりにならない）。`resume()` の後に開いたゲートでも同じように振る舞う
 - `packages/cli`（別パッケージ）: 対話ゲートとファイル入出力。§6.4
 - 将来 `packages/adapters/*`: Slack 承認、GitHub Issue 起票、Redis/Postgres / ファイルの Store。**コアのポートを実装するだけ**で追加でき、コア側の変更を必要としない。別プロセスでの再開の統合テストでは、テスト専用のファイル Store（`packages/core/test/file-store.ts`。1 run を1つの JSON に置き、`RunStore` の契約テストを通す）を使っている。プロセスを跨いだ同時書き込みのロック（`save` の比較と置き換えを不可分にする）を持たないため、アダプタとしては公開していない
 
