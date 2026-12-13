@@ -27,6 +27,17 @@ describe('Rubric', () => {
     expectValid(Rubric, { ...rubric, dimensions: [{ ...first, weight: 0.4009 }, ...rest] })
   })
 
+  it('rejects duplicate dimension ids', () => {
+    const rubric = rubricInit()
+    const [first, second, third] = rubric.dimensions
+    if (!first || !second || !third) throw new Error('fixture')
+    expectInvalid(Rubric, { ...rubric, dimensions: [first, { ...second, id: first.id }, third] }, [
+      'dimensions',
+      1,
+      'id',
+    ])
+  })
+
   it('rejects weights outside tolerance and fewer than 3 dimensions', () => {
     const rubric = rubricInit()
     const [first, ...rest] = rubric.dimensions

@@ -271,7 +271,7 @@ describe('validateSpec', () => {
   })
 
   it('returns schema issues for malformed input', () => {
-    const result = validateSpec({ ...spec(), acceptanceCriteria: [] })
+    const result = validateSpec({ ...spec(), acceptanceCriteria: [], testPlan: [] })
     expect(result).toEqual({
       ok: false,
       issues: [

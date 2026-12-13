@@ -85,7 +85,7 @@ export const RunFailure = z.object({
 })
 export type RunFailure = z.infer<typeof RunFailure>
 
-export const RunSnapshot = z.object({
+export const RunSnapshotBase = z.object({
   /** 契約のバージョン */
   schemaVersion,
   /** run の ID */
@@ -124,6 +124,27 @@ export const RunSnapshot = z.object({
   createdAt: isoDateTime,
   /** 更新日時（ISO 8601） */
   updatedAt: isoDateTime,
+})
+export const RunSnapshot = RunSnapshotBase.superRefine((run, ctx) => {
+  const require = (key: 'spec' | 'failure' | 'gate') => {
+    if (run[key] === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `${key} is required when status is "${run.status}"`,
+        path: [key],
+      })
+    }
+  }
+  if (run.status === 'completed') require('spec')
+  if (run.status === 'failed') require('failure')
+  if (run.status === 'awaiting_human' || run.status === 'needs_input') require('gate')
+  if (run.status === 'needs_input' && run.gate && run.gate.kind !== 'missing_info') {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'A needs_input run must wait on a missing_info gate',
+      path: ['gate', 'kind'],
+    })
+  }
 })
 export type RunSnapshot = z.infer<typeof RunSnapshot>
 

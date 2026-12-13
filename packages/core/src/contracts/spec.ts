@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isoDateTime, schemaVersion } from './common'
+import { checkUniqueIds, isoDateTime, schemaVersion } from './common'
 
 export const AcceptanceMetric = z.object({
   /** 指標名 */
@@ -11,32 +11,32 @@ export const AcceptanceMetric = z.object({
 })
 export type AcceptanceMetric = z.infer<typeof AcceptanceMetric>
 
-export const AcceptanceCriterion = z
-  .object({
-    /** 完了条件の ID（例: 'AC-1'） */
-    id: z.string(),
-    /** 前提 */
-    given: z.string(),
-    /** 操作・きっかけ */
-    when: z.string(),
-    /** 観測可能な結果（画面・API レスポンス・ログ・メトリクス） */
-    then: z.string(),
-    /** 検証手段 */
-    verification: z.enum(['automated_test', 'manual_check', 'metric', 'demo']),
-    /** verification が 'metric' のときは必須 */
-    metric: AcceptanceMetric.optional(),
-    /** 根拠となる Fact の ID。1件以上 */
-    factIds: z.array(z.string()).min(1),
-  })
-  .superRefine((ac, ctx) => {
-    if (ac.verification === 'metric' && ac.metric === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'metric is required when verification is "metric"',
-        path: ['metric'],
-      })
-    }
-  })
+export const AcceptanceCriterionBase = z.object({
+  /** 完了条件の ID（例: 'AC-1'） */
+  id: z.string(),
+  /** 前提 */
+  given: z.string(),
+  /** 操作・きっかけ */
+  when: z.string(),
+  /** 観測可能な結果（画面・API レスポンス・ログ・メトリクス） */
+  then: z.string(),
+  /** 検証手段 */
+  verification: z.enum(['automated_test', 'manual_check', 'metric', 'demo']),
+  /** verification が 'metric' のときは必須 */
+  metric: AcceptanceMetric.optional(),
+  /** 根拠となる Fact の ID。1件以上 */
+  factIds: z.array(z.string()).min(1),
+})
+
+export const AcceptanceCriterion = AcceptanceCriterionBase.superRefine((ac, ctx) => {
+  if (ac.verification === 'metric' && ac.metric === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'metric is required when verification is "metric"',
+      path: ['metric'],
+    })
+  }
+})
 export type AcceptanceCriterion = z.infer<typeof AcceptanceCriterion>
 
 export const OutOfScope = z.object({
@@ -71,32 +71,32 @@ export const PriorityRule = z.object({
 })
 export type PriorityRule = z.infer<typeof PriorityRule>
 
-export const Assumption = z
-  .object({
-    /** 仮定の ID */
-    id: z.string(),
-    /** 仮定の内容 */
-    statement: z.string(),
-    /** 誰が言ったか。推測なら 'inferred' */
-    source: z.enum(['stated_by_customer', 'stated_by_stakeholder', 'inferred', 'default']),
-    /** 外れたときの影響 */
-    riskIfWrong: z.enum(['high', 'medium', 'low']),
-    /** 人間の確認が必要か。'inferred' かつ riskIfWrong 'high' なら true 必須 */
-    needsConfirmation: z.boolean(),
-  })
-  .superRefine((assumption, ctx) => {
-    if (
-      assumption.source === 'inferred' &&
-      assumption.riskIfWrong === 'high' &&
-      !assumption.needsConfirmation
-    ) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'needsConfirmation must be true for an inferred assumption with high risk',
-        path: ['needsConfirmation'],
-      })
-    }
-  })
+export const AssumptionBase = z.object({
+  /** 仮定の ID */
+  id: z.string(),
+  /** 仮定の内容 */
+  statement: z.string(),
+  /** 誰が言ったか。推測なら 'inferred' */
+  source: z.enum(['stated_by_customer', 'stated_by_stakeholder', 'inferred', 'default']),
+  /** 外れたときの影響 */
+  riskIfWrong: z.enum(['high', 'medium', 'low']),
+  /** 人間の確認が必要か。'inferred' かつ riskIfWrong 'high' なら true 必須 */
+  needsConfirmation: z.boolean(),
+})
+
+export const Assumption = AssumptionBase.superRefine((assumption, ctx) => {
+  if (
+    assumption.source === 'inferred' &&
+    assumption.riskIfWrong === 'high' &&
+    !assumption.needsConfirmation
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'needsConfirmation must be true for an inferred assumption with high risk',
+      path: ['needsConfirmation'],
+    })
+  }
+})
 export type Assumption = z.infer<typeof Assumption>
 
 export const Goal = z.object({
@@ -200,12 +200,37 @@ const specShape = {
   traceability: Traceability,
 }
 
-export const SpecDraft = z.object(specShape)
-export type SpecDraft = z.infer<typeof SpecDraft>
-
-export const Spec = z.object({
+export const SpecBase = z.object({
   ...specShape,
   /** 生成の来歴。LLM には書かせず、パイプラインが埋める */
   provenance: SpecProvenance,
 })
+
+type SpecIdTarget = Omit<z.infer<typeof SpecBase>, 'provenance'>
+
+const refineSpecIds = (spec: SpecIdTarget, ctx: z.RefinementCtx): void => {
+  checkUniqueIds(ctx, spec.goals, ['goals'])
+  checkUniqueIds(ctx, spec.acceptanceCriteria, ['acceptanceCriteria'])
+  checkUniqueIds(ctx, spec.outOfScope, ['outOfScope'])
+  checkUniqueIds(ctx, spec.constraints, ['constraints'])
+  checkUniqueIds(ctx, spec.priorityRules, ['priorityRules'])
+  checkUniqueIds(ctx, spec.assumptions, ['assumptions'])
+  checkUniqueIds(ctx, spec.openQuestions, ['openQuestions'])
+  checkUniqueIds(ctx, spec.risks, ['risks'])
+  const criterionIds = new Set(spec.acceptanceCriteria.map((ac) => ac.id))
+  spec.testPlan.forEach((item, i) => {
+    if (!criterionIds.has(item.criterionId)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `Unknown acceptance criterion id "${item.criterionId}"`,
+        path: ['testPlan', i, 'criterionId'],
+      })
+    }
+  })
+}
+
+export const Spec = SpecBase.superRefine(refineSpecIds)
 export type Spec = z.infer<typeof Spec>
+
+export const SpecDraft = SpecBase.omit({ provenance: true }).superRefine(refineSpecIds)
+export type SpecDraft = z.infer<typeof SpecDraft>

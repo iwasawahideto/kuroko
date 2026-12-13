@@ -86,6 +86,16 @@ describe('TriageResult', () => {
     )
   })
 
+  it('rejects duplicate ids within each collection', () => {
+    const triage = triageResult()
+    const [fact] = triage.facts
+    if (!fact) throw new Error('fixture')
+    expectInvalid(TriageResult, { ...triage, facts: [...triage.facts, fact] }, ['facts', 2, 'id'])
+    const [unknown] = triage.unknowns
+    if (!unknown) throw new Error('fixture')
+    expectInvalid(TriageResult, { ...triage, unknowns: [unknown, unknown] }, ['unknowns', 1, 'id'])
+  })
+
   it('rejects out-of-range confidence and long summary', () => {
     expectInvalid(TriageResult, { ...triageResult(), confidence: 1.2 }, ['confidence'])
     expectInvalid(TriageResult, { ...triageResult(), summary: 'あ'.repeat(401) }, ['summary'])

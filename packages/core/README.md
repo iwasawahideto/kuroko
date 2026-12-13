@@ -97,6 +97,8 @@ if (run.status === 'completed') {
 | 評価 | `Rubric`, `RubricDimension`, `RubricAnchor`, `RubricAnchorScore`, `EvalScore`, `DimensionScore`, `DeterministicChecks` |
 | 実行 | `RunResult`, `RunSnapshot`, `RunStatus`, `RunEvent`, `RunEventType`, `RunFailureReason`, `RunFailure`, `RunAttempts` |
 
+refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceCriterionBase` / `AssumptionBase` / `HumanGateBase` / `RubricBase` / `RubricDimensionBase` / `RunSnapshotBase`）も公開しています。Zod 4 は refine 済みのスキーマに `.omit()` を掛けられないため、`omit` / `pick` / `partial` で派生させるときは Base から作ってください。
+
 `schemaVersion` を省略できる入力用の型として `FeedbackInputInit` / `HumanDecisionInit` / `RubricInit`（`z.input<...>`）も公開しています。
 
 ### 型（DI ポートほか）

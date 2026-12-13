@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { schemaVersion, schemaVersionWithDefault } from './common'
+import { checkUniqueIds, schemaVersion, schemaVersionWithDefault } from './common'
 
 export const RUBRIC_WEIGHT_TOLERANCE = 0.001
 
@@ -20,56 +20,57 @@ export const RubricAnchor = z.object({
 })
 export type RubricAnchor = z.infer<typeof RubricAnchor>
 
-export const RubricDimension = z
-  .object({
-    /** 評価軸の ID */
-    id: z.string(),
-    /** 評価軸の名前 */
-    name: z.string(),
-    /** 何を見るか */
-    description: z.string(),
-    /** 重み（0〜1）。全軸の合計は 1.0 */
-    weight: z.number().min(0).max(1),
-    /** 0〜4 点それぞれのアンカー文（5件、点数の重複なし） */
-    anchors: z.array(RubricAnchor).length(5),
-  })
-  .superRefine((dimension, ctx) => {
-    const scores = new Set(dimension.anchors.map((anchor) => anchor.score))
-    if (scores.size !== dimension.anchors.length) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Anchors must cover each score from 0 to 4 exactly once',
-        path: ['anchors'],
-      })
-    }
-  })
+export const RubricDimensionBase = z.object({
+  /** 評価軸の ID */
+  id: z.string(),
+  /** 評価軸の名前 */
+  name: z.string(),
+  /** 何を見るか */
+  description: z.string(),
+  /** 重み（0〜1）。全軸の合計は 1.0 */
+  weight: z.number().min(0).max(1),
+  /** 0〜4 点それぞれのアンカー文（5件、点数の重複なし） */
+  anchors: z.array(RubricAnchor).length(5),
+})
+
+export const RubricDimension = RubricDimensionBase.superRefine((dimension, ctx) => {
+  const scores = new Set(dimension.anchors.map((anchor) => anchor.score))
+  if (scores.size !== dimension.anchors.length) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Anchors must cover each score from 0 to 4 exactly once',
+      path: ['anchors'],
+    })
+  }
+})
 export type RubricDimension = z.infer<typeof RubricDimension>
 
-export const Rubric = z
-  .object({
-    /** 契約のバージョン。省略時は '1' */
-    schemaVersion: schemaVersionWithDefault,
-    /** ルーブリックの ID */
-    id: z.string(),
-    /** ルーブリック自体の版 */
-    version: z.string(),
-    /** 評価軸（3件以上） */
-    dimensions: z.array(RubricDimension).min(3),
-    /** 合格に必要な重み付きスコア（0〜1） */
-    passThreshold: z.number().min(0).max(1).default(0.8),
-    /** 全軸に求める最低点（0〜4） */
-    minDimensionScore: z.number().int().min(0).max(4).default(2),
-  })
-  .superRefine((rubric, ctx) => {
-    const total = rubric.dimensions.reduce((sum, dimension) => sum + dimension.weight, 0)
-    if (Math.abs(total - 1) > RUBRIC_WEIGHT_TOLERANCE) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `Dimension weights must sum to 1.0 (±${RUBRIC_WEIGHT_TOLERANCE}), got ${total}`,
-        path: ['dimensions'],
-      })
-    }
-  })
+export const RubricBase = z.object({
+  /** 契約のバージョン。省略時は '1' */
+  schemaVersion: schemaVersionWithDefault,
+  /** ルーブリックの ID */
+  id: z.string(),
+  /** ルーブリック自体の版 */
+  version: z.string(),
+  /** 評価軸（3件以上） */
+  dimensions: z.array(RubricDimension).min(3),
+  /** 合格に必要な重み付きスコア（0〜1） */
+  passThreshold: z.number().min(0).max(1).default(0.8),
+  /** 全軸に求める最低点（0〜4） */
+  minDimensionScore: z.number().int().min(0).max(4).default(2),
+})
+
+export const Rubric = RubricBase.superRefine((rubric, ctx) => {
+  checkUniqueIds(ctx, rubric.dimensions, ['dimensions'])
+  const total = rubric.dimensions.reduce((sum, dimension) => sum + dimension.weight, 0)
+  if (Math.abs(total - 1) > RUBRIC_WEIGHT_TOLERANCE) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `Dimension weights must sum to 1.0 (±${RUBRIC_WEIGHT_TOLERANCE}), got ${total}`,
+      path: ['dimensions'],
+    })
+  }
+})
 export type Rubric = z.infer<typeof Rubric>
 export type RubricInit = z.input<typeof Rubric>
 

@@ -257,6 +257,8 @@ Zod 定義は §5.6。
 > - 利用者が手で渡す契約（`FeedbackInput` / `HumanDecision` / `Rubric`）は `schemaVersion` を省略でき、省略時は `'1'` が入る。公開 API の引数はこれらの入力型（`FeedbackInputInit` / `HumanDecisionInit` / `RubricInit` = `z.input<...>`）で受け取る
 > - 日時は ISO 8601（`z.iso.datetime({ offset: true })`）。`Z` とオフセット付き（`+09:00`）の両方を受け付ける
 > - スキーマ名と型名は同じ識別子で公開する（`Spec` は Zod スキーマであり、`z.infer<typeof Spec>` の型でもある）
+> - superRefine を持つ契約は、refine 前の `XxxBase`（`TriageResultBase` / `SpecBase` / `AcceptanceCriterionBase` / `AssumptionBase` / `HumanGateBase` / `RubricBase` / `RubricDimensionBase` / `RunSnapshotBase`）も公開し、公開スキーマは `XxxBase.superRefine(...)` で組む。Zod 4 は refine 済みのスキーマに `.omit()` を掛けられないため、**モデル出力用の派生（omit / pick / partial）は Base から作る**（派生側で必要な refine は掛け直す）
+> - コレクション内の `id` は一意（`TriageResult` / `Spec` / `HumanGate.options` / `Rubric.dimensions` の superRefine で検査）
 
 ### 5.1 入力
 
@@ -343,8 +345,10 @@ const TriageResult = z.object({
   confidence: z.number().min(0).max(1),               // 構造化の確からしさ
   // 解決策・実装仕様のフィールドは意図的に存在しない
 })
-// superRefine: problems[].factIds / expectedOutcomes[].evidenceIds / requestedSolutions[].evidenceIds は
-// すべて facts[].id に存在すること（evidenceIds は Fact の ID を指す）
+// superRefine:
+// - facts / problems / expectedOutcomes / requestedSolutions / unknowns のそれぞれで id が一意
+// - problems[].factIds / expectedOutcomes[].evidenceIds / requestedSolutions[].evidenceIds は
+//   すべて facts[].id に存在すること（evidenceIds は Fact の ID を指す）
 ```
 
 ### 5.3 Spec
@@ -440,9 +444,14 @@ const Spec = z.object({
   }),
 })
 
+// superRefine（Spec / SpecDraft 共通）:
+// - goals / acceptanceCriteria / outOfScope / constraints / priorityRules / assumptions / openQuestions / risks
+//   のそれぞれで id が一意
+// - testPlan[].criterionId は acceptanceCriteria に実在する
+
 // PM の草案。provenance（パイプラインが確定時に埋める）以外は Spec と同じ形。
 // 未確定事項は assumptions / openQuestions に入る
-const SpecDraft = Spec.omit({ provenance: true })
+const SpecDraft = SpecBase.omit({ provenance: true }).superRefine(/* Spec と同じ */)
 ```
 
 `Assumption` の superRefine はスキーマとしての最低線（`inferred` かつ `riskIfWrong: 'high'` なら `needsConfirmation: true`）。§3.2 の「`inferred` は常に `needsConfirmation: true`」は SpecLint の `ASSUMPTION_UNMARKED`（error）で強制する。`priorityRules` の「3件以上」（§3.2）は PM プロンプトの指針であり、スキーマは1件以上。
@@ -479,13 +488,14 @@ const HumanGate = z.object({
     label: z.string(),
     consequences: z.string(),      // 選ぶと何が変わるか
     recommended: z.boolean(),
-  })).min(2).max(4),
+  })).max(4),                     // 'missing_info' 以外は2件以上（superRefine）
   evidence: z.array(z.string()).default([]),   // 根拠となる原文・事実 ID
   deadlineAt: z.string().datetime().optional(),
   defaultOnTimeout: z.object({ optionId: z.string() }).optional(),  // 既定は undefined（自動で進めない）
 })
 // superRefine:
 // - recommended: true は最大1件
+// - kind !== 'missing_info' なら options は2件以上。missing_info は自由回答（answer）を前提に0件も許す
 // - options[].id は重複しない
 // - defaultOnTimeout.optionId は options に存在する
 // - kind === 'risk' なら blocking === true（§7.1 #5。設定でも外せない）
@@ -532,7 +542,7 @@ const Rubric = z.object({
   passThreshold: z.number().min(0).max(1).default(0.8),  // 重み付きスコア
   minDimensionScore: z.number().int().min(0).max(4).default(2),
 })
-// superRefine: dimensions[].weight の合計が 1.0 ± 0.001（RUBRIC_WEIGHT_TOLERANCE）
+// superRefine: dimensions[].id が一意、dimensions[].weight の合計が 1.0 ± 0.001
 
 const EvalScore = z.object({
   schemaVersion: z.literal('1'),
@@ -593,7 +603,10 @@ const RunEvent = z.object({
   inputHash: z.string().optional(),
 })
 
-// RunSnapshot は §4.4 の形をそのまま Zod にしたもの
+// RunSnapshot は §4.4 の形をそのまま Zod にしたもの。superRefine で status ごとの必須項目を検査する:
+// - completed → spec 必須 / failed → failure 必須
+// - awaiting_human / needs_input → gate 必須。needs_input の gate は kind 'missing_info'
+// - cancelled の cancelReason は任意（cancel() の reason が任意のため）
 
 const RunResult = z.discriminatedUnion('status', [
   z.object({ schemaVersion, status: z.literal('completed'), runId, spec: Spec, score: EvalScore.optional() }),
@@ -831,6 +844,8 @@ $ kuroko spec --in feedback.md
 2. 選択肢ごとに何が変わるか（`consequences`）
 3. 根拠（原文引用・事実 ID）
 4. 推奨とその理由（`recommended: true` は1つだけ）
+
+選択肢は2〜4件。ただし `missing_info` は自由回答（`answer`）を前提にするため、選択肢0件（または1件）を許す。
 
 悪い例: 「どうしますか？」（選択肢なし）
 良い例: 「通知手段を決めると実装が確定します。A: アプリ内（実装1日・既存基盤あり／推奨） B: メール（配信基盤の追加が必要・3日）」

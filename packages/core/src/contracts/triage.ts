@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { schemaVersion } from './common'
+import { checkKnownIds, checkUniqueIds, schemaVersion } from './common'
 
 export const Evidence = z.object({
   /** 原文の部分文字列（正規化後に一致を検証する） */
@@ -73,54 +73,52 @@ export const RequestedSolution = z.object({
 })
 export type RequestedSolution = z.infer<typeof RequestedSolution>
 
-export const TriageResult = z
-  .object({
-    /** 契約のバージョン */
-    schemaVersion,
-    /** 400字以内の要約 */
-    summary: z.string().max(400),
-    /** 原文に根拠のある事実 */
-    facts: z.array(Fact).min(1),
-    /** 顧客の課題 */
-    problems: z.array(Problem).min(1),
-    /** 顧客が望む状態 */
-    expectedOutcomes: z.array(ExpectedOutcome).min(1),
-    /** 顧客が提案した手段（要件ではない） */
-    requestedSolutions: z.array(RequestedSolution).default([]),
-    /** 影響を受けるセグメント */
-    affectedSegments: z.array(z.string()).default([]),
-    /** 顧客が「要らない」と言ったこと */
-    outOfScopeHints: z.array(z.string()).default([]),
-    /** 人間に確認すべき不明点 */
-    unknowns: z.array(Unknown).default([]),
-    /** 原文の温度感 */
-    sentiment: z
-      .enum(['neutral', 'frustrated', 'urgent', 'positive', 'unknown'])
-      .default('unknown'),
-    /** 構造化の確からしさ（0〜1） */
-    confidence: z.number().min(0).max(1),
+export const TriageResultBase = z.object({
+  /** 契約のバージョン */
+  schemaVersion,
+  /** 400字以内の要約 */
+  summary: z.string().max(400),
+  /** 原文に根拠のある事実 */
+  facts: z.array(Fact).min(1),
+  /** 顧客の課題 */
+  problems: z.array(Problem).min(1),
+  /** 顧客が望む状態 */
+  expectedOutcomes: z.array(ExpectedOutcome).min(1),
+  /** 顧客が提案した手段（要件ではない） */
+  requestedSolutions: z.array(RequestedSolution).default([]),
+  /** 影響を受けるセグメント */
+  affectedSegments: z.array(z.string()).default([]),
+  /** 顧客が「要らない」と言ったこと */
+  outOfScopeHints: z.array(z.string()).default([]),
+  /** 人間に確認すべき不明点 */
+  unknowns: z.array(Unknown).default([]),
+  /** 原文の温度感 */
+  sentiment: z.enum(['neutral', 'frustrated', 'urgent', 'positive', 'unknown']).default('unknown'),
+  /** 構造化の確からしさ（0〜1） */
+  confidence: z.number().min(0).max(1),
+})
+
+export const TriageResult = TriageResultBase.superRefine((triage, ctx) => {
+  checkUniqueIds(ctx, triage.facts, ['facts'])
+  checkUniqueIds(ctx, triage.problems, ['problems'])
+  checkUniqueIds(ctx, triage.expectedOutcomes, ['expectedOutcomes'])
+  checkUniqueIds(ctx, triage.requestedSolutions, ['requestedSolutions'])
+  checkUniqueIds(ctx, triage.unknowns, ['unknowns'])
+  const factIds = new Set(triage.facts.map((fact) => fact.id))
+  triage.problems.forEach((problem, i) => {
+    checkKnownIds(ctx, problem.factIds, factIds, ['problems', i, 'factIds'], 'fact')
   })
-  .superRefine((triage, ctx) => {
-    const factIds = new Set(triage.facts.map((fact) => fact.id))
-    const checkRefs = (ids: string[], path: (string | number)[]) => {
-      ids.forEach((id, index) => {
-        if (!factIds.has(id)) {
-          ctx.addIssue({
-            code: 'custom',
-            message: `Unknown fact id "${id}"`,
-            path: [...path, index],
-          })
-        }
-      })
-    }
-    triage.problems.forEach((problem, i) => {
-      checkRefs(problem.factIds, ['problems', i, 'factIds'])
-    })
-    triage.expectedOutcomes.forEach((outcome, i) => {
-      checkRefs(outcome.evidenceIds, ['expectedOutcomes', i, 'evidenceIds'])
-    })
-    triage.requestedSolutions.forEach((solution, i) => {
-      checkRefs(solution.evidenceIds, ['requestedSolutions', i, 'evidenceIds'])
-    })
+  triage.expectedOutcomes.forEach((outcome, i) => {
+    checkKnownIds(ctx, outcome.evidenceIds, factIds, ['expectedOutcomes', i, 'evidenceIds'], 'fact')
   })
+  triage.requestedSolutions.forEach((solution, i) => {
+    checkKnownIds(
+      ctx,
+      solution.evidenceIds,
+      factIds,
+      ['requestedSolutions', i, 'evidenceIds'],
+      'fact',
+    )
+  })
+})
 export type TriageResult = z.infer<typeof TriageResult>

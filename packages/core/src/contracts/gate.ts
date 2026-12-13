@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isoDateTime, schemaVersion, schemaVersionWithDefault } from './common'
+import { checkUniqueIds, isoDateTime, schemaVersion, schemaVersionWithDefault } from './common'
 
 export const HUMAN_GATE_MIN_OPTIONS = 2
 export const HUMAN_GATE_MAX_OPTIONS = 4
@@ -19,60 +19,67 @@ export const HumanGateOption = z.object({
 })
 export type HumanGateOption = z.infer<typeof HumanGateOption>
 
-export const HumanGate = z
-  .object({
-    /** 契約のバージョン */
-    schemaVersion,
-    /** ゲートの ID */
-    id: z.string(),
-    /** 所属する run の ID */
-    runId: z.string(),
-    /** ゲートの種類 */
-    kind: HumanGateKind,
-    /** true なら回答なしに先へ進めない。'risk' は常に true */
-    blocking: z.boolean(),
-    /** 80字以内の見出し */
-    title: z.string().max(80),
-    /** 何が決まれば先に進めるか（3行以内） */
-    contextSummary: z.string(),
-    /** 人間への問い */
-    question: z.string(),
-    /** 選択肢（2〜4件） */
-    options: z.array(HumanGateOption).min(HUMAN_GATE_MIN_OPTIONS).max(HUMAN_GATE_MAX_OPTIONS),
-    /** 根拠となる原文の引用・Fact ID */
-    evidence: z.array(z.string()).default([]),
-    /** 回答期限（ISO 8601）。超過時の既定は failed（gate_timeout） */
-    deadlineAt: isoDateTime.optional(),
-    /** 期限切れ時に自動で選ぶ選択肢。既定は undefined（自動で進めない） */
-    defaultOnTimeout: z.object({ optionId: z.string() }).optional(),
-  })
-  .superRefine((gate, ctx) => {
-    if (gate.options.filter((option) => option.recommended).length > 1) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'At most one option can be recommended',
-        path: ['options'],
-      })
-    }
-    const optionIds = gate.options.map((option) => option.id)
-    if (new Set(optionIds).size !== optionIds.length) {
-      ctx.addIssue({ code: 'custom', message: 'Option ids must be unique', path: ['options'] })
-    }
-    if (gate.defaultOnTimeout && !optionIds.includes(gate.defaultOnTimeout.optionId)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: `defaultOnTimeout refers to unknown option "${gate.defaultOnTimeout.optionId}"`,
-        path: ['defaultOnTimeout', 'optionId'],
-      })
-    }
-    if (gate.kind === 'risk' && !gate.blocking) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'A risk gate must be blocking',
-        path: ['blocking'],
-      })
-    }
-  })
+export const HumanGateBase = z.object({
+  /** 契約のバージョン */
+  schemaVersion,
+  /** ゲートの ID */
+  id: z.string(),
+  /** 所属する run の ID */
+  runId: z.string(),
+  /** ゲートの種類 */
+  kind: HumanGateKind,
+  /** true なら回答なしに先へ進めない。'risk' は常に true */
+  blocking: z.boolean(),
+  /** 80字以内の見出し */
+  title: z.string().max(80),
+  /** 何が決まれば先に進めるか（3行以内） */
+  contextSummary: z.string(),
+  /** 人間への問い */
+  question: z.string(),
+  /** 選択肢（最大4件）。'missing_info' 以外は2件以上、'missing_info' は自由回答前提で0件も可 */
+  options: z.array(HumanGateOption).max(HUMAN_GATE_MAX_OPTIONS),
+  /** 根拠となる原文の引用・Fact ID */
+  evidence: z.array(z.string()).default([]),
+  /** 回答期限（ISO 8601）。超過時の既定は failed（gate_timeout） */
+  deadlineAt: isoDateTime.optional(),
+  /** 期限切れ時に自動で選ぶ選択肢。既定は undefined（自動で進めない） */
+  defaultOnTimeout: z.object({ optionId: z.string() }).optional(),
+})
+
+export const HumanGate = HumanGateBase.superRefine((gate, ctx) => {
+  if (gate.kind !== 'missing_info' && gate.options.length < HUMAN_GATE_MIN_OPTIONS) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `A ${gate.kind} gate needs at least ${HUMAN_GATE_MIN_OPTIONS} options`,
+      path: ['options'],
+    })
+  }
+  if (gate.options.filter((option) => option.recommended).length > 1) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'At most one option can be recommended',
+      path: ['options'],
+    })
+  }
+  checkUniqueIds(ctx, gate.options, ['options'])
+  if (
+    gate.defaultOnTimeout &&
+    !gate.options.some((option) => option.id === gate.defaultOnTimeout?.optionId)
+  ) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `defaultOnTimeout refers to unknown option "${gate.defaultOnTimeout.optionId}"`,
+      path: ['defaultOnTimeout', 'optionId'],
+    })
+  }
+  if (gate.kind === 'risk' && !gate.blocking) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'A risk gate must be blocking',
+      path: ['blocking'],
+    })
+  }
+})
 export type HumanGate = z.infer<typeof HumanGate>
 
 const decidedBy = z.string().optional()

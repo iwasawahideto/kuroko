@@ -104,6 +104,26 @@ describe('Spec', () => {
     expectInvalid(Spec, { ...spec(), version: 0 }, ['version'])
   })
 
+  it('rejects duplicate ids and test plans for unknown criteria', () => {
+    const base = spec()
+    const [ac] = base.acceptanceCriteria
+    const [goal] = base.goals
+    if (!ac || !goal) throw new Error('fixture')
+    expectInvalid(Spec, { ...base, acceptanceCriteria: [ac, ac] }, ['acceptanceCriteria', 1, 'id'])
+    expectInvalid(Spec, { ...base, goals: [goal, goal] }, ['goals', 1, 'id'])
+    expectInvalid(Spec, { ...base, testPlan: [{ criterionId: 'AC-9', approach: 'a' }] }, [
+      'testPlan',
+      0,
+      'criterionId',
+    ])
+    const { provenance: _, ...draft } = base
+    expectInvalid(SpecDraft, { ...draft, testPlan: [{ criterionId: 'AC-9', approach: 'a' }] }, [
+      'testPlan',
+      0,
+      'criterionId',
+    ])
+  })
+
   it('requires provenance, which SpecDraft omits', () => {
     const { provenance: _, ...draft } = spec()
     expectInvalid(Spec, draft, ['provenance'])

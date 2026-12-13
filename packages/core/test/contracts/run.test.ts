@@ -79,6 +79,23 @@ describe('RunSnapshot', () => {
     ])
   })
 
+  it('requires the field that each status depends on', () => {
+    const { gate: _, ...withoutGate } = runSnapshot()
+    expectInvalid(RunSnapshot, withoutGate, ['gate'])
+    expectInvalid(RunSnapshot, { ...withoutGate, status: 'needs_input' }, ['gate'])
+    expectInvalid(RunSnapshot, { ...runSnapshot(), status: 'needs_input' }, ['gate', 'kind'])
+    expectValid(RunSnapshot, {
+      ...runSnapshot(),
+      status: 'needs_input',
+      gate: { ...humanGate(), kind: 'missing_info', options: [] },
+    })
+    expectInvalid(RunSnapshot, { ...withoutGate, status: 'completed' }, ['spec'])
+    expectValid(RunSnapshot, { ...withoutGate, status: 'completed', spec: spec() })
+    expectInvalid(RunSnapshot, { ...withoutGate, status: 'failed' }, ['failure'])
+    expectValid(RunSnapshot, { ...withoutGate, status: 'cancelled' })
+    expectValid(RunSnapshot, { ...withoutGate, status: 'drafting' })
+  })
+
   it('accepts a failed snapshot with a reason', () => {
     expectValid(RunSnapshot, {
       ...runSnapshot(),

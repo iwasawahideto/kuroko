@@ -37,7 +37,19 @@ describe('HumanGate', () => {
   })
 
   it('rejects duplicate option ids', () => {
-    expectInvalid(HumanGate, { ...humanGate(), options: [option('A'), option('A')] }, ['options'])
+    expectInvalid(HumanGate, { ...humanGate(), options: [option('A'), option('A')] }, [
+      'options',
+      1,
+      'id',
+    ])
+  })
+
+  it('allows a missing_info gate without options but not other kinds', () => {
+    expectValid(HumanGate, { ...humanGate(), kind: 'missing_info', options: [] })
+    expectValid(HumanGate, { ...humanGate(), kind: 'missing_info', options: [option('A')] })
+    expectInvalid(HumanGate, { ...humanGate(), kind: 'scope', options: [] }, ['options'])
+    const five = ['A', 'B', 'C', 'D', 'E'].map((id) => option(id))
+    expectInvalid(HumanGate, { ...humanGate(), kind: 'missing_info', options: five }, ['options'])
   })
 
   it('rejects defaultOnTimeout pointing to an unknown option', () => {
