@@ -1,7 +1,6 @@
 import { z } from 'zod'
 import { checkUniqueIds, schemaVersion, schemaVersionWithDefault } from './common'
-
-export const RUBRIC_WEIGHT_TOLERANCE = 0.001
+import { RUBRIC_WEIGHT_TOLERANCE } from './limits'
 
 export const RubricAnchorScore = z.union([
   z.literal(0),

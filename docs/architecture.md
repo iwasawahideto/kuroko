@@ -653,7 +653,7 @@ type RunResult =   // Zod 定義は §5.6。各バリアントに schemaVersion:
 
 // ファサードの単体関数
 export function defineRubric(input: RubricInit): Rubric          // 不正なら KurokoError('invalid_rubric')
-export function validateSpec(input: unknown, options?: SpecLintOptions): SpecValidationResult
+export function validateSpec(input: unknown, options?: Omit<SpecLintOptions, 'phase'>): SpecValidationResult  // 常に finalize で検査
 export function specLint(spec: Spec | SpecDraft, options?: SpecLintOptions): SpecIssue[]
 
 type SpecValidationResult = { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
@@ -900,13 +900,13 @@ type SpecLintOptions = {
 | `AC_NO_TRACE` | AC の `factIds` が空、または AC の `factId` が実在しない。照合先は、`triage` 指定時は `triage.facts`、未指定時は `traceability.factIds`（Spec が宣言する事実の一覧を代わりに使う）。`traceability.factIds` 自体と triage や AC との帳簿の不一致（余分な ID・参照されていない fact）は error にしない | `triage`（任意） |
 | `ASSUMPTION_UNMARKED` | `source: 'inferred'` で `needsConfirmation: false`（risk を問わない） | — |
 | `OPEN_BLOCKING` | `blocking: true` の `openQuestions` が残っている。`phase: 'finalize'` のときだけ検査する | — |
-| `SCOPE_CREEP` | 各 goal の文字 bigram のうち、Triage の `expectedOutcomes` / `requestedSolutions` / `problems[].what` に現れるものの割合が `SCOPE_CREEP_MIN_COVERAGE`（0.3）未満。warning なので誤検知は Critic で吸収する | `triage` |
+| `SCOPE_CREEP` | 各 goal の文字 bigram のうち、Triage の `expectedOutcomes` / `requestedSolutions` / `problems[].what` に現れるものの割合が 0.3 未満（内部定数。公開しない）。warning なので誤検知は Critic で吸収する | `triage` |
 | `METRIC_UNSOURCED` | AC の `metric.target` が原文中の数値（NFKC 正規化・桁区切り除去後）に一致しない | `feedback` |
 | `TERM_UNDEFINED` | Spec の本文フィールドに出る略語（大文字2文字以上の英数字）が `glossary` にない。同じ語は1回だけ報告する | `glossary` |
 
 判定に必要な入力が渡されないルールは検査しない（報告もしない）。
 
-判定語リスト（`UNVERIFIABLE_TERMS`）: 使いやす / 使い易 / 分かりやす / わかりやす / 見やす / 快適 / 早い / 早く / 速い / 速く / いい感じ / 良い感じ / スムーズ / 直感的 / 便利 / シンプル / ストレスなく / ストレスフリー / きれい / 綺麗 / 適切 / 最適 / user-friendly / easy to use / intuitive / fast / quick / quickly / smooth / smoothly / seamless / better / improved。変更する場合はテストの期待値も同時に更新する。
+判定語リスト（`UNVERIFIABLE_TERMS`）: 使いやす / 使い易 / 分かりやす / わかりやす / 見やす / 快適 / 早い / 早く / 速い / 速く / いい感じ / 良い感じ / スムーズ / 直感的 / 便利 / シンプル / ストレスなく / ストレスフリー / きれい / 綺麗 / 適切 / 最適 / user-friendly / easy to use / intuitive / fast / quick / quickly / smooth / smoothly / seamless / better / improved。変更する場合はテストの期待値も同時に更新する。公開する定数は `SPEC_LINT_RULES` と `UNVERIFIABLE_TERMS`（型は `readonly string[]`）だけで、閾値や件数の上限（SCOPE_CREEP の閾値、ゲートの選択肢数、ルーブリックの重みの許容誤差）は内部定数とする。
 
 ---
 

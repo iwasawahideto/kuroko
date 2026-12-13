@@ -2,9 +2,11 @@ import { Spec } from '../contracts'
 import type { SpecIssue } from './rules'
 import { type SpecLintOptions, specLint } from './spec-lint'
 
+export type ValidateSpecOptions = Omit<SpecLintOptions, 'phase'>
+
 export type SpecValidationResult = { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
 
-export function validateSpec(input: unknown, options?: SpecLintOptions): SpecValidationResult {
+export function validateSpec(input: unknown, options?: ValidateSpecOptions): SpecValidationResult {
   const parsed = Spec.safeParse(input)
   if (!parsed.success) {
     return {
@@ -17,7 +19,7 @@ export function validateSpec(input: unknown, options?: SpecLintOptions): SpecVal
       })),
     }
   }
-  const issues = specLint(parsed.data, options)
+  const issues = specLint(parsed.data, { ...options, phase: 'finalize' })
   if (issues.some((issue) => issue.severity === 'error')) {
     return { ok: false, issues }
   }

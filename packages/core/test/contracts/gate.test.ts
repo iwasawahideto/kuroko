@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DecisionRecord, HUMAN_GATE_MAX_OPTIONS, HumanDecision, HumanGate } from '../../src'
+import { DecisionRecord, HumanDecision, HumanGate } from '../../src'
+import { HUMAN_GATE_MAX_OPTIONS } from '../../src/contracts/limits'
 import { humanGate } from '../fixtures'
 import { expectInvalid, expectValid } from '../helpers'
 

@@ -24,7 +24,7 @@ export interface SpecIssue {
   path: (string | number)[]
 }
 
-export const UNVERIFIABLE_TERMS = [
+export const UNVERIFIABLE_TERMS: readonly string[] = [
   '使いやす',
   '使い易',
   '分かりやす',
@@ -58,6 +58,6 @@ export const UNVERIFIABLE_TERMS = [
   'seamless',
   'better',
   'improved',
-] as const
+]
 
 export const SCOPE_CREEP_MIN_COVERAGE = 0.3

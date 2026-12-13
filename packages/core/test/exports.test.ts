@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import * as core from '../src'
+import { scoreSpec } from '../src/eval'
 
 describe('root exports', () => {
   it('exposes every contract schema from the package root', () => {
@@ -42,5 +43,23 @@ describe('root exports', () => {
     expect(core.specLint).toBeTypeOf('function')
     expect(core.KurokoError).toBeTypeOf('function')
     expect(core.isKurokoError).toBeTypeOf('function')
+  })
+
+  it('keeps tuning constants internal', () => {
+    const exported = new Set(Object.keys(core))
+    for (const name of [
+      'SCOPE_CREEP_MIN_COVERAGE',
+      'HUMAN_GATE_MIN_OPTIONS',
+      'HUMAN_GATE_MAX_OPTIONS',
+      'RUBRIC_WEIGHT_TOLERANCE',
+    ]) {
+      expect(exported.has(name), name).toBe(false)
+    }
+    expectTypeOf(core.UNVERIFIABLE_TERMS).toEqualTypeOf<readonly string[]>()
+  })
+
+  it('aligns option and input types across entry points', () => {
+    expectTypeOf<core.ValidateSpecOptions>().not.toHaveProperty('phase')
+    expectTypeOf(scoreSpec).parameter(1).toEqualTypeOf<core.FeedbackInputInit | undefined>()
   })
 })

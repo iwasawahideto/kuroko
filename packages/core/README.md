@@ -67,7 +67,7 @@ if (run.status === 'completed') {
 |---|---|
 | `createReqPmAgent(config)` | エージェントを作る。`model` と `store` は必須で、欠けていれば `KurokoError('invalid_config')` を投げる |
 | `defineRubric(input)` | ルーブリックを検証して返す。重みの合計が 1.0 ± 0.001 でなければ `KurokoError('invalid_rubric')` |
-| `validateSpec(input, options?)` | スキーマ検証と SpecLint をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
+| `validateSpec(input, options?)` | スキーマ検証と SpecLint（finalize 相当）をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `not_implemented` / `version_conflict` |
 | `isKurokoError(error)` | `KurokoError` かどうかを `name` と `code` で判定する型ガード |
@@ -80,9 +80,6 @@ if (run.status === 'completed') {
 | `KUROKO_ERROR_CODES` | `KurokoError` の `code` の一覧 |
 | `SPEC_LINT_RULES` | SpecLint のルール ID と重要度の表 |
 | `UNVERIFIABLE_TERMS` | `AC_UNVERIFIABLE` の判定語リスト |
-| `SCOPE_CREEP_MIN_COVERAGE` | `SCOPE_CREEP` の閾値 |
-| `HUMAN_GATE_MIN_OPTIONS` / `HUMAN_GATE_MAX_OPTIONS` | ゲートの選択肢数の下限・上限（2 / 4） |
-| `RUBRIC_WEIGHT_TOLERANCE` | ルーブリックの重みの合計の許容誤差（0.001） |
 | `DEFAULT_MAX_HUMAN_GATES` | 1 run あたりの人間ゲートの既定上限（3） |
 
 ### Zod スキーマ（契約）
@@ -111,7 +108,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻・ID・PII 除去 |
-| `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `SpecValidationResult` | SpecLint の入出力 |
+| `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
 | `KurokoErrorCode` | `KurokoError` の `code` |
 
 ### エラーの判定

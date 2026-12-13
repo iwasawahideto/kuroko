@@ -1,8 +1,6 @@
 import { z } from 'zod'
 import { checkUniqueIds, isoDateTime, schemaVersion, schemaVersionWithDefault } from './common'
-
-export const HUMAN_GATE_MIN_OPTIONS = 2
-export const HUMAN_GATE_MAX_OPTIONS = 4
+import { HUMAN_GATE_MAX_OPTIONS, HUMAN_GATE_MIN_OPTIONS } from './limits'
 
 export const HumanGateKind = z.enum(['decision', 'missing_info', 'conflict', 'scope', 'risk'])
 export type HumanGateKind = z.infer<typeof HumanGateKind>
