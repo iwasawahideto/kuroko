@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createDefaultRedactor,
   createReqPmAgent,
+  type ModelPort,
   RunSnapshot,
   specLint,
   validateSpec,
@@ -25,12 +26,20 @@ describe.skipIf(!apiKey)(`start() with a real model (${modelId})`, () => {
       },
     })
 
+  const recording = (inner: ModelPort, prompts: string[]): ModelPort => ({
+    generateObject: (args) => {
+      prompts.push(args.prompt)
+      return inner.generateObject(args)
+    },
+  })
+
   const run = async (id: string) => {
     const s = sample(id)
     const store = inMemoryStore()
     const logger = createFakeLogger()
+    const prompts: string[] = []
     const agent = createReqPmAgent({
-      model: model(),
+      model: recording(model(), prompts),
       store,
       logger,
       redactor: createDefaultRedactor(),
@@ -62,7 +71,7 @@ describe.skipIf(!apiKey)(`start() with a real model (${modelId})`, () => {
       const options = { feedback: { text: s.feedback.text }, ...(triage && { triage }) }
       expect(validateSpec(result.spec, options).ok).toBe(true)
     }
-    return { s, result, snapshot, logger }
+    return { s, result, snapshot, logger, prompts }
   }
 
   it('turns a bug report into a spec or a gate', async () => {
@@ -85,11 +94,14 @@ describe.skipIf(!apiKey)(`start() with a real model (${modelId})`, () => {
     if (result.status === 'awaiting_human') expect(result.gate.kind).toBe('missing_info')
   })
 
-  it('never sends or logs the PII in the feedback', async () => {
-    const { s, snapshot, logger } = await run('synthetic-06')
+  it('never sends, stores or logs the PII in the feedback', async () => {
+    const { s, snapshot, logger, prompts } = await run('synthetic-06')
+    const sent = prompts.join('\n')
     const stored = JSON.stringify(snapshot)
     const logs = JSON.stringify(logger.entries)
+    expect(prompts.length).toBeGreaterThan(0)
     for (const value of s.expected.pii ?? []) {
+      expect(sent).not.toContain(value)
       expect(stored).not.toContain(value)
       expect(logs).not.toContain(value)
     }

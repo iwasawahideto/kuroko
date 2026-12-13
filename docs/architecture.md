@@ -36,6 +36,7 @@ kuroko/
     │   │   │   ├── feedback.ts   # FeedbackInput, FeedbackSource
     │   │   │   ├── triage.ts     # TriageResult, Fact, Problem, Unknown
     │   │   │   ├── spec.ts       # Spec, SpecDraft, AcceptanceCriterion, Assumption, PriorityRule
+    │   │   │   ├── spec-refs.ts  # Spec と PM の出力で共有する検査（ID の一意性・testPlan の参照）
     │   │   │   ├── critique.ts   # CritiqueReport
     │   │   │   ├── gate.ts       # HumanGate, HumanDecision
     │   │   │   ├── eval.ts       # Rubric, EvalScore
@@ -102,7 +103,7 @@ cli   ←  adapters/*   （原則なし。必要になったら ADR）
 | コアに `process.stdin` / `console` / `bin` を置かない | CLI・実行環境の都合を持ち込まない | Biome（`packages/core/src` の override で `noConsole` / `noProcessGlobal` / `noRestrictedImports`）+ `bin` はテスト |
 | `core` の package.json に `bin` を置かない | CLI は別パッケージ | package.json レビュー |
 
-コア内部の依存方向は常に `contracts ← ports ← pipeline ← agents`。`agents` が `adapters` を import してはならない。
+コア内部の依存方向は `contracts ← ports ← pipeline/generate.ts ← agents ← pipeline/runner.ts・gates.ts ← agent.ts`。`pipeline/` の中で層が分かれる: `generate.ts`（モデル呼び出しとリトライ）は `agents` より下で、各エージェントが使う。`runner.ts`・`gates.ts`（オーケストレーション）は `agents` より上で、エージェントを呼び出して状態機械を進める（`agents` から `runner.ts`・`gates.ts` を import してはならない）。`machine.ts` は `contracts` だけに依存する。`agents` が `adapters` を import してはならない。
 
 ### 2.2 境界の置き方（どこまでコアに置くか）
 
