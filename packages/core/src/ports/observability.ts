@@ -9,6 +9,8 @@ export interface Logger {
 
 export interface Clock {
   now(): Date
+  /** リトライ前の待機。未実装なら setTimeout で待つ */
+  sleep?(ms: number): Promise<void>
 }
 
 export interface IdGenerator {
