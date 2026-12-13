@@ -237,6 +237,20 @@ describe('checkSpec', () => {
       expect(report.passed).toBe(true)
     })
 
+    it.each([
+      ['300行', '1 ファイルは 3000行 まで扱えるか', false],
+      ['120社', '利用している 12社 すべてが対象か', false],
+      ['毎週3回手で直している', '利用者は毎回手で直しているか', false],
+      ['A4横', 'A4縦でも同じか', false],
+      ['ブラウザ', 'どのブラウザで印刷しているか', true],
+      ['対象ブラウザ', '対象のブラウザはどれか', true],
+      ['週3回', '週3回手で直しているのは誰か', true],
+    ])('matches "%s" against "%s": %s', (phrase, question, matched) => {
+      const s: Spec = { ...spec(), openQuestions: [{ id: 'Q1', question, blocking: false }] }
+      const report = checkSpec(s, { expectations: { mustAsk: [phrase] } })
+      expect(codes(report.issues)).toEqual(matched ? [] : ['EXPECTED_QUESTION_MISSING'])
+    })
+
     it('reports invalid expectations as SCHEMA_INVALID instead of throwing', () => {
       const report = checkSpec(spec(), {
         expectations: { mustAsk: [''] } as never,

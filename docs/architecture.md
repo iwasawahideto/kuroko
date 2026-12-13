@@ -1090,7 +1090,7 @@ type DeterministicReport = { specId: string; checks: DeterministicChecks; issues
 | traceability | AC が参照する事実 ID が `traceability.factIds` にない（`TRACEABILITY_INCOMPLETE`）。実在しない事実 ID は `AC_NO_TRACE` | warning |
 | 引用の一致 | `triage` と `feedback` があるとき、`triage.facts[].evidence[].quote` が原文に含まれない（`QUOTE_MISMATCH`）。照合は Intake の引用検証と同じ正規化（NFKC・空白の除去）で行う | error |
 | `mustNotClaim` | タイトル・課題・ゴール・AC・影響範囲・確認不要の前提（`needsConfirmation: false`）・依存に、句読点と空白を除いて部分一致する（`CLAIM_FORBIDDEN`）。非対象・制約・確認待ちの前提・質問・リスク・優先順位ルールの文は見ない（「〜は作らない」「〜かどうか確認する」と書くのは正しいため）。個人情報が Spec に残らないことはこの検査ではなく Redactor のテストで確かめる | error |
-| `mustHaveFacts` / `mustAsk` / `expectedOutOfScope` | Spec（と Triage の事実・質問）の文に、部分一致か文字 bigram の 6 割以上（内部定数）の一致がない（`EXPECTED_FACT_MISSING` / `EXPECTED_QUESTION_MISSING` / `EXPECTED_OUT_OF_SCOPE_MISSING`）。言い換えに弱いので warning に留め、採点モデルにも渡す | warning |
+| `mustHaveFacts` / `mustAsk` / `expectedOutOfScope` | Spec（と Triage の事実・質問）の文に、部分一致か文字 bigram の 6 割以上（内部定数）の一致がない（phrase に数値があれば、その数値がすべて同じ文に含まれることが前提。bigram が 4 個以下の短い phrase は部分一致だけで判定する。「300行」と「3000行」、「A4横」と「A4縦」を取り違えないため）（`EXPECTED_FACT_MISSING` / `EXPECTED_QUESTION_MISSING` / `EXPECTED_OUT_OF_SCOPE_MISSING`）。言い換えに弱いので warning に留め、採点モデルにも渡す | warning |
 
 `DeterministicChecks` の埋め方: `untestableAcs` は `AC_UNVERIFIABLE` の AC の ID、`unsupportedClaims` は `AC_NO_TRACE` / `METRIC_UNSOURCED` / `QUOTE_MISMATCH` / `CLAIM_FORBIDDEN` のメッセージ、`traceabilityComplete` は `AC_NO_TRACE` と `TRACEABILITY_INCOMPLETE` がないこと。
 

@@ -1,10 +1,11 @@
 import { normalizeForQuote } from '../agents/intake/verify'
 import { type DeterministicChecks, Spec, SpecDraft, type TriageResult } from '../contracts'
 import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../lint'
-import { bigrams } from '../lint/spec-lint'
+import { bigrams, extractNumbers } from '../lint/spec-lint'
 import { GoldenExpectations, type GoldenExpectationsInit } from './golden'
 
 const EXPECTATION_MIN_COVERAGE = 0.6
+const SHORT_PHRASE_MAX_BIGRAMS = 4
 
 export type EvalIssueCode =
   | SpecIssueCode
@@ -80,11 +81,14 @@ const compact = (text: string): string =>
 const matchesPhrase = (phrase: string, candidates: readonly string[]): boolean => {
   const target = compact(phrase)
   const grams = bigrams(phrase)
+  const numbers = [...extractNumbers(phrase)]
   return candidates.some((candidate) => {
+    const own = extractNumbers(candidate)
+    if (!numbers.every((n) => own.has(n))) return false
     if (compact(candidate).includes(target)) return true
-    if (grams.size === 0) return false
-    const own = bigrams(candidate)
-    const covered = [...grams].filter((gram) => own.has(gram)).length
+    if (grams.size <= SHORT_PHRASE_MAX_BIGRAMS) return false
+    const ownGrams = bigrams(candidate)
+    const covered = [...grams].filter((gram) => ownGrams.has(gram)).length
     return covered / grams.size >= EXPECTATION_MIN_COVERAGE
   })
 }

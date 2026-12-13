@@ -26,7 +26,7 @@
 
 `idealSpec` は書かなくても採点できます（`expectations` だけのモード）。`expectations` の照合は決定論チェックで行います。
 
-- `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning
+- `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning。phrase に数値があれば同じ数値を含む文だけが一致し（「300行」は「3000行」に一致しない）、bigram が 4 個以下の短い phrase（「A4横」「ブラウザ」など）は部分一致だけで判定する
 - `mustNotClaim`: タイトル・課題・ゴール・完了条件・影響範囲・確認不要の前提・依存に部分一致すれば error（非対象・制約・確認待ちの前提・質問・リスクの文は見ない）。それ以外の否定文（「対応済みではない」など）にも一致するので、短すぎる語は避ける。個人情報の検査には使わない（Redactor のテストで確かめる）
 
 ## 実行
