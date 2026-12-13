@@ -8,6 +8,8 @@ import {
   type Spec,
 } from './contracts'
 import { KurokoError, notImplemented } from './errors'
+import { defaultRubric } from './eval/rubric'
+import { scoreSpec } from './eval/score'
 import { type SpecValidationResult, validateSpec } from './lint/validate'
 import { createRunner } from './pipeline/runner'
 import type {
@@ -123,7 +125,14 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     resume: pending('resume'),
     cancel: (input) => runner.cancel(input),
     getRun: (runId) => runner.getRun(runId),
-    score: pending('score'),
+    score: (spec, input) =>
+      scoreSpec(spec, input, {
+        model: config.judgeModel ?? config.model,
+        rubric: config.rubric ?? defaultRubric,
+        ...(config.redactor && { redactor: config.redactor }),
+        ...(config.logger && { logger: config.logger }),
+        ...(config.clock && { clock: config.clock }),
+      }),
     validate: (spec) => validateSpec(spec),
   }
 }

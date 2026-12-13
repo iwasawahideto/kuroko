@@ -1,5 +1,18 @@
 import { readFileSync } from 'node:fs'
-import { type GoldenRecord, parseGoldenDataset } from '../../src/eval'
+import type { Rubric } from '../../src'
+import { defaultRubric, type GoldenRecord, parseGoldenDataset } from '../../src/eval'
+
+export const judgeOutput = (
+  scores: Partial<Record<string, number>> = {},
+  rubric: Rubric = defaultRubric,
+) => ({
+  dimensions: rubric.dimensions.map((dimension) => ({
+    id: dimension.id,
+    score: scores[dimension.id] ?? 4,
+    rationale: `${dimension.id} の根拠`,
+    evidence: ['AC-1'],
+  })),
+})
 
 export const goldenFiles = ['dev', 'holdout'].map((split) => ({
   name: `test/golden/${split}.jsonl`,
