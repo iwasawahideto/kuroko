@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import { KurokoError } from '../../src'
-import { createFakeModel, FAKE_MODEL_ID } from '../../src/testing'
+import { createFakeModel } from '../../src/testing'
 
 const schema = z.object({ answer: z.string() })
 
@@ -27,7 +27,7 @@ describe('createFakeModel', () => {
       abortSignal: controller.signal,
     })
 
-    expect(first).toEqual({ object: { answer: 'first' }, modelId: FAKE_MODEL_ID })
+    expect(first).toEqual({ object: { answer: 'first' }, modelId: 'fake-model' })
     expect(second).toEqual({
       object: { answer: 'second' },
       modelId: 'scripted',

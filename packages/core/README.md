@@ -177,10 +177,9 @@ model.remaining  // 残りの応答数
 
 | シンボル | 説明 |
 |---|---|
-| `createFakeModel(responses, options?)` | `responses` を先頭から1件ずつ返す `ModelPort`。`{ object }` はスキーマで検証せずにそのまま返し（不正な出力の再現に使える）、`{ error }` はその値を投げる。応答を使い切った後の呼び出しは `Error` を投げる。`options.modelId` で既定のモデル ID を変えられる |
+| `createFakeModel(responses, options?)` | `responses` を先頭から1件ずつ返す `ModelPort`。`{ object }` はスキーマで検証せずにそのまま返し（不正な出力の再現に使える）、`{ error }` はその値を投げる。応答を使い切った後の呼び出しは `Error` を投げる。`options.modelId` で既定のモデル ID（`'fake-model'`）を変えられる |
 | `FakeModel` | `ModelPort` に `calls`（呼び出し履歴。`abortSignal` は含まない）と `remaining` を加えた型 |
 | `FakeModelResponse`, `FakeModelCall` | 応答と呼び出し履歴の要素の型 |
-| `FAKE_MODEL_ID` | 既定のモデル ID（`'fake-model'`） |
 
 ## このパッケージがやらないこと
 

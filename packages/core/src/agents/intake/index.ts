@@ -1,4 +1,4 @@
-import { type FeedbackInput, TriageResult, type Unknown } from '../../contracts'
+import { type FeedbackInput, SCHEMA_VERSION, TriageResult, type Unknown } from '../../contracts'
 import { generateStructured, type ModelFailureReason } from '../../pipeline/generate'
 import type { Clock, Logger, ModelPort, Redactor } from '../../ports'
 import { computeInputHash } from '../../privacy/hash'
@@ -95,16 +95,18 @@ export async function runIntake(input: FeedbackInput, deps: IntakeDeps): Promise
       suggestedOptions: [],
     })
   }
+  const missingProblem = pruned.problems.length === 0
+  const missingOutcome = pruned.expectedOutcomes.length === 0
   if (discarded.length > 0) addUnknown(messages.unverifiedFacts(discardedFactIds), false)
-  if (kept.length === 0 || pruned.problems.length === 0) addUnknown(messages.missingProblem, true)
-  if (pruned.expectedOutcomes.length === 0) addUnknown(messages.missingOutcome, true)
+  if (missingProblem) addUnknown(messages.missingProblem, true)
+  if (missingOutcome) addUnknown(messages.missingOutcome, true)
 
   const confidence =
     discarded.length > 0
       ? Math.min(output.confidence, DISCARDED_FACTS_CONFIDENCE_CAP)
       : output.confidence
   const draft = {
-    schemaVersion: '1' as const,
+    schemaVersion: SCHEMA_VERSION,
     ...output,
     ...pruned,
     facts: kept,
@@ -112,11 +114,10 @@ export async function runIntake(input: FeedbackInput, deps: IntakeDeps): Promise
     confidence,
   }
   const meta = { ...baseMeta, modelId: generated.modelId, discardedFactIds }
-  const complete =
-    kept.length > 0 && pruned.problems.length > 0 && pruned.expectedOutcomes.length > 0
-  const outcome: IntakeOutcome = complete
-    ? { kind: 'triaged', triage: TriageResult.parse(draft), meta }
-    : { kind: 'insufficient', triage: IncompleteTriage.parse(draft), meta }
+  const outcome: IntakeOutcome =
+    !missingProblem && !missingOutcome
+      ? { kind: 'triaged', triage: TriageResult.parse(draft), meta }
+      : { kind: 'insufficient', triage: IncompleteTriage.parse(draft), meta }
   logger?.info('intake completed', {
     ...logFields,
     kind: outcome.kind,

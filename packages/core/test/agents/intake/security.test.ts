@@ -6,7 +6,7 @@ import {
   feedbackTagFor,
   INTAKE_SYSTEM_PROMPT,
 } from '../../../src/agents/intake/prompts'
-import { computeInputHash } from '../../../src/privacy'
+import { computeInputHash } from '../../../src/privacy/hash'
 import { createFakeModel } from '../../../src/testing'
 import { createFakeLogger } from '../../helpers'
 import { injectionCases, parseFeedback, sample } from './load-fixtures'

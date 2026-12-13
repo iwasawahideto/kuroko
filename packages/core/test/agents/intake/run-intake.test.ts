@@ -12,7 +12,7 @@ import {
   INTAKE_SYSTEM_PROMPT,
 } from '../../../src/agents/intake/prompts'
 import { IntakeModelOutput } from '../../../src/agents/intake/schema'
-import { computeInputHash } from '../../../src/privacy'
+import { computeInputHash } from '../../../src/privacy/hash'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
 import { createFakeClock, createFakeLogger } from '../../helpers'
 import { type FeedbackSample, parseFeedback, sample } from './load-fixtures'

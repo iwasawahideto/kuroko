@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeInputHash } from '../../src/privacy'
+import { computeInputHash } from '../../src/privacy/hash'
 
 describe('computeInputHash', () => {
   it('returns a prefixed SHA-256 hex digest of the UTF-8 text', async () => {

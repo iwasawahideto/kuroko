@@ -15,7 +15,7 @@ export interface FakeModel extends ModelPort {
   readonly remaining: number
 }
 
-export const FAKE_MODEL_ID = 'fake-model'
+const FAKE_MODEL_ID = 'fake-model'
 
 /** 応答を先頭から1件ずつ返す（object は検証せずそのまま返す）。使い切った後の呼び出しは Error を投げる */
 export function createFakeModel(
