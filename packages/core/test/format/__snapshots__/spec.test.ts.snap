@@ -1,0 +1,141 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`formatSpecMarkdown > renders English labels when asked 1`] = `
+"# CSV エクスポートの文字化けを解消する
+
+- Spec ID: \`SPEC-1\`, Version: 1
+- Source feedback: TCK-1042
+- Source facts: F1, F2
+- Generated: run \`run-1\` / model \`fake-model\` / prompt \`pm-v1\` / intake attempt 1 / 2026-12-01T00:00:00.000Z
+
+## Problem
+
+CSV を Excel で開くと日本語が文字化けし、利用者が手作業で修正している。
+
+## Goals
+
+- **G1** CSVをExcelで開いても日本語が文字化けしない
+
+## Acceptance criteria
+
+### AC-1
+
+- **Given** 日本語を含むデータがある
+- **When** CSV をダウンロードして Excel で開く
+- **Then** 日本語の列が元データと同じ文字列で表示される
+- Verification: automated test
+- Evidence: F1
+
+### AC-2
+
+- **Given** 週次の運用で
+- **When** 手作業での修正回数を数える
+- **Then** 修正回数が 週3回から減る
+- Verification: metric
+- Metric: 手作業での修正回数 (target 3, window 1週間)
+- Evidence: F2
+
+## Out of scope
+
+- **OOS-1** 管理画面のデザイン変更 (reason: 顧客が不要と明言)
+
+## Constraints
+
+- **C1** [technical] 既存の CSV 列順を変えない
+
+## Affected areas
+
+- CSV エクスポート
+
+## Priority rules
+
+1. **PR-1** Excel 互換と他ツール互換がぶつかる → Excel 互換 (rationale: 利用者の大半が Excel を使う)
+
+## Assumptions
+
+- **A1** 利用者は Windows 版 Excel を使っている (inferred, risk if wrong: medium, needs confirmation)
+
+## Open questions
+
+- **Q1** Mac 版 Excel も対象か (non-blocking, owner: PM)
+- **Q2** 対象ブラウザはどれか (blocking)
+
+## Risks
+
+- **R1** BOM 付与で他ツールが読めなくなる (likelihood: low, impact: medium, mitigation: 主要ツールで読み込みを確認する)
+
+## Test plan
+
+- **AC-1** 日本語を含む CSV を生成して文字列を比較する
+"
+`;
+
+exports[`formatSpecMarkdown > renders a Japanese spec 1`] = `
+"# CSV エクスポートの文字化けを解消する
+
+- Spec ID: \`SPEC-1\` / 版: 1
+- 根拠のフィードバック: TCK-1042
+- 根拠の事実: F1, F2
+- 生成: run \`run-1\` / モデル \`fake-model\` / プロンプト \`pm-v1\` / Intake 1 回目 / 2026-12-01T00:00:00.000Z
+
+## 課題
+
+CSV を Excel で開くと日本語が文字化けし、利用者が手作業で修正している。
+
+## ゴール
+
+- **G1** CSVをExcelで開いても日本語が文字化けしない
+
+## 完了条件
+
+### AC-1
+
+- **Given** 日本語を含むデータがある
+- **When** CSV をダウンロードして Excel で開く
+- **Then** 日本語の列が元データと同じ文字列で表示される
+- 検証: 自動テスト
+- 根拠: F1
+
+### AC-2
+
+- **Given** 週次の運用で
+- **When** 手作業での修正回数を数える
+- **Then** 修正回数が 週3回から減る
+- 検証: 指標
+- 指標: 手作業での修正回数（目標 3 / 期間 1週間）
+- 根拠: F2
+
+## 非対象
+
+- **OOS-1** 管理画面のデザイン変更（理由: 顧客が不要と明言）
+
+## 制約
+
+- **C1** [技術] 既存の CSV 列順を変えない
+
+## 影響範囲
+
+- CSV エクスポート
+
+## 優先順位ルール
+
+1. **PR-1** Excel 互換と他ツール互換がぶつかる → Excel 互換（理由: 利用者の大半が Excel を使う）
+
+## 前提
+
+- **A1** 利用者は Windows 版 Excel を使っている（推測 / 外れた場合のリスク: 中 / 要確認）
+
+## 未確定事項
+
+- **Q1** Mac 版 Excel も対象か（非ブロッキング / 担当: PM）
+- **Q2** 対象ブラウザはどれか（ブロッキング）
+
+## リスク
+
+- **R1** BOM 付与で他ツールが読めなくなる（発生可能性: 低 / 影響: 中 / 対策: 主要ツールで読み込みを確認する）
+
+## テスト計画
+
+- **AC-1** 日本語を含む CSV を生成して文字列を比較する
+"
+`;
