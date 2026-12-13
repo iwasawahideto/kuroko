@@ -50,6 +50,16 @@
           }
         }
       }
+    },
+    {
+      "includes": ["packages/core/src/contracts/spec.ts", "packages/core/test/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noThenProperty": "off"
+          }
+        }
+      }
     }
   ]
 }

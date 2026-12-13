@@ -49,7 +49,7 @@ flowchart LR
 
 1. リポジトリ直下で `npm ci && npm run build && npm run test && npm run typecheck` が通る。`packages/core` と `packages/cli` が workspaces でリンクされている（`npm ls -ws` で確認）
 2. `npm pack --workspace=packages/core` した tarball を**リポジトリ外の新規プロジェクト**に入れ、次が通る
-   - ESM: `import { createReqPmAgent } from '@kuroko/core'` が型付きで解決し、呼ぶと `not_implemented` を投げる
+   - ESM: `import { createReqPmAgent } from '@kuroko/core'` が型付きで解決し、`createReqPmAgent({ model, store })` の `start()` が `not_implemented` で reject する
    - CJS: `require('@kuroko/core')` が同じシンボルを返す
    - サブパス: `@kuroko/core/adapters/memory` と `/eval` が解決する
 3. `npm pack --workspace=packages/cli` の tarball で、`node dist/index.js --help` が動く（中身は「未実装」でよい）。`bin` 名 `kuroko` が入っている

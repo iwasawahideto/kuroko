@@ -1,10 +1,11 @@
-import { notImplemented } from './errors'
-import type { ReqPmAgent, ReqPmConfig } from './types'
-
-export type { KurokoErrorCode } from './errors'
-export { KurokoError } from './errors'
-export type * from './types'
-
-export function createReqPmAgent(_config: ReqPmConfig): ReqPmAgent {
-  throw notImplemented('createReqPmAgent')
-}
+export {
+  createReqPmAgent,
+  DEFAULT_MAX_HUMAN_GATES,
+  type ReqPmAgent,
+  type ReqPmConfig,
+} from './agent'
+export * from './contracts'
+export { isKurokoError, KUROKO_ERROR_CODES, KurokoError, type KurokoErrorCode } from './errors'
+export { defineRubric } from './eval/rubric'
+export * from './lint'
+export type * from './ports'

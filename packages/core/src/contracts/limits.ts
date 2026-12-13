@@ -1,0 +1,3 @@
+export const HUMAN_GATE_MIN_OPTIONS = 2
+export const HUMAN_GATE_MAX_OPTIONS = 4
+export const RUBRIC_WEIGHT_TOLERANCE = 0.001

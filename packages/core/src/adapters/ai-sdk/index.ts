@@ -1,5 +1,5 @@
 import { notImplemented } from '../../errors'
-import type { ModelPort } from '../../types'
+import type { ModelPort } from '../../ports'
 
 export type AiSdkModelOptions = {
   model: unknown
