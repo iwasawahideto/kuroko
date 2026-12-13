@@ -320,7 +320,13 @@ describe('start(): human gates', () => {
   })
 
   it('opens a blocking missing_info gate for blocking open questions and does not offer approval', async () => {
-    const { agent } = setup([intakeOf('synthetic-09'), pmOf('synthetic-09'), noFindings()], {
+    const s = sample('synthetic-09')
+    const intake = s.modelResponse as { unknowns: Record<string, unknown>[] }
+    const withoutOptions = {
+      ...s.modelResponse,
+      unknowns: intake.unknowns.map((u) => ({ ...u, suggestedOptions: [] })),
+    }
+    const { agent } = setup([{ object: withoutOptions }, pmOf('synthetic-09'), noFindings()], {
       onHumanGate: autoApprove(),
     })
     const result = expectStatus(
@@ -807,11 +813,11 @@ describe('start(): the synthetic feedback samples', () => {
     'synthetic-02': { status: 'awaiting_human', kind: 'risk' },
     'synthetic-03': { status: 'completed' },
     'synthetic-04': { status: 'awaiting_human', kind: 'missing_info' },
-    'synthetic-05': { status: 'awaiting_human', kind: 'missing_info' },
+    'synthetic-05': { status: 'awaiting_human', kind: 'decision' },
     'synthetic-06': { status: 'awaiting_human', kind: 'risk' },
     'synthetic-07': { status: 'completed' },
     'synthetic-08': { status: 'completed' },
-    'synthetic-09': { status: 'awaiting_human', kind: 'missing_info' },
+    'synthetic-09': { status: 'awaiting_human', kind: 'decision' },
     'synthetic-10': { status: 'awaiting_human', kind: 'missing_info' },
   }
 

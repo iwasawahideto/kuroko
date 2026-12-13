@@ -2,10 +2,17 @@ import { describe, expect, it } from 'vitest'
 import { type CritiqueReport, HumanGate, type SpecDraft, type TriageResult } from '../../src'
 import {
   approveDraft,
+  checkGateQuality,
+  detectMissingTargets,
   detectRiskTerms,
+  detectScopeTerms,
+  type GateCandidate,
   intakeGate,
   isGateBudgetExceeded,
+  isPastDeadline,
+  resolveUnknowns,
   reviewGate,
+  withTimeout,
 } from '../../src/pipeline/gates'
 import { canTransition, isTerminal } from '../../src/pipeline/machine'
 import { spec, triageResult } from '../fixtures'
@@ -348,6 +355,472 @@ describe('gate budget', () => {
   it('is exceeded once the run has used maxHumanGates gates', () => {
     expect(isGateBudgetExceeded(2, 3)).toBe(false)
     expect(isGateBudgetExceeded(3, 3)).toBe(true)
+  })
+})
+
+const unknown = (id: string, blocking: boolean, suggestedOptions: string[] = []) => ({
+  id,
+  question: `${id} の問い`,
+  whyItMatters: 'w',
+  blocking,
+  suggestedOptions,
+})
+
+const highInferred = {
+  id: 'A2',
+  statement: '対象は管理者だけである',
+  source: 'inferred' as const,
+  riskIfWrong: 'high' as const,
+  needsConfirmation: true,
+}
+
+describe('reviewGate: the stop conditions of §7.1', () => {
+  it('#1 offers the directions of a split as options without recommending one', () => {
+    const candidate = reviewGate({
+      draft: draft({ openQuestions: [{ id: 'Q1', question: 'どちら？', blocking: true }] }),
+      triage: triage({ unknowns: [unknown('U1', true, ['メール', 'アプリ内', 'メール'])] }),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({
+      kind: 'decision',
+      blocking: true,
+      title: '方針の選択',
+      question: 'U1 の問い',
+      options: [
+        {
+          id: 'branch:U1:1',
+          label: 'メール',
+          consequences: '「メール」を前提に PM が草案を作り直し、もう一度レビューする',
+          recommended: false,
+        },
+        {
+          id: 'branch:U1:2',
+          label: 'アプリ内',
+          consequences: expect.any(String),
+          recommended: false,
+        },
+      ],
+    })
+    expect(candidate?.contextSummary).toContain('方針が分かれていて')
+  })
+
+  it('#1 falls back to a free answer when a split has more choices than a gate can show', () => {
+    const candidate = reviewGate({
+      draft: draft(),
+      triage: triage({ unknowns: [unknown('U1', true, ['a', 'b', 'c', 'd', 'e'])] }),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(candidate).toMatchObject({ kind: 'missing_info', options: [] })
+  })
+
+  it('#2 asks to confirm an inferred high-risk assumption without recommending approval', () => {
+    const candidate = reviewGate({
+      draft: draft({ assumptions: [highInferred] }),
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({
+      kind: 'missing_info',
+      blocking: true,
+      options: [
+        expect.objectContaining({ id: 'approve', recommended: false }),
+        expect.objectContaining({ id: 'revise', recommended: false }),
+      ],
+    })
+    expect(candidate?.contextSummary).toContain('原文にない前提（A2）が外れると要件が崩れる')
+    expect(candidate?.options[0]?.consequences).toContain('A2')
+  })
+
+  it('#4 opens a scope gate when the draft would change existing behavior', () => {
+    const candidate = reviewGate({
+      draft: draft({
+        risks: [
+          {
+            id: 'R9',
+            statement: '既存 API のレスポンス形式を変更する',
+            likelihood: 'medium',
+            impact: 'high',
+          },
+        ],
+      }),
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({
+      kind: 'scope',
+      title: '触ってはいけない範囲の確認',
+      options: [
+        expect.objectContaining({ id: 'approve', recommended: false }),
+        expect.objectContaining({ id: 'revise', recommended: false }),
+      ],
+    })
+  })
+
+  it('#4 treats an unresolved scope-creep finding as a scope question and recommends revising', () => {
+    const report: CritiqueReport = {
+      schemaVersion: '1',
+      findings: [
+        { id: 'CR1', aspect: 'scope_creep', severity: 'high', message: '要望外', targetIds: [] },
+      ],
+    }
+    const candidate = reviewGate({
+      draft: draft(),
+      triage: triage(),
+      critique: report,
+      language: 'en',
+    })
+    expect(candidate?.kind).toBe('scope')
+    expect(candidate?.options.find((o) => o.recommended)?.id).toBe('revise')
+  })
+
+  it('#7 opens a non-blocking gate for a missing numeric target and recommends going on without it', () => {
+    const vague = draft({ goals: [{ id: 'G1', statement: '承認にかかる時間を短くする' }] })
+    const candidate = reviewGate({
+      draft: vague,
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({
+      kind: 'missing_info',
+      blocking: false,
+      options: [
+        expect.objectContaining({
+          id: 'approve',
+          label: '目標値なしで確定する',
+          recommended: true,
+        }),
+        expect.objectContaining({ id: 'revise', recommended: false }),
+      ],
+    })
+    expect(
+      reviewGate({
+        draft: vague,
+        triage: triage(),
+        critique: critique(),
+        language: 'ja',
+        allowNonBlocking: false,
+      }),
+    ).toBeNull()
+    const withUnconfirmed = reviewGate({
+      draft: { ...vague, assumptions: spec().assumptions },
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(withUnconfirmed).toMatchObject({ kind: 'decision', blocking: true })
+    expect(withUnconfirmed?.contextSummary).toContain('目標（G1）に数値の目標値が原文になく')
+  })
+
+  it('orders the kinds: split, missing information, risk, conflict, assumption, scope, decision', () => {
+    const scopeRisk = {
+      id: 'R9',
+      statement: 'breaking change to the API',
+      likelihood: 'low' as const,
+      impact: 'low' as const,
+    }
+    const kindOf = (d: SpecDraft, t: TriageResult, c: CritiqueReport) =>
+      reviewGate({ draft: d, triage: t, critique: c, language: 'en' })?.kind
+    const everything = draft({
+      title: 'payment',
+      assumptions: [highInferred],
+      risks: [scopeRisk],
+      openQuestions: [{ id: 'Q1', question: 'q', blocking: true }],
+    })
+    expect(
+      kindOf(
+        everything,
+        triage({ unknowns: [unknown('U1', true, ['a', 'b'])] }),
+        critique('high', 'high'),
+      ),
+    ).toBe('decision')
+    expect(kindOf(everything, triage(), critique('high', 'high'))).toBe('missing_info')
+    const noQuestions = { ...everything, openQuestions: [] }
+    expect(kindOf(noQuestions, triage(), critique('high', 'high'))).toBe('risk')
+    const noRisk = { ...noQuestions, title: 'export' }
+    expect(kindOf(noRisk, triage(), critique('high', 'high'))).toBe('conflict')
+    expect(kindOf(noRisk, triage(), critique())).toBe('missing_info')
+    expect(kindOf({ ...noRisk, assumptions: [] }, triage(), critique())).toBe('scope')
+    expect(kindOf({ ...noRisk, assumptions: [], risks: [] }, triage(), critique('high'))).toBe(
+      'decision',
+    )
+  })
+})
+
+describe('detectScopeTerms', () => {
+  const terms = (patch: Partial<SpecDraft>) => detectScopeTerms(draft(patch))
+
+  it('finds changes to existing behavior in Japanese and English', () => {
+    expect(terms({ affectedAreas: ['既存の仕様を置き換える'] })).toEqual(['既存の挙動の変更'])
+    expect(terms({ problemStatement: '後方互換が崩れる' })).toEqual(['互換性'])
+    expect(terms({ dependencies: ['破壊的な変更を含む'] })).toEqual(['破壊的変更'])
+    expect(terms({ title: 'Breaking change: replace the existing response schema' })).toEqual([
+      'breaking change',
+      'change existing',
+      'response format',
+    ])
+    expect(
+      terms({ testPlan: [{ criterionId: 'AC-1', approach: 'Existing endpoints are modified' }] }),
+    ).toEqual(['existing behavior change'])
+    expect(
+      terms({
+        risks: [{ id: 'R1', statement: 'backwards-compatible?', likelihood: 'low', impact: 'low' }],
+      }),
+    ).toEqual(['backward compatibility'])
+  })
+
+  it('ignores the fields that state the boundary', () => {
+    expect(
+      terms({
+        constraints: [
+          { id: 'C1', statement: '既存 API のレスポンス形式を変えない', kind: 'technical' },
+        ],
+        outOfScope: [{ id: 'OOS-1', statement: '既存の仕様の変更', reason: 'r' }],
+        priorityRules: [
+          {
+            id: 'PR-1',
+            when: '既存の挙動とぶつかる',
+            prefer: '既存の挙動を変えない',
+            rationale: 'r',
+          },
+        ],
+      }),
+    ).toEqual([])
+  })
+})
+
+describe('detectMissingTargets', () => {
+  it('finds goals that ask to improve something without a metric', () => {
+    const goals = [
+      { id: 'G1', statement: '待ち時間を短縮する' },
+      { id: 'G2', statement: 'Reduce failed exports' },
+      { id: 'G3', statement: 'CSV を出力できる' },
+    ]
+    expect(detectMissingTargets(draft({ goals }))).toEqual(['G1', 'G2'])
+  })
+
+  it('does not ask when an acceptance criterion already has a metric', () => {
+    const base = draft({ goals: [{ id: 'G1', statement: 'Improve the export' }] })
+    const [ac] = base.acceptanceCriteria
+    if (!ac) throw new Error('fixture')
+    const metric = {
+      ...ac,
+      verification: 'metric' as const,
+      metric: { name: 'm', target: 3, window: 'w' },
+    }
+    expect(detectMissingTargets({ ...base, acceptanceCriteria: [metric] })).toEqual([])
+  })
+})
+
+describe('resolveUnknowns', () => {
+  const t = triage({
+    unknowns: [unknown('U1', true), unknown('U2', true, ['a', 'b']), unknown('U3', false)],
+  })
+
+  it('treats every blocking question as answered by a blocking missing_info gate', () => {
+    const { triage: next, resolved } = resolveUnknowns(t, {
+      kind: 'missing_info',
+      blocking: true,
+      options: [],
+    })
+    expect(resolved).toEqual(['U1', 'U2'])
+    expect(next.unknowns.map((u) => u.blocking)).toEqual([false, false, false])
+  })
+
+  it('treats only the split as answered by a direction gate', () => {
+    const candidate = reviewGate({
+      draft: draft(),
+      triage: t,
+      critique: critique(),
+      language: 'ja',
+    })
+    if (!candidate) throw new Error('no gate')
+    const { triage: next, resolved } = resolveUnknowns(t, candidate)
+    expect(resolved).toEqual(['U2'])
+    expect(next.unknowns.map((u) => u.blocking)).toEqual([true, false, false])
+  })
+
+  it('leaves the questions alone for other gates', () => {
+    const candidate = reviewGate({
+      draft: draft(),
+      triage: triage(),
+      critique: critique('high'),
+      language: 'ja',
+    })
+    if (!candidate) throw new Error('no gate')
+    expect(resolveUnknowns(t, candidate)).toEqual({ triage: t, resolved: [] })
+    expect(
+      resolveUnknowns(t, { kind: 'missing_info', blocking: false, options: [] }).resolved,
+    ).toEqual([])
+  })
+})
+
+describe('gate deadlines', () => {
+  const now = new Date('2026-12-15T00:00:00Z')
+  const decision = () =>
+    reviewGate({
+      draft: draft({ assumptions: spec().assumptions }),
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    }) as GateCandidate
+  const risk = () =>
+    reviewGate({
+      draft: draft({ title: 'payment' }),
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    }) as GateCandidate
+
+  it('adds a deadline, and the recommended option as the default only when asked', () => {
+    expect(withTimeout(decision(), now, undefined)).toEqual(decision())
+    expect(withTimeout(decision(), now, { afterMs: 1_000 })).toMatchObject({
+      deadlineAt: '2026-12-15T00:00:01.000Z',
+    })
+    expect(withTimeout(decision(), now, { afterMs: 1_000 }).defaultOnTimeout).toBeUndefined()
+    expect(
+      withTimeout(decision(), now, { afterMs: 1_000, defaultOnTimeout: 'recommended' })
+        .defaultOnTimeout,
+    ).toEqual({ optionId: 'approve' })
+  })
+
+  it('never adds a default to a risk gate or a gate without a recommendation', () => {
+    const timeout = { afterMs: 1_000, defaultOnTimeout: 'recommended' as const }
+    expect(withTimeout(risk(), now, timeout).defaultOnTimeout).toBeUndefined()
+    expect(withTimeout(intakeGate([], 'ja'), now, timeout).defaultOnTimeout).toBeUndefined()
+  })
+
+  it('is past the deadline only after it', () => {
+    const gate = { deadlineAt: '2026-12-15T00:00:01.000Z' }
+    expect(isPastDeadline(gate, new Date('2026-12-15T00:00:01.000Z'))).toBe(false)
+    expect(isPastDeadline(gate, new Date('2026-12-15T00:00:01.001Z'))).toBe(true)
+    expect(isPastDeadline({}, new Date('2999-01-01T00:00:00Z'))).toBe(false)
+  })
+})
+
+describe('gate quality (§7.3)', () => {
+  const allGates = (language: 'ja' | 'en'): GateCandidate[] => {
+    const scopeRisk = {
+      id: 'R9',
+      statement: 'breaking change',
+      likelihood: 'low' as const,
+      impact: 'low' as const,
+    }
+    const inputs: [SpecDraft, TriageResult, CritiqueReport, boolean?][] = [
+      [
+        draft({ openQuestions: [{ id: 'Q1', question: 'q', blocking: true }] }),
+        triage(),
+        critique(),
+      ],
+      [draft(), triage({ unknowns: [unknown('U1', true, ['a', 'b', 'c', 'd'])] }), critique()],
+      [draft({ title: 'payment' }), triage(), critique()],
+      [draft(), triage(), critique('medium', 'high')],
+      [draft({ assumptions: [highInferred] }), triage(), critique()],
+      [draft({ risks: [scopeRisk] }), triage(), critique()],
+      [draft(), triage(), critique('high')],
+      [draft(), triage({ confidence: 0.1 }), critique()],
+      [draft(), triage(), critique('medium'), true],
+      [draft({ assumptions: spec().assumptions }), triage(), critique()],
+      [draft({ goals: [{ id: 'G1', statement: 'Reduce the time' }] }), triage(), critique()],
+    ]
+    const candidates = inputs.map(([d, t, c, revisionFailed]) =>
+      reviewGate({
+        draft: d,
+        triage: t,
+        critique: c,
+        language,
+        revisionFailed: revisionFailed ?? false,
+      }),
+    )
+    return [
+      ...candidates.filter((c): c is GateCandidate => c !== null),
+      intakeGate([unknown('U1', true)], language),
+    ]
+  }
+
+  it.each(['ja', 'en'] as const)('holds for every gate the pipeline opens in %s', (language) => {
+    const gates = allGates(language)
+    expect(new Set(gates.map((g) => g.kind))).toEqual(
+      new Set(['missing_info', 'decision', 'risk', 'conflict', 'scope']),
+    )
+    expect(gates).toHaveLength(12)
+    for (const candidate of gates) {
+      expect(checkGateQuality(candidate), candidate.title).toEqual([])
+      expect(
+        checkGateQuality(
+          withTimeout(candidate, new Date(0), { afterMs: 1, defaultOnTimeout: 'recommended' }),
+        ),
+      ).toEqual([])
+      gate(candidate)
+      if (candidate.kind !== 'missing_info' || candidate.options.length > 0) {
+        expect(candidate.options.length).toBeGreaterThanOrEqual(2)
+        expect(candidate.options.length).toBeLessThanOrEqual(4)
+      }
+      expect(candidate.options.filter((o) => o.recommended).length).toBeLessThanOrEqual(1)
+      expect(candidate.options.every((o) => o.consequences.length > 0)).toBe(true)
+      expect(candidate.contextSummary.split('\n').length).toBeLessThanOrEqual(3)
+      if (candidate.kind === 'risk') expect(candidate.blocking).toBe(true)
+    }
+  })
+
+  it('reports every way a gate can fall short', () => {
+    const option = (id: string, recommended = false) => ({
+      id,
+      label: id,
+      consequences: 'c',
+      recommended,
+    })
+    const base: GateCandidate = {
+      kind: 'decision',
+      blocking: true,
+      title: 't',
+      contextSummary: 's',
+      question: 'q',
+      options: [option('a'), option('b')],
+      evidence: [],
+    }
+    expect(checkGateQuality(base)).toEqual([])
+    expect(
+      checkGateQuality({ ...base, title: '', contextSummary: '1\n2\n3\n4', question: ' ' }),
+    ).toEqual([
+      'title must be 1-80 characters',
+      'contextSummary must be 1-3 lines',
+      'question is empty',
+    ])
+    expect(checkGateQuality({ ...base, options: [option('a')] })).toEqual([
+      'decision gate has 1 options; it needs 2-4',
+    ])
+    expect(checkGateQuality({ ...base, kind: 'missing_info', options: [option('a')] })).toEqual([
+      'missing_info gate has 1 options; it needs 2-4',
+    ])
+    expect(checkGateQuality({ ...base, kind: 'missing_info', options: [] })).toEqual([])
+    expect(
+      checkGateQuality({
+        ...base,
+        options: [option('a', true), { id: 'a', label: '', consequences: ' ', recommended: true }],
+      }),
+    ).toEqual([
+      'every option needs an id and a label',
+      'option a has no consequences',
+      'more than one option is recommended',
+      'option ids are not unique',
+    ])
+    expect(
+      checkGateQuality({
+        ...base,
+        kind: 'risk',
+        blocking: false,
+        defaultOnTimeout: { optionId: 'z' },
+      }),
+    ).toEqual([
+      'a risk gate must be blocking',
+      'a risk gate must not be decided automatically',
+      'defaultOnTimeout refers to an unknown option',
+    ])
   })
 })
 

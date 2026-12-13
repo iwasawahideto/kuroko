@@ -8,6 +8,7 @@ import type {
   TriageResult,
   Unknown,
 } from '../contracts'
+import { HUMAN_GATE_MAX_OPTIONS, HUMAN_GATE_MIN_OPTIONS } from '../contracts/limits'
 import { REDACTION_LABELS } from '../privacy/redactor'
 
 export const APPROVE_OPTION_ID = 'approve'
@@ -15,6 +16,13 @@ export const REVISE_OPTION_ID = 'revise'
 export const LOW_CONFIDENCE_THRESHOLD = 0.6
 
 export type GateCandidate = Omit<HumanGate, 'schemaVersion' | 'id' | 'runId'>
+
+export interface GateTimeoutConfig {
+  /** ゲートを開いてから回答期限（deadlineAt）までのミリ秒 */
+  afterMs: number
+  /** 期限切れで推奨の選択肢を自動で選ぶ。risk ゲートと推奨のないゲートでは選ばず failed（gate_timeout）にする */
+  defaultOnTimeout?: 'recommended'
+}
 
 const JA_RISK_TERMS = [
   '課金',
@@ -98,25 +106,117 @@ export const detectRiskTerms = (draft: SpecDraft, triage: TriageResult): string[
   ]
 }
 
+const JA_SCOPE_PATTERNS: readonly (readonly [string, RegExp])[] = [
+  [
+    '既存の挙動の変更',
+    /既存の?\s*(?:挙動|動作|仕様|api|レスポンス|エンドポイント|データ)[^。\n]*?(?:変更|変え|変わ|廃止|置き換|置換)/,
+  ],
+  ['互換性', /後方互換|互換性/],
+  ['破壊的変更', /破壊的な?変更/],
+  ['レスポンス形式', /レスポンスの?(?:形式|構造|フォーマット)/],
+]
+
+const EN_SCOPE_PATTERNS: readonly (readonly [string, RegExp])[] = [
+  ['breaking change', /\bbreaking\s+changes?\b/],
+  ['backward compatibility', /\bbackwards?[- ]compatib\w*/],
+  [
+    'existing behavior change',
+    /\bexisting\s+(?:behaviou?rs?|apis?|endpoints?|responses?|data)\b[^.\n]*?\b(?:chang|modif|alter|replac|remov|deprecat)\w*/,
+  ],
+  ['change existing', /\b(?:chang|modif|alter|replac|deprecat)\w*\s+(?:the\s+)?existing\b/],
+  ['response format', /\bresponse\s+(?:format|schema|shape|structure)\b/],
+]
+
+const scopeTexts = (draft: SpecDraft): string[] => [
+  draft.title,
+  draft.problemStatement,
+  ...draft.goals.map((g) => g.statement),
+  ...draft.acceptanceCriteria.flatMap((ac) => [ac.given, ac.when, ac.then]),
+  ...draft.affectedAreas,
+  ...draft.assumptions.map((a) => a.statement),
+  ...draft.openQuestions.map((q) => q.question),
+  ...draft.risks.flatMap((r) => [r.statement, ...(r.mitigation ? [r.mitigation] : [])]),
+  ...draft.dependencies,
+  ...draft.testPlan.map((t) => t.approach),
+]
+
+export const detectScopeTerms = (draft: SpecDraft): string[] => {
+  const text = scopeTexts(draft).join('\n').normalize('NFKC').toLowerCase()
+  return [...JA_SCOPE_PATTERNS, ...EN_SCOPE_PATTERNS]
+    .filter(([, pattern]) => pattern.test(text))
+    .map(([label]) => label)
+}
+
+const JA_IMPROVEMENT = /短く|短縮|減ら|削減|下げ|低減|増や|向上|改善|高め/
+const EN_IMPROVEMENT =
+  /\b(?:reduc\w*|decreas\w*|lower\w*|increas\w*|improv\w*|shorten\w*|boost\w*|faster|fewer)\b/
+
+export const detectMissingTargets = (draft: SpecDraft): string[] => {
+  if (draft.acceptanceCriteria.some((ac) => ac.metric !== undefined)) return []
+  return draft.goals
+    .filter((goal) => {
+      const text = goal.statement.normalize('NFKC').toLowerCase()
+      return JA_IMPROVEMENT.test(text) || EN_IMPROVEMENT.test(text)
+    })
+    .map((goal) => goal.id)
+}
+
+const BRANCH_OPTION_PREFIX = 'branch:'
+
+const branchOptionId = (unknownId: string, index: number) =>
+  `${BRANCH_OPTION_PREFIX}${unknownId}:${index + 1}`
+
+const branchChoices = (unknown: Unknown): string[] => [
+  ...new Set(unknown.suggestedOptions.map((option) => option.trim()).filter(Boolean)),
+]
+
+export const findBranch = (triage: TriageResult): Unknown | undefined =>
+  triage.unknowns.find((unknown) => {
+    const count = branchChoices(unknown).length
+    return unknown.blocking && count >= HUMAN_GATE_MIN_OPTIONS && count <= HUMAN_GATE_MAX_OPTIONS
+  })
+
+const branchUnknownId = (gate: Pick<HumanGate, 'options'>): string | undefined => {
+  const ids = new Set(
+    gate.options.map((option) =>
+      option.id.startsWith(BRANCH_OPTION_PREFIX)
+        ? option.id.slice(BRANCH_OPTION_PREFIX.length).replace(/:\d+$/, '')
+        : undefined,
+    ),
+  )
+  const [only] = ids
+  return ids.size === 1 ? only : undefined
+}
+
 type Messages = {
   titles: Record<HumanGate['kind'], string>
+  branchTitle: string
   blockingQuestions: (ids: string) => string
   blockingUnknowns: (count: number) => string
+  branch: (question: string) => string
   highFindings: (ids: string) => string
   revisionFailed: (ids: string) => string
   lowConfidence: (confidence: number) => string
   unconfirmed: (ids: string) => string
+  highInferred: (ids: string) => string
   risk: (terms: string) => string
+  scope: (terms: string) => string
+  missingTargets: (ids: string) => string
   answerToProceed: string
   decideToProceed: string
+  chooseToProceed: string
   missingInfoIntro: string
   approveQuestion: string
   approve: string
   approveAsIs: string
   approveAssumptions: (ids: string) => string
   approveWithFindings: string
+  approveWithoutTargets: string
+  approveWithoutTargetsConsequences: string
   revise: string
   reviseConsequences: string
+  reviseWithTargetsConsequences: string
+  branchConsequences: (choice: string) => string
   separator: string
   period: string
   capitalize: (text: string) => string
@@ -131,23 +231,38 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
       decision: 'Spec 草案の確認',
       scope: '触ってはいけない範囲の確認',
     },
+    branchTitle: '方針の選択',
     blockingQuestions: (ids) => `未確定事項（${ids}）が決まっていない`,
     blockingUnknowns: (count) => `Intake で確認が必要な点が ${count} 件ある`,
+    branch: (question) => `方針が分かれていて、選び方で成果物が変わる（${question}）`,
     highFindings: (ids) => `Spec Critic の重大な指摘（${ids}）が2周で解消しなかった`,
     revisionFailed: (ids) => `Spec Critic の指摘（${ids}）を反映した改稿が作れなかった`,
     lowConfidence: (confidence) => `Intake の確からしさが低い（${confidence}）`,
     unconfirmed: (ids) => `推測の前提（${ids}）が確認されていない`,
+    highInferred: (ids) => `原文にない前提（${ids}）が外れると要件が崩れる`,
     risk: (terms) => `課金・認証・個人情報・不可逆操作に関わる語（${terms}）を含む`,
+    scope: (terms) =>
+      `既存の挙動や互換性に関わる記述（${terms}）があり、触ってはいけない範囲が明確でない`,
+    missingTargets: (ids) =>
+      `目標（${ids}）に数値の目標値が原文になく、完了条件を数値で確かめられない`,
     answerToProceed: '回答があれば草案を更新できます',
     decideToProceed: '確定するか差し戻すかを決めてください',
+    chooseToProceed: 'どの方針で進めるかを選んでください',
     missingInfoIntro: '次の点を教えてください。',
     approveQuestion: 'この草案で Spec を確定しますか？',
     approve: 'この草案で確定する',
     approveAsIs: '現在の草案のまま Spec を確定する',
     approveAssumptions: (ids) => `推測の前提（${ids}）を関係者が確認したものとして確定する`,
     approveWithFindings: 'Spec Critic の指摘は解消しないまま残る',
+    approveWithoutTargets: '目標値なしで確定する',
+    approveWithoutTargetsConsequences:
+      '数値の目標値は決めずに確定し、non-blocking の未確定事項として残す',
     revise: '差し戻して作り直す',
     reviseConsequences: '指示をもとに PM が草案を作り直し、もう一度レビューする',
+    reviseWithTargetsConsequences:
+      '回答（answer）か comment に書いた目標値をもとに PM が完了条件を作り直し、もう一度レビューする',
+    branchConsequences: (choice) =>
+      `「${choice}」を前提に PM が草案を作り直し、もう一度レビューする`,
     separator: '、',
     period: '。',
     capitalize: (text) => text,
@@ -160,23 +275,40 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
       decision: 'Review the draft spec',
       scope: 'Confirm what must not be changed',
     },
+    branchTitle: 'Choose a direction',
     blockingQuestions: (ids) => `open questions ${ids} are not answered`,
     blockingUnknowns: (count) => `intake raised ${count} question(s) that must be answered`,
+    branch: (question) =>
+      `the direction is split and the choice changes the deliverable (${question})`,
     highFindings: (ids) => `high-severity critic findings ${ids} remain after two rounds`,
     revisionFailed: (ids) => `the revision for critic findings ${ids} could not be produced`,
     lowConfidence: (confidence) => `intake confidence is low (${confidence})`,
     unconfirmed: (ids) => `inferred assumptions ${ids} are not confirmed`,
+    highInferred: (ids) =>
+      `assumptions ${ids} are not in the feedback and the requirements break if they are wrong`,
     risk: (terms) => `it mentions billing, auth, personal data or irreversible actions (${terms})`,
+    scope: (terms) =>
+      `it mentions existing behavior or compatibility (${terms}), so what must not change is unclear`,
+    missingTargets: (ids) =>
+      `goals ${ids} have no numeric target in the feedback, so they cannot be checked by a number`,
     answerToProceed: 'An answer lets the draft be updated',
     decideToProceed: 'Decide whether to finalize or send it back',
+    chooseToProceed: 'Choose the direction to take',
     missingInfoIntro: 'Please answer the following.',
     approveQuestion: 'Finalize the spec with this draft?',
     approve: 'Finalize this draft',
     approveAsIs: 'The current draft becomes the spec as it is',
     approveAssumptions: (ids) => `Assumptions ${ids} are treated as confirmed by a stakeholder`,
     approveWithFindings: 'The critic findings stay unresolved',
+    approveWithoutTargets: 'Finalize without a target',
+    approveWithoutTargetsConsequences:
+      'The spec is finalized without numeric targets, which stay as non-blocking open questions',
     revise: 'Send it back for revision',
     reviseConsequences: 'The PM revises the draft from your instructions and it is reviewed again',
+    reviseWithTargetsConsequences:
+      'The PM rewrites the acceptance criteria from the target in your answer or comment and it is reviewed again',
+    branchConsequences: (choice) =>
+      `The PM revises the draft assuming "${choice}" and it is reviewed again`,
     separator: ', ',
     period: '. ',
     capitalize: (text) => text.charAt(0).toUpperCase() + text.slice(1),
@@ -211,10 +343,31 @@ export interface ReviewGateInput {
   critique: CritiqueReport
   language: OutputLanguage
   revisionFailed?: boolean
+  allowNonBlocking?: boolean
 }
 
 const ids = (m: Messages, items: readonly { id: string }[]) =>
   items.map((item) => item.id).join(m.separator)
+
+const approveRevise = (
+  m: Messages,
+  approve: { label: string; consequences: string },
+  revise: { consequences: string },
+  recommend: 'approve' | 'revise' | undefined,
+): HumanGateOption[] => [
+  {
+    id: APPROVE_OPTION_ID,
+    label: approve.label,
+    consequences: approve.consequences,
+    recommended: recommend === 'approve',
+  },
+  {
+    id: REVISE_OPTION_ID,
+    label: m.revise,
+    consequences: revise.consequences,
+    recommended: recommend === 'revise',
+  },
+]
 
 export const reviewGate = ({
   draft,
@@ -222,30 +375,89 @@ export const reviewGate = ({
   critique,
   language,
   revisionFailed = false,
+  allowNonBlocking = true,
 }: ReviewGateInput): GateCandidate | null => {
   const m = MESSAGES[language]
   const blockingQuestions = draft.openQuestions.filter((q) => q.blocking)
-  const blockingUnknowns = triage.unknowns.filter((u) => u.blocking)
+  const branch = findBranch(triage)
+  const blockingUnknowns = triage.unknowns.filter((u) => u.blocking && u !== branch)
   const unresolved = critique.findings.filter(
     (f) => f.severity === 'high' || (revisionFailed && f.severity === 'medium'),
   )
   const lowConfidence = triage.confidence < LOW_CONFIDENCE_THRESHOLD
-  const unconfirmed = draft.assumptions.filter((a) => a.needsConfirmation)
+  const highInferred = draft.assumptions.filter(
+    (a) => a.needsConfirmation && a.source === 'inferred' && a.riskIfWrong === 'high',
+  )
+  const unconfirmed = draft.assumptions.filter(
+    (a) => a.needsConfirmation && !highInferred.includes(a),
+  )
   const riskTerms = detectRiskTerms(draft, triage)
+  const scopeTerms = detectScopeTerms(draft)
+  const missingTargets = allowNonBlocking ? detectMissingTargets(draft) : []
 
-  const reasons = [
+  const blockingReasons = [
+    ...(branch ? [m.branch(branch.question)] : []),
     ...(blockingQuestions.length > 0 ? [m.blockingQuestions(ids(m, blockingQuestions))] : []),
     ...(blockingUnknowns.length > 0 ? [m.blockingUnknowns(blockingUnknowns.length)] : []),
     ...(unresolved.length > 0
       ? [(revisionFailed ? m.revisionFailed : m.highFindings)(ids(m, unresolved))]
       : []),
     ...(lowConfidence ? [m.lowConfidence(triage.confidence)] : []),
+    ...(highInferred.length > 0 ? [m.highInferred(ids(m, highInferred))] : []),
     ...(unconfirmed.length > 0 ? [m.unconfirmed(ids(m, unconfirmed))] : []),
     ...(riskTerms.length > 0 ? [m.risk(riskTerms.join(m.separator))] : []),
+    ...(scopeTerms.length > 0 ? [m.scope(scopeTerms.join(m.separator))] : []),
   ]
-  if (reasons.length === 0) return null
-
   const evidence = draft.traceability.factIds
+  const reasons = [
+    ...blockingReasons,
+    ...(missingTargets.length > 0
+      ? [
+          m.missingTargets(
+            ids(
+              m,
+              missingTargets.map((id) => ({ id })),
+            ),
+          ),
+        ]
+      : []),
+  ]
+
+  if (blockingReasons.length === 0) {
+    if (missingTargets.length === 0) return null
+    return {
+      kind: 'missing_info',
+      blocking: false,
+      title: m.titles.missing_info,
+      contextSummary: `${sentence(m, reasons)}${m.period}${m.decideToProceed}`,
+      question: m.approveQuestion,
+      options: approveRevise(
+        m,
+        { label: m.approveWithoutTargets, consequences: m.approveWithoutTargetsConsequences },
+        { consequences: m.reviseWithTargetsConsequences },
+        'approve',
+      ),
+      evidence,
+    }
+  }
+
+  if (branch) {
+    return {
+      kind: 'decision',
+      blocking: true,
+      title: m.branchTitle,
+      contextSummary: `${sentence(m, reasons)}${m.period}${m.chooseToProceed}`,
+      question: branch.question,
+      options: branchChoices(branch).map((choice, index) => ({
+        id: branchOptionId(branch.id, index),
+        label: choice,
+        consequences: m.branchConsequences(choice),
+        recommended: false,
+      })),
+      evidence,
+    }
+  }
+
   if (blockingQuestions.length > 0 || blockingUnknowns.length > 0) {
     return {
       kind: 'missing_info',
@@ -266,25 +478,21 @@ export const reviewGate = ({
       ? 'risk'
       : unresolved.some((f) => f.aspect === 'contradiction')
         ? 'conflict'
-        : 'decision'
-  const recommendRevise = unresolved.length > 0 || lowConfidence
+        : highInferred.length > 0
+          ? 'missing_info'
+          : scopeTerms.length > 0 || unresolved.some((f) => f.aspect === 'scope_creep')
+            ? 'scope'
+            : 'decision'
+  const recommend =
+    unresolved.length > 0 || lowConfidence
+      ? 'revise'
+      : kind === 'risk' || kind === 'decision'
+        ? 'approve'
+        : undefined
+  const needsConfirmation = [...highInferred, ...unconfirmed]
   const approveConsequences = [
-    unconfirmed.length > 0 ? m.approveAssumptions(ids(m, unconfirmed)) : m.approveAsIs,
+    needsConfirmation.length > 0 ? m.approveAssumptions(ids(m, needsConfirmation)) : m.approveAsIs,
     ...(unresolved.length > 0 ? [m.approveWithFindings] : []),
-  ]
-  const options: HumanGateOption[] = [
-    {
-      id: APPROVE_OPTION_ID,
-      label: m.approve,
-      consequences: approveConsequences.join(m.period),
-      recommended: !recommendRevise,
-    },
-    {
-      id: REVISE_OPTION_ID,
-      label: m.revise,
-      consequences: m.reviseConsequences,
-      recommended: recommendRevise,
-    },
   ]
   const findingLines = unresolved.map((f: CritiqueFinding) => `${f.id}: ${f.message}`)
   return {
@@ -296,7 +504,12 @@ export const reviewGate = ({
       findingLines.length > 0
         ? `${m.approveQuestion}\n${bulletList(findingLines)}`
         : m.approveQuestion,
-    options,
+    options: approveRevise(
+      m,
+      { label: m.approve, consequences: approveConsequences.join(m.period) },
+      { consequences: m.reviseConsequences },
+      recommend,
+    ),
     evidence,
   }
 }
@@ -309,6 +522,88 @@ export const approveDraft = (draft: SpecDraft): SpecDraft => ({
       : assumption,
   ),
 })
+
+export const resolveUnknowns = (
+  triage: TriageResult,
+  gate: Pick<HumanGate, 'kind' | 'blocking' | 'options'>,
+): { triage: TriageResult; resolved: string[] } => {
+  const branchId = branchUnknownId(gate)
+  const resolves = (unknown: Unknown) =>
+    unknown.blocking && ((gate.kind === 'missing_info' && gate.blocking) || unknown.id === branchId)
+  const resolved = triage.unknowns.filter(resolves).map((unknown) => unknown.id)
+  if (resolved.length === 0) return { triage, resolved }
+  return {
+    triage: {
+      ...triage,
+      unknowns: triage.unknowns.map((unknown) =>
+        resolves(unknown) ? { ...unknown, blocking: false } : unknown,
+      ),
+    },
+    resolved,
+  }
+}
+
+export const withTimeout = (
+  candidate: GateCandidate,
+  now: Date,
+  timeout: GateTimeoutConfig | undefined,
+): GateCandidate => {
+  if (!timeout) return candidate
+  const recommended = candidate.options.find((option) => option.recommended)
+  const automatic =
+    timeout.defaultOnTimeout === 'recommended' && candidate.kind !== 'risk' && recommended
+  return {
+    ...candidate,
+    deadlineAt: new Date(now.getTime() + timeout.afterMs).toISOString(),
+    ...(automatic && { defaultOnTimeout: { optionId: recommended.id } }),
+  }
+}
+
+export const isPastDeadline = (gate: Pick<HumanGate, 'deadlineAt'>, at: Date): boolean =>
+  gate.deadlineAt !== undefined && at.getTime() > Date.parse(gate.deadlineAt)
+
+export const checkGateQuality = (gate: GateCandidate): string[] => {
+  const problems: string[] = []
+  const count = gate.options.length
+  if (gate.title.trim() === '' || [...gate.title].length > 80) {
+    problems.push('title must be 1-80 characters')
+  }
+  if (gate.contextSummary.trim() === '' || gate.contextSummary.split('\n').length > 3) {
+    problems.push('contextSummary must be 1-3 lines')
+  }
+  if (gate.question.trim() === '') problems.push('question is empty')
+  const allowsNone = gate.kind === 'missing_info' && count === 0
+  if (!allowsNone && (count < HUMAN_GATE_MIN_OPTIONS || count > HUMAN_GATE_MAX_OPTIONS)) {
+    problems.push(
+      `${gate.kind} gate has ${count} options; it needs ${HUMAN_GATE_MIN_OPTIONS}-${HUMAN_GATE_MAX_OPTIONS}`,
+    )
+  }
+  for (const option of gate.options) {
+    if (option.id.trim() === '' || option.label.trim() === '') {
+      problems.push('every option needs an id and a label')
+    }
+    if (option.consequences.trim() === '') {
+      problems.push(`option ${option.id} has no consequences`)
+    }
+  }
+  if (gate.options.filter((option) => option.recommended).length > 1) {
+    problems.push('more than one option is recommended')
+  }
+  if (new Set(gate.options.map((option) => option.id)).size !== count) {
+    problems.push('option ids are not unique')
+  }
+  if (gate.kind === 'risk' && !gate.blocking) problems.push('a risk gate must be blocking')
+  if (gate.kind === 'risk' && gate.defaultOnTimeout) {
+    problems.push('a risk gate must not be decided automatically')
+  }
+  if (
+    gate.defaultOnTimeout &&
+    !gate.options.some((option) => option.id === gate.defaultOnTimeout?.optionId)
+  ) {
+    problems.push('defaultOnTimeout refers to an unknown option')
+  }
+  return problems
+}
 
 export const isGateBudgetExceeded = (gatesSoFar: number, maxHumanGates: number): boolean =>
   gatesSoFar >= maxHumanGates
