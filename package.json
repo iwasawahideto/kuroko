@@ -20,6 +20,7 @@
     "lint:fix": "biome check --write .",
     "boundaries": "depcruise packages --config .dependency-cruiser.cjs && node scripts/check-core-purity.mjs",
     "attw": "attw --pack packages/core",
+    "smoke": "node scripts/package-smoke.mjs",
     "eval": "npm run eval -w @kuroko/core --",
     "changeset": "changeset",
     "version": "changeset version",
