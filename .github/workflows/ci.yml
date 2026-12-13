@@ -61,7 +61,7 @@ jobs:
       - run: npm ci
       - run: npm run boundaries
       - name: Boundary check fails on violation fixtures
-        run: npx vitest run tests/boundaries.test.ts
+        run: npm run test:repo
 
   package-smoke:
     needs: ci
