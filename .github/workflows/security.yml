@@ -39,3 +39,37 @@ jobs:
 
       - name: Scan full git history
         run: gitleaks git --no-banner --redact --verbose --exit-code 1 .
+
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: npm audit --omit=dev (report only)
+        run: |
+          report="$RUNNER_TEMP/npm-audit.txt"
+          if [ ! -f package-lock.json ]; then
+            echo "::notice::package-lock.json is not committed yet; resolving a temporary lockfile for the audit"
+            if ! npm install --package-lock-only --ignore-scripts --no-audit --no-fund; then
+              echo "::warning::Could not resolve dependencies; skipping npm audit"
+              exit 0
+            fi
+          fi
+          status=0
+          npm audit --omit=dev >"$report" 2>&1 || status=$?
+          cat "$report"
+          {
+            echo "## npm audit --omit=dev"
+            echo '```'
+            cat "$report"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::npm audit reported issues (exit $status). This job reports only and does not fail."
+          fi
