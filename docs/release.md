@@ -132,9 +132,9 @@ npm のパッケージページに provenance（ビルドしたワークフロ�
 
 | 状況 | 対応 |
 |---|---|
-| build ジョブが失敗した | 何も公開されていない。原因を直して main にマージし、タグを打ち直す（`git push --delete origin v0.1.0` → 直したコミットに同じタグ）。公開前なので同じ版を使ってよい |
+| build / smoke ジョブが失敗した | 何も公開されていない。原因を直して main にマージし、タグを打ち直す（`git push --delete origin v0.1.0` → 直したコミットに同じタグ）。公開前なので同じ版を使ってよい |
 | core は公開され、cli で失敗した | 原因が一時的（レジストリの障害など）なら、ワークフローを「Re-run failed jobs」で再実行する。公開済みの core はスキップされ、cli だけが公開される。原因が cli の中身なら、cli の修正を patch で出す（fixed グループなので core も同じ版で出し直す） |
-| publish ジョブが OIDC・provenance で失敗した（404 / 403、provenance の検証エラー） | CI のドライランでは確かめられない部分（§3.2）。§1 #3（`repository.url`）と #6（Trusted Publisher の値）を直し、「Re-run failed jobs」で再実行する。tarball は build の artifact のままなので作り直さない |
+| publish ジョブが OIDC・provenance で失敗した（404 / 403、provenance の検証エラー） | CI のドライランでは確かめられない部分（§3.2）。Trusted Publisher の値（§1 #6）の誤りなら、npmjs.com で直して「Re-run failed jobs」で再実行する（tarball は build の artifact のまま）。`repository.url`（§1 #3）の誤りは tarball の `package.json` に入っているので、直して main にマージし、build ジョブが失敗したときと同じくタグを打ち直す |
 | GitHub Release の作成だけ失敗した | ジョブを再実行する（既にあれば tarball を添付し直す） |
 | 公開した版に問題があった | **unpublish はしない**（他人の lockfile を壊す。公開から 72 時間を過ぎると原則できない）。`npm deprecate @kuroko/core@0.1.0 "<理由。代わりの版>"`（cli も）で使わないよう示し、修正版を patch で出す。`latest` を前の版に戻す必要があれば、所有者が `npm dist-tag add @kuroko/core@<前の版> latest` を実行する |
 | 秘密情報が入った版を公開した | 秘密情報を直ちに失効させる。そのうえで npm のサポートに削除を依頼する（72 時間以内なら `npm unpublish @kuroko/core@<版>` も可） |
