@@ -1,6 +1,6 @@
 {
   "name": "@kuroko/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Thin CLI adapter for @kuroko/core: run the intake → spec → human gate flow from a file or stdin",
   "license": "MIT",
   "type": "module",
@@ -10,13 +10,19 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=22"
   },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org/"
+  },
   "dependencies": {
-    "@kuroko/core": "^0.0.0"
+    "@kuroko/core": "^0.1.0"
   },
   "peerDependencies": {
     "ai": "^5.0.0"

@@ -1,6 +1,6 @@
 {
   "name": "@kuroko/core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Turns customer feedback into executable, agent-ready specs: Intake/Triage → PM spec with boundaries → human gate → rubric-based evals",
   "keywords": [
     "ai-agent",
@@ -73,11 +73,17 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "sideEffects": false,
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true,
+    "registry": "https://registry.npmjs.org/"
   },
   "peerDependencies": {
     "ai": "^5.0.0",

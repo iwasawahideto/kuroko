@@ -2,9 +2,9 @@
 
 実装は別のエージェントが Issue 単位で進める。このロードマップは「何を、どの順で、どこまで出来たら次へ進むか」を固定するためのもの。
 
-- 開始想定: 2026-12-15（月）
+- 開始想定: 2026-12-15（火）
 - 全体目安: 約4週間（Phase 0: 3日 / Phase 1: 1週間 / Phase 2: 2週間 / Phase 3: 1週間）
-- 各 Phase の終わりに `0.x.0` をリリースし、Issue を close する
+- Phase の区切りで `0.x.0` をリリースし、Issue を close する（最初のリリースは `0.1.0` で、Phase 0〜2 の成果と Phase 3 の配布整備をまとめたもの。Phase 0・1 の終わりには版を切っていない。[release.md](release.md)）
 - 構成: `packages/core`（配布本体）＋ `packages/cli`（検証用アダプター）＋ 将来の `packages/adapters/*`
 
 ---
@@ -26,6 +26,16 @@ flowchart LR
   P0 -.->|契約変更は全Phaseに影響| P2
   P1 -.->|CLIはパイプライン完成後| P2
 ```
+
+### 進捗（2026-12-14 時点）
+
+| Phase | Issue | 状態 |
+|---|---|---|
+| 0 | #1 モノレポ基盤 / #2 公開契約と DI ポート | 完了（PR #10 / #11） |
+| 0・3 | #9 ライセンス・セキュリティ・サプライチェーン | 進行中（`LICENSE`（MIT）と core / cli の `license` は済み。`SECURITY.md`・Dependabot・CodeQL・`repository` などのメタデータ・同梱物の CI 検査は未了） |
+| 1 | #3 Intake / Triage / #4 PM と Spec Critic | 完了（PR #12 / #13）。ただし完了条件の「実際の顧客要望 10 件」は、実データでは未確認（合成データとフェイクモデルで確認） |
+| 2 | #5 Human Gate / #6 Eval / #7 CLI | 完了（PR #15 / #14 / #16）。holdout の実モデル採点と `baseline.json` は未作成 |
+| 3 | #8 配布整備 | 進行中（examples・リリースのワークフローと手順書・CHANGELOG・アダプタ追加ガイド。npm への公開は `@kuroko` スコープの取得待ち） |
 
 **Phase 0 の契約確定がすべての前提**。`contracts/` の Zod スキーマと `ports/` の型が変わると、以降の Issue の完了条件も変わる。Phase 0 のレビューは特に丁寧に行う。
 
@@ -49,7 +59,7 @@ flowchart LR
 
 1. リポジトリ直下で `npm ci && npm run build && npm run test && npm run typecheck` が通る。`packages/core` と `packages/cli` が workspaces でリンクされている（`npm ls -ws` で確認）
 2. `npm pack --workspace=packages/core` した tarball を**リポジトリ外の新規プロジェクト**に入れ、次が通る
-   - ESM: `import { createReqPmAgent } from '@kuroko/core'` が型付きで解決し、`createReqPmAgent({ model, store })` の `start()` が `not_implemented` で reject する
+   - ESM: `import { createReqPmAgent } from '@kuroko/core'` が型付きで解決し、`createReqPmAgent({ model, store })` の `start()` が `not_implemented` で reject する（Phase 0 時点の条件。`start()` は Phase 1 で実装済みで、現在の `package-smoke` は `start()` が不正なモデル出力で `failed` になることを確かめる）
    - CJS: `require('@kuroko/core')` が同じシンボルを返す
    - サブパス: `@kuroko/core/adapters/memory` と `/eval` が解決する
 3. `npm pack --workspace=packages/cli` の tarball で、`node dist/index.js --help` が動く（中身は「未実装」でよい）。`bin` 名 `kuroko` が入っている
@@ -181,7 +191,7 @@ flowchart LR
 | # | Issue | 依存 |
 |---|---|---|
 | 8 | 配布整備（core/cli のサンプル・API ドキュメント・CHANGELOG・リリース手順・アダプタ追加ガイド） | #5, #6, #7 |
-| 9 | サプライチェーンと公開の固め（Trusted Publishing / provenance / `files` 検証 / `SECURITY.md` の公開） | #8 |
+| 9 | サプライチェーンと公開の固め（`repository` などのメタデータ / `files` 検証 / install スクリプトの検査 / `SECURITY.md` の公開）。Phase 0 の #9 と同じ Issue の Phase 3 分。publish のワークフロー（Trusted Publishing / provenance）は #8 で追加 | #8 |
 
 ### 完了条件（Phase exit）
 
@@ -190,9 +200,9 @@ flowchart LR
 3. `packages/adapters/README.md` に、新しいアダプタ（Slack / GitHub Issue / Redis Store）の追加手順が書かれている（実装はしない）
 4. API リファレンス（README の API 節 or typedoc 生成物）が、公開シンボル全件を網羅している
 5. CHANGELOG が changesets で core / cli それぞれに生成され、`0.x` の履歴が読める
-6. リリース手順書（タグ → CI → core → cli の順に publish）が `docs/` にあり、ドライランで成功している
+6. リリース手順書（タグ → CI → core → cli の順に publish）が `docs/` にあり、ドライランで成功している（[release.md](release.md)）
 7. **ライセンスとセキュリティが公開できる状態**: `LICENSE`（MIT）が同梱され、`SECURITY.md`・Dependabot・CodeQL・シークレットスキャンが有効。publish は OIDC + provenance（[#9](https://github.com/iwasawahideto/kuroko/issues/9)）
-8. `1.0.0` を切るかの判断メモ（切らない場合は理由）
+8. `1.0.0` を切るかの判断メモ（切らない場合は理由）。→ 切らない（[release.md §8](release.md#8-100-の判断メモ)）
 
 ### やらないこと
 
@@ -205,7 +215,7 @@ flowchart LR
 |---|---|---|
 | サンプルがリポジトリ内のソースを参照してしまい「入れるだけ」で動かない | `file:..` 依存 | tarball を一時ディレクトリに入れて動かす CI を先に作る |
 | core と cli のバージョンがずれる | cli だけ新しい | changesets の fixed グループで固定。リリース手順書に順序を明記 |
-| npm 公開の判断が下りない | — | A（GitHub 直接 / tarball）で完了とする。公開は別 Issue に切り出す |
+| npm 公開の判断が下りない | — | 判断は「公開する」で確定（2026-12-13）。`@kuroko` スコープが取れるまでは tarball（GitHub Release に添付）で配る |
 
 ---
 

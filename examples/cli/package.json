@@ -1,0 +1,20 @@
+{
+  "name": "kuroko-example-cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "@kuroko/cli: run `kuroko spec` on a feedback file",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "spec": "kuroko spec --in feedback.md --out out/",
+    "spec:mock": "kuroko spec --in feedback.md --out out/ --model fake:mock-responses.json --non-interactive",
+    "validate": "kuroko validate --spec out/spec.json"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^2.0.0",
+    "@kuroko/cli": "^0.1.0",
+    "ai": "^5.0.0"
+  }
+}

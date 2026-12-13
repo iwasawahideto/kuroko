@@ -24,7 +24,7 @@ const specifiers = Object.keys(coreExports)
   .filter((key) => key !== './package.json')
   .map((key) => key.replace(/^\.\/?/, ''))
   .map((subpath) => (subpath ? `@kuroko/core/${subpath}` : '@kuroko/core'))
-const allowedInTarball = /^(dist\/.+|README\.md|LICENSE|package\.json)$/
+const allowedInTarball = /^(dist\/.+|README\.md|LICENSE|CHANGELOG\.md|package\.json)$/
 
 function step(message) {
   process.stdout.write(`\n▶ ${message}\n`)

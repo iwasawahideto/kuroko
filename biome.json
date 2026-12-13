@@ -55,7 +55,9 @@
       "includes": [
         "packages/core/src/contracts/spec.ts",
         "packages/core/test/**",
-        "packages/cli/test/**"
+        "packages/cli/test/**",
+        "packages/adapters/*/test/**",
+        "examples/**"
       ],
       "linter": {
         "rules": {
