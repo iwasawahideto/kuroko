@@ -1,4 +1,4 @@
-import { APICallError, type LanguageModel, RetryError } from 'ai'
+import { APICallError, type LanguageModel } from 'ai'
 import { MockLanguageModelV2 } from 'ai/test'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { z } from 'zod'
@@ -34,7 +34,10 @@ const apiError = (statusCode: number) =>
     isRetryable: statusCode === 429 || statusCode >= 500,
   })
 
-const call = (model: MockLanguageModelV2, extra: { temperature?: number } = {}) =>
+const call = (
+  model: MockLanguageModelV2,
+  extra: { temperature?: number; maxOutputTokens?: number } = {},
+) =>
   createAiSdkModel({ model, temperature: 0.3, maxOutputTokens: 512 }).generateObject({
     schema,
     system: 'system prompt',
@@ -57,13 +60,13 @@ describe('createAiSdkModel', () => {
 
   it('returns the validated object, model id and usage', async () => {
     const model = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":"ok"}') })
-    await expect(call(model, { temperature: 0 })).resolves.toEqual({
+    await expect(call(model, { temperature: 0, maxOutputTokens: 8192 })).resolves.toEqual({
       object: { answer: 'ok' },
       modelId: 'mock-model-v2',
       usage: { inputTokens: 10, outputTokens: 20 },
     })
     const [request] = model.doGenerateCalls
-    expect(request?.temperature).toBe(0)
+    expect(request?.temperature).toBe(0.3)
     expect(request?.maxOutputTokens).toBe(512)
     expect(request?.responseFormat).toMatchObject({ type: 'json' })
     expect(JSON.stringify(request?.prompt)).toContain('system prompt')
@@ -71,7 +74,7 @@ describe('createAiSdkModel', () => {
     expect(request?.tools).toBeUndefined()
   })
 
-  it('falls back to the adapter defaults and omits usage when the provider does not report it', async () => {
+  it('uses the core values when the adapter sets none and omits usage when the provider does not report it', async () => {
     const model = new MockLanguageModelV2({
       doGenerate: async (options) => ({
         ...(await respondWith('{"answer":"ok"}')(options)),
@@ -80,10 +83,19 @@ describe('createAiSdkModel', () => {
     })
     const result = await call(model)
     expect(result).not.toHaveProperty('usage')
-    expect(model.doGenerateCalls[0]?.temperature).toBe(0.3)
     const bare = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":"ok"}') })
-    await createAiSdkModel({ model: bare }).generateObject({ schema, system: 's', prompt: 'p' })
+    const adapter = createAiSdkModel({ model: bare })
+    await adapter.generateObject({ schema, system: 's', prompt: 'p' })
+    await adapter.generateObject({
+      schema,
+      system: 's',
+      prompt: 'p',
+      temperature: 0,
+      maxOutputTokens: 8192,
+    })
     expect(bare.doGenerateCalls[0]?.temperature).toBeUndefined()
+    expect(bare.doGenerateCalls[1]?.temperature).toBe(0)
+    expect(bare.doGenerateCalls[1]?.maxOutputTokens).toBe(8192)
   })
 
   it('maps schema violations to KurokoError(invalid_model_output) with the issues', async () => {
@@ -114,17 +126,19 @@ describe('createAiSdkModel', () => {
     },
   )
 
-  it('maps timeouts and retry errors to KurokoError(model_unavailable)', async () => {
+  it('maps timeouts and any error marked isRetryable to KurokoError(model_unavailable)', async () => {
     const timeout = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })
     const timedOut = await caught(call(new MockLanguageModelV2({ doGenerate: failWith(timeout) })))
     expect(isKurokoError(timedOut) && timedOut.code).toBe('model_unavailable')
-    const retry = new RetryError({
-      message: 'gave up',
-      reason: 'maxRetriesExceeded',
-      errors: [apiError(429)],
+    const gateway = Object.assign(new Error('gateway overloaded'), {
+      name: 'GatewayInternalServerError',
+      isRetryable: true,
     })
-    const retried = await caught(call(new MockLanguageModelV2({ doGenerate: failWith(retry) })))
-    expect(isKurokoError(retried) && retried.code).toBe('model_unavailable')
+    const viaGateway = await caught(
+      call(new MockLanguageModelV2({ doGenerate: failWith(gateway) })),
+    )
+    expect(isKurokoError(viaGateway) && viaGateway.code).toBe('model_unavailable')
+    expect((viaGateway as Error).cause).toBe(gateway)
   })
 
   it('passes through errors that are not transient', async () => {
@@ -135,9 +149,24 @@ describe('createAiSdkModel', () => {
     expect(error).toBe(unauthorized)
     const plain = new Error('boom')
     expect(await caught(call(new MockLanguageModelV2({ doGenerate: failWith(plain) })))).toBe(plain)
+    const notRetryable = Object.assign(new Error('bad request'), { isRetryable: false })
+    expect(
+      await caught(call(new MockLanguageModelV2({ doGenerate: failWith(notRetryable) }))),
+    ).toBe(notRetryable)
     expect(await caught(call(new MockLanguageModelV2({ doGenerate: failWith('text') })))).toBe(
       'text',
     )
+  })
+
+  it('forwards provider options as is', async () => {
+    const model = new MockLanguageModelV2({ doGenerate: respondWith('{"answer":"ok"}') })
+    const providerOptions = { anthropic: { thinking: { type: 'disabled' } } }
+    await createAiSdkModel({ model, providerOptions }).generateObject({
+      schema,
+      system: 's',
+      prompt: 'p',
+    })
+    expect(model.doGenerateCalls[0]?.providerOptions).toEqual(providerOptions)
   })
 
   it('forwards the abort signal', async () => {

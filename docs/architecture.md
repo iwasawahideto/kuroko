@@ -774,7 +774,7 @@ interface ReqPmConfig {
 
 ### 6.3 アダプタ
 
-- `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び、`NoObjectGeneratedError` を `invalid_model_output`、再試行可能な `APICallError`（429・5xx など）・`TimeoutError`・`RetryError` を `model_unavailable` に変換する。公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
+- `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@5 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError` を `invalid_model_output`、`isRetryable === true` を持つ `Error`（`APICallError` の 429・5xx、ゲートウェイの `GatewayError` など。クラスではなく構造で判定する）と `TimeoutError` を `model_unavailable` に変換する。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateObject` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateObject` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
 - `adapters/memory`（core 同梱・サブパス公開）: テスト・ローカル実行用。永続化しないことを README に明記
 - `packages/cli`（別パッケージ）: 対話ゲートとファイル入出力。§6.4
 - 将来 `packages/adapters/*`: Slack 承認、GitHub Issue 起票、Redis/Postgres の Store。**コアのポートを実装するだけ**で追加でき、コア側の変更を必要としない

@@ -8,7 +8,7 @@ import { parseFeedback, sample } from '../agents/intake/load-fixtures'
 import { createFakeLogger } from '../support'
 
 const apiKey = process.env.ANTHROPIC_API_KEY
-const modelId = process.env.KUROKO_INTEGRATION_MODEL ?? 'claude-opus-5-5'
+const modelId = process.env.KUROKO_INTEGRATION_MODEL ?? 'claude-haiku-5-5'
 
 const recording = (inner: ModelPort) => {
   const prompts: string[] = []
@@ -23,7 +23,12 @@ const recording = (inner: ModelPort) => {
 
 describe.skipIf(!apiKey)(`Intake with a real model (${modelId})`, () => {
   const model = () =>
-    createAiSdkModel({ model: createAnthropic({ apiKey: apiKey ?? '' })(modelId) })
+    createAiSdkModel({
+      model: createAnthropic({ apiKey: apiKey ?? '' })(modelId),
+      providerOptions: {
+        anthropic: { thinking: { type: 'disabled' }, structuredOutputMode: 'outputFormat' },
+      },
+    })
 
   const run = async (id: string) => {
     const s = sample(id)

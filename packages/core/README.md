@@ -152,7 +152,7 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 
 | シンボル | 説明 |
 |---|---|
-| `createAiSdkModel({ model, temperature?, maxOutputTokens? })` | Vercel AI SDK（`ai` 5 系）の `generateObject` を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する |
+| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 5 系）の `generateObject` を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateObject` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
 | `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 5 のモデル（`specificationVersion: 'v2'`）か、ゲートウェイのモデル ID 文字列 |
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。

@@ -1,10 +1,4 @@
-import {
-  APICallError,
-  generateObject,
-  type LanguageModel,
-  NoObjectGeneratedError,
-  RetryError,
-} from 'ai'
+import { generateObject, type LanguageModel, NoObjectGeneratedError } from 'ai'
 import { KurokoError } from '../../errors'
 import type { GenerateObjectArgs, GenerateObjectResult, ModelPort } from '../../ports'
 
@@ -13,11 +7,15 @@ export type AiSdkLanguageModel =
   | string
   | { readonly specificationVersion: 'v2'; readonly provider: string; readonly modelId: string }
 
+/** temperature / maxOutputTokens はコアがエージェントごとに渡す既定値より優先する */
 export type AiSdkModelOptions = {
   model: AiSdkLanguageModel
   temperature?: number
   maxOutputTokens?: number
+  providerOptions?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
 }
+
+type ProviderOptions = NonNullable<Parameters<typeof generateObject>[0]['providerOptions']>
 
 type Issue = { path?: readonly PropertyKey[]; message: string }
 
@@ -38,11 +36,9 @@ const describeInvalidOutput = (error: NoObjectGeneratedError): string => {
     .join('\n')
 }
 
-const isTransient = (error: unknown): boolean => {
-  if (APICallError.isInstance(error)) return error.isRetryable
-  if (RetryError.isInstance(error)) return isTransient(error.lastError)
-  return error instanceof Error && error.name === 'TimeoutError'
-}
+const isTransient = (error: unknown): boolean =>
+  error instanceof Error &&
+  (('isRetryable' in error && error.isRetryable === true) || error.name === 'TimeoutError')
 
 const toKurokoError = (error: unknown): unknown => {
   if (NoObjectGeneratedError.isInstance(error)) {
@@ -59,8 +55,8 @@ const toKurokoError = (error: unknown): unknown => {
 export function createAiSdkModel(options: AiSdkModelOptions): ModelPort {
   return {
     async generateObject<T>(args: GenerateObjectArgs<T>): Promise<GenerateObjectResult<T>> {
-      const temperature = args.temperature ?? options.temperature
-      const maxOutputTokens = args.maxOutputTokens ?? options.maxOutputTokens
+      const temperature = options.temperature ?? args.temperature
+      const maxOutputTokens = options.maxOutputTokens ?? args.maxOutputTokens
       try {
         const result = await generateObject({
           model: options.model as LanguageModel,
@@ -71,6 +67,9 @@ export function createAiSdkModel(options: AiSdkModelOptions): ModelPort {
           ...(temperature !== undefined && { temperature }),
           ...(maxOutputTokens !== undefined && { maxOutputTokens }),
           ...(args.abortSignal && { abortSignal: args.abortSignal }),
+          ...(options.providerOptions && {
+            providerOptions: options.providerOptions as ProviderOptions,
+          }),
         })
         const { inputTokens, outputTokens } = result.usage
         return {
