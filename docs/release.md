@@ -13,16 +13,16 @@
 |---|---|---|---|
 | 1 | npm の Organization `kuroko`（スコープ `@kuroko`）を取得する。取れなければ `@iwasawahideto/*` に切り替えるかを決める（[package.md §11](package.md#11-未決事項) #2。切り替えるなら import 名・README・examples・changesets の設定を全部変える） | npmjs.com | **未了**（2026-12-14 時点。`@kuroko/core` は npm 上に存在しない） |
 | 2 | 各パッケージを npm 上に作る（Trusted Publisher はパッケージがあるときだけ登録できるため）。方法は下の「初回の作成」 | 手元（所有者） | 未了 |
-| 3 | `@kuroko/core` と `@kuroko/cli` のそれぞれに Trusted Publisher を登録する: GitHub Actions / Organization or user `iwasawahideto` / Repository `kuroko` / Workflow filename `release.yml` / Environment `npm`。publish の許可（`npm publish`）を有効にする。登録から 2 日以内に最初の publish を成功させないと登録が失効する | npmjs.com のパッケージ設定 | 未了 |
-| 4 | `package.json` に `repository`（`https://github.com/iwasawahideto/kuroko`、`directory` 付き）を入れる。provenance の検証は `repository.url` がリポジトリと一致することを求める | [#9](https://github.com/iwasawahideto/kuroko/issues/9) | 未了（#9 で対応） |
-| 5 | GitHub の Environment `npm` を作り、承認者（Required reviewers）を設定する。`release.yml` の publish ジョブはこの Environment で動く | リポジトリの Settings → Environments | 未了（無ければ初回の実行で自動作成されるが、承認者は付かない） |
-| 6 | タグ `v*` を保護する（作成・削除をメンテナに限る Ruleset） | Settings → Rules | 未了 |
+| 3 | `package.json` に `repository`（`https://github.com/iwasawahideto/kuroko`、`directory` 付き）を入れる。provenance の検証は `repository.url` がリポジトリと一致することを求める。`release.yml` の build ジョブは、タグ push のときこれがないと失敗する（ドライランでは warning） | [#9](https://github.com/iwasawahideto/kuroko/issues/9) | 未了（#9 で対応） |
+| 4 | GitHub の Environment `npm` を作り、承認者（Required reviewers）を付け、Deployment branches and tags を `v*` のタグだけにする。`release.yml` の publish ジョブはこの Environment で動く | リポジトリの Settings → Environments | 未了（無ければ初回の実行で自動作成されるが、承認者も制限も付かない） |
+| 5 | タグ `v*` を保護する（作成・削除をメンテナに限る Ruleset） | Settings → Rules | 未了 |
+| 6 | 4・5 が済んでから、`@kuroko/core` と `@kuroko/cli` のそれぞれに Trusted Publisher を登録する: GitHub Actions / Organization or user `iwasawahideto` / Repository `kuroko` / Workflow filename `release.yml` / Environment `npm`。publish の許可（`npm publish`）を有効にする。登録から 2 日以内に最初の publish を成功させないと登録が失効する（[npm Docs: Trusted publishing](https://docs.npmjs.com/trusted-publishers)）ので、登録したらすぐ §3 に進む | npmjs.com のパッケージ設定 | 未了 |
 
 ### 初回の作成（#2）
 
 Trusted Publishing は、まだ存在しないパッケージには使えない。どちらかで一度だけパッケージを作る（「手元から publish しない」の唯一の例外。所有者が判断して行う）。
 
-- **A（推奨）**: `npm stage publish` で作る。最初の版はステージング（待機列）に入り、メンテナが昇格させるまでインストールできない。昇格させずに Trusted Publisher を登録し、正式な版は CI から出す
+- **A（推奨）**: `npm stage publish` で作る。最初の版はステージング（待機列）に入り、メンテナが昇格させるまでインストールできない。昇格させずに Trusted Publisher を登録し、正式な版は CI から出す。staged の状態で Trusted Publisher を登録できなければ B にする
 - **B**: プレースホルダの版（例: `0.0.0-placeholder.0`）を手元から publish し、`npm deprecate` で使わないよう示す
 
 どちらも `publishConfig.provenance: true` があるため、手元では `--provenance=false` を付ける。
@@ -86,7 +86,9 @@ npm publish --dry-run --workspace=packages/cli
 - cli のドライランで出る `"bin[kuroko]" script name dist/index.js was invalid and removed` は、npm が `./dist/index.js` を `dist/index.js` に書き換えたという通知で、`bin` は残る（CI は `npm pack` した tarball をそのまま publish するので、この書き換えは起きない）
 - 手元の npm 設定で `allow-file` / `allow-directory` を絞っていると、tarball のインストールや publish が `EALLOWFILE` になる。そのときは `npm_config_allow_file=all` を付けて実行する
 
-CI でも同じドライランができる: Actions の `Release` を `workflow_dispatch` で実行すると、build ジョブの全検査の後、publish ジョブが `npm publish --dry-run` を core → cli の順に行う（GitHub Release は作らない）。
+CI でも同じドライランができる: Actions の `Release` を `workflow_dispatch` で実行すると、build ジョブと smoke ジョブの後、`publish-dry-run` ジョブが `npm publish --dry-run` を core → cli の順に行う（Environment `npm` と `id-token: write` は付けず、GitHub Release も作らない）。
+
+**CI のドライランが確かめるのは build・pack・smoke と publish の引数まで。** OIDC のトークン交換・provenance の生成・`repository.url` の照合は、ドライランでは行われない（npm はドライランでレジストリに何も送らず、provenance も作らない）。これらは最初の本番 publish が最初の検証になる。失敗したときの対応は §4。
 
 ### 3.3 タグを打つ
 
@@ -98,15 +100,17 @@ git tag -a v0.1.0 -m "v0.1.0"
 git push origin v0.1.0
 ```
 
-タグの名前は `v<package.json の版>`。違えば build ジョブが失敗し、何も publish しない。
+タグの名前は `v<package.json の版>`。違うとき、またはタグのコミットが main に含まれないときは build ジョブが失敗し、何も publish しない。
 
 ### 3.4 CI がすること（`.github/workflows/release.yml`）
 
-| ジョブ | 権限 | 内容 |
-|---|---|---|
-| `build` | `contents: read` | タグと core / cli の版・cli の依存範囲の一致を確認 → `npm ci` → lint / build / typecheck / test / attw / boundaries → `npm pack --dry-run` → `npm pack` → `package-smoke` と `examples-smoke` を tarball で実行 → tarball を artifact `release-tarballs` に保存 |
-| `publish` | `contents: read`, `id-token: write`（Environment `npm`） | npm 11.5.1 以上を確認し、**core → cli の順に** tarball を `npm publish --provenance --access public` する（OIDC。トークンなし）。すでにその版が公開されていればスキップする（再実行のため） |
-| `github-release` | `contents: write` | タグの GitHub Release を作り、2つの tarball を添付する（あれば添付し直す） |
+| ジョブ | 権限 | いつ | 内容 |
+|---|---|---|---|
+| `build` | `contents: read` | 常に | タグが main 上のコミットかを確認（タグ push のとき）→ タグと core / cli の版・cli の依存範囲の一致を確認 → core / cli の `repository.url` がこのリポジトリかを確認（タグ push では失敗、ドライランでは warning）→ `npm ci` → lint / build / typecheck / test / attw / boundaries → `npm pack --dry-run` → `npm pack` → tarball の sha256 を output に出し、tarball を artifact `release-tarballs` に保存 |
+| `smoke` | `contents: read` | 常に | artifact の tarball で `package-smoke` と `examples-smoke` を実行する（Node 22 / 24）。examples は版を固定していない外部パッケージを入れるので、publish する tarball を作るジョブとは分けている |
+| `publish-dry-run` | `contents: read` | `workflow_dispatch` | tarball の sha256 を build の output と照合 → npm 11.5.1 以上を確認 → **core → cli の順に** `npm publish <tarball> --dry-run` |
+| `publish` | `contents: read`, `id-token: write`（Environment `npm`） | タグ push | tarball の sha256 を照合 → npm 11.5.1 以上を確認 → **core → cli の順に** `npm publish <tarball>`（OIDC。トークンなし）。公開先・`access`・provenance は各パッケージの `publishConfig` が正本で、ワークフローでは指定しない。すでにその版が公開されていればスキップする（再実行のため） |
+| `github-release` | `contents: write` | タグ push | tarball の sha256 を照合 → タグの GitHub Release を作り、2つの tarball を添付する（あれば添付し直す） |
 
 既定の権限は `contents: read` で、`id-token: write` は publish ジョブだけ、`contents: write` は github-release ジョブだけが持つ。
 
@@ -130,18 +134,19 @@ npm のパッケージページに provenance（ビルドしたワークフロ�
 |---|---|
 | build ジョブが失敗した | 何も公開されていない。原因を直して main にマージし、タグを打ち直す（`git push --delete origin v0.1.0` → 直したコミットに同じタグ）。公開前なので同じ版を使ってよい |
 | core は公開され、cli で失敗した | 原因が一時的（レジストリの障害など）なら、ワークフローを「Re-run failed jobs」で再実行する。公開済みの core はスキップされ、cli だけが公開される。原因が cli の中身なら、cli の修正を patch で出す（fixed グループなので core も同じ版で出し直す） |
+| publish ジョブが OIDC・provenance で失敗した（404 / 403、provenance の検証エラー） | CI のドライランでは確かめられない部分（§3.2）。§1 #3（`repository.url`）と #6（Trusted Publisher の値）を直し、「Re-run failed jobs」で再実行する。tarball は build の artifact のままなので作り直さない |
 | GitHub Release の作成だけ失敗した | ジョブを再実行する（既にあれば tarball を添付し直す） |
 | 公開した版に問題があった | **unpublish はしない**（他人の lockfile を壊す。公開から 72 時間を過ぎると原則できない）。`npm deprecate @kuroko/core@0.1.0 "<理由。代わりの版>"`（cli も）で使わないよう示し、修正版を patch で出す。`latest` を前の版に戻す必要があれば、所有者が `npm dist-tag add @kuroko/core@<前の版> latest` を実行する |
 | 秘密情報が入った版を公開した | 秘密情報を直ちに失効させる。そのうえで npm のサポートに削除を依頼する（72 時間以内なら `npm unpublish @kuroko/core@<版>` も可） |
 
-Trusted Publisher の設定ミス（Organization・リポジトリ・ワークフロー名・Environment の不一致）は、登録時には検証されず、publish の時点で 404 / 403 になる。§1 #3 の値を見直す。
+Trusted Publisher の設定ミス（Organization・リポジトリ・ワークフロー名・Environment の不一致）は、登録時には検証されず、publish の時点で 404 / 403 になる。§1 #6 の値を見直す。
 
 ---
 
 ## 5. 手元で publish しない
 
 - publish は CI だけ（`publishConfig.provenance: true` のため、手元の `npm publish` は provenance を作れずに失敗する）。§1 の初回の作成だけが例外
-- npm のトークンをリポジトリの Secrets に置かない。Trusted Publishing が使えなくなったら、まず §1 #3 の設定を直す
+- npm のトークンをリポジトリの Secrets に置かない。Trusted Publishing が使えなくなったら、まず §1 #6 の設定を直す
 
 ---
 

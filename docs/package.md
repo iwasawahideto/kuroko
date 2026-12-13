@@ -248,7 +248,7 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 | **A. tarball 配布** | `npm pack --workspace=packages/core` → 受け取った側で `npm i ./kuroko-core-0.1.0.tgz` | 受け取った人のみ | npm 公開までの間と、npm を使わない相手向け（GitHub Release に添付） |
 | **B. GitHub リポジトリから** | `npm i github:iwasawahideto/kuroko`（モノレポのため `#workspace=` 指定が必要。環境差あり） | リポジトリ権限を持つ人のみ | A が不便な場合 |
 | **C. GitHub Packages** | `.npmrc` に `@iwasawahideto:registry=https://npm.pkg.github.com` → `npm i @iwasawahideto/kuroko`（**import 名が変わる**） | リポジトリ権限を持つ人のみ | 社内配布が必要になったら |
-| **D. npm 公共レジストリ** | CI（`release.yml`）が tarball を `npm publish --provenance` | 世界に公開 | **採用（2026-12-13 決定。#9）**。`@kuroko` スコープの取得待ち |
+| **D. npm 公共レジストリ** | CI（`release.yml`）が tarball を `npm publish`（provenance は `publishConfig`） | 世界に公開 | **採用（2026-12-13 決定。#9）**。`@kuroko` スコープの取得待ち |
 
 補足:
 
@@ -326,7 +326,7 @@ kuroko validate --spec spec.json
 | `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
 | `examples-smoke` | `ci` の tarball を、一時ディレクトリにコピーした `examples/*` に入れ、モックのモデルで実行する（`scripts/examples-smoke.mjs`。ローカル依存がないこと・型チェック・Spec の出力・CLI の `spec` と `validate`）。Node 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、base ブランチの `baseline.json` との差分を PR コメント（baseline はまだないため回帰は `skipped`）。ゲートが fail なら fail（`.github/workflows/eval.yml`） | PR |
-| `release` | タグ `v*` で build（全検査・pack・smoke）→ publish（OIDC + provenance、core → cli）→ GitHub Release に tarball を添付。`workflow_dispatch` は publish のドライラン（`.github/workflows/release.yml`。[release.md](release.md)） | タグ / 手動 |
+| `release` | タグ `v*` で build（全検査・pack。tarball の sha256 を記録）→ smoke（tarball で package-smoke / examples-smoke）→ publish（sha256 を照合し、OIDC + provenance で core → cli）→ GitHub Release に tarball を添付。`workflow_dispatch` は別ジョブで publish のドライラン（OIDC なし）（`.github/workflows/release.yml`。[release.md](release.md)） | タグ / 手動 |
 
 開発ツール（dependency-cruiser など）は Node 22 以上を要求するため、`ci` / `boundaries` は Node 24（`mise.toml` と同じ）で回し、利用者側の動作範囲（`engines.node >= 22`）は `package-smoke` のマトリクスで確認する。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
 
