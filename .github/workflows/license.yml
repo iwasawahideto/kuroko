@@ -1,0 +1,33 @@
+name: license
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  license-copies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check packages/*/LICENSE matches the root LICENSE
+        run: |
+          shopt -s nullglob
+          status=0
+          for manifest in packages/*/package.json packages/adapters/*/package.json; do
+            dir="$(dirname "$manifest")"
+            if [ "$(jq -r '.private // false' "$manifest")" = "true" ]; then
+              continue
+            fi
+            if ! cmp -s LICENSE "$dir/LICENSE"; then
+              echo "::error file=$dir/LICENSE::$dir/LICENSE is missing or differs from the root LICENSE. Run: cp LICENSE $dir/LICENSE"
+              status=1
+            fi
+          done
+          exit "$status"
