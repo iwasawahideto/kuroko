@@ -69,7 +69,7 @@ if (run.status === 'completed') {
 | `defineRubric(input)` | ルーブリックを検証して返す。重みの合計が 1.0 ± 0.001 でなければ `KurokoError('invalid_rubric')` |
 | `validateSpec(input, options?)` | スキーマ検証と SpecLint（finalize 相当）をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
-| `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似で、氏名は対象外。`createReqPmAgent({ redactor: createDefaultRedactor(), ... })` のように渡したときだけ、モデルへ送る前に適用される |
+| `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent({ redactor: createDefaultRedactor(), ... })` のように渡したときだけ、モデルへ送る前に適用される |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `version_conflict` |
 | `isKurokoError(error)` | `KurokoError` かどうかを `name` と `code` で判定する型ガード |
 

@@ -123,7 +123,7 @@ const RULES: readonly Rule[] = [
 const redactText = (text: string): string =>
   RULES.reduce((current, rule) => current.replace(rule.pattern, rule.replace), text)
 
-/** メール・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列をラベルに置き換える。正規表現による近似であり、氏名は対象外 */
+/** メール・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列をラベルに置き換える正規表現の近似。氏名は誤検知が多いため対象外で、必要なら独自の Redactor で補う */
 export function createDefaultRedactor(): Redactor {
   return { redact: redactText }
 }
