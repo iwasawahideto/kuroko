@@ -11,5 +11,6 @@ export default defineConfig({
     'testing/index': 'src/testing/index.ts',
   },
   format: ['esm', 'cjs'],
+  splitting: true,
   dts: true,
 })
