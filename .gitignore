@@ -9,3 +9,4 @@ coverage/
 *.tgz
 eval-report.md
 eval-result.json
+examples/*/out/

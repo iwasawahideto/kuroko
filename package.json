@@ -24,8 +24,7 @@
     "examples:smoke": "node scripts/examples-smoke.mjs",
     "eval": "npm run eval -w @kuroko/core --",
     "changeset": "changeset",
-    "version": "changeset version",
-    "release": "npm run build && changeset publish"
+    "version": "changeset version"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",

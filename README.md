@@ -2,8 +2,8 @@
 
 顧客の声を、エンジニアと実装エージェントがそのまま着手できる「実行可能なSpec」に変える TypeScript ライブラリ。
 
-- 状態: **設計フェーズ（実装前）** — このリポジトリには設計・計画・タスク分解のみを置く
-- 実装: 別の実装エージェントが Issue 単位で着手する
+- 状態: **Phase 2 まで実装済み・npm 未公開**（`0.x`）。core のパイプライン（Intake / PM / Spec Critic）・人間ゲートの中断と再開・Eval（ルーブリック採点・Golden Dataset）と CLI が動く。Phase 3（配布整備）を進行中（[§11](#11-現状と公開範囲)）
+- すぐ試す: [examples/](examples/)（パッケージを入れるだけで動くサンプル。API キーがなければモックのモデルで動く）
 - 構成: **ハイブリッド型** — 純粋なコアライブラリ（`packages/core`）＋ 薄い CLI アダプター（`packages/cli`）＋ 将来のアダプター枠（`packages/adapters/*`）
 
 ---
@@ -51,11 +51,11 @@ flowchart TB
 
   subgraph Core["packages/core（純粋ライブラリ）"]
     IN["Intake / Triage<br/>事実・課題・不明点の抽出"]
-    CH{"blocking な<br/>不明点は？"}
+    CH{"情報不足？<br/>（課題・期待結果が空）"}
     PM["PM エージェント<br/>Spec 草案 + 3境界"]
     CR["Spec Critic<br/>矛盾・抜け・検証不能AC"]
     HG["Human Gate<br/>分岐で停止・再開"]
-    FN["Finalize<br/>Spec 確定 + Issue 草案"]
+    FN["Finalize<br/>Spec 確定"]
     EV["Eval / Rubric<br/>採点・回帰検証"]
     IN --> CH
     CH -->|なし| PM
@@ -63,7 +63,9 @@ flowchart TB
     HG -->|回答| IN
     PM --> CR --> HG
     HG -->|修正指示| PM
-    HG -->|承認| FN --> EV
+    HG -->|承認| FN
+    CR -->|ゲート条件なし| FN
+    FN -.->|"agent.score()"| EV
   end
 
   subgraph Ports["DI ポート（利用側が注入）"]
@@ -81,7 +83,6 @@ flowchart TB
   S -.-> HG & FN
   R -.-> EV
   G -.-> HG
-  X -.-> FN
   P -.-> IN
 ```
 
@@ -104,8 +105,9 @@ sequenceDiagram
   Human-->>App: decision
   App->>A: resume({ runId, gateId, decision })
   A->>Store: load checkpoint
-  A->>A: 差分反映 → Finalize → Eval
-  A-->>App: { status: "completed", spec, score }
+  A->>A: 差分反映 → Finalize
+  A-->>App: { status: "completed", spec }
+  App->>A: score(spec)（任意。ルーブリック採点）
 ```
 
 コアは**状態機械 + チェックポイント**で動く。プロセスが落ちても、別プロセス・別ホストから `resume()` できる。ゲートの判断は「誰が・いつ・何を根拠に決めたか」を含めてイベントログに残す。
@@ -125,17 +127,16 @@ kuroko/
 │   ├── cli/                      # @kuroko/cli ← 開発・手元検証用の薄い CLI
 │   │   ├── package.json          # bin: kuroko
 │   │   └── src/
-│   └── adapters/                 # 将来の拡張枠（Slack / GitHub Issue 起票 など）
-│       └── README.md
+│   └── adapters/                 # 拡張アダプター（README に追加ガイド。stdout は参照実装）
 ├── docs/
-└── examples/                     # Phase 3: コアの利用サンプル
+└── examples/                     # パッケージを入れるだけで動くサンプル（ai-sdk-auto / ai-sdk-human / cli）
 ```
 
 | パッケージ | 役割 | 依存してよいもの | 依存してはいけないもの |
 |---|---|---|---|
 | `@kuroko/core`（core） | Intake / PM / Human Gate / Eval のコアロジック、Zod スキーマ、DI ポート。**npm 配布の本体** | `zod` のみ（実行時）。`ai` は任意 peer（アダプタ用） | CLI・Web フレームワーク・DB・Slack・GitHub・特定モデルSDK |
 | `@kuroko/cli`（cli） | 標準入力 / ファイルから要望を渡し、人間ゲートを対話で回し、Spec を JSON / Markdown で出力する | `@kuroko/core` の公開 API のみ | コアの内部モジュール（`src/pipeline/...` の直接 import） |
-| `packages/adapters/*`（将来） | Slack 承認、GitHub Issue 起票、永続 Store など、外部サービスとの接続 | それぞれの SDK + コアのポート | コア本体への逆依存 |
+| `packages/adapters/*` | Slack 承認、GitHub Issue 起票、永続 Store など、外部サービスとの接続（`stdout` の参照実装のみ。ほかは未実装） | それぞれの SDK + コアのポート | コア本体への逆依存 |
 
 **境界のルール**（CI で機械的に検査する）
 
@@ -157,6 +158,7 @@ kuroko/
 import { createReqPmAgent, defineRubric } from '@kuroko/core'
 import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
 import { inMemoryStore } from '@kuroko/core/adapters/memory'
+import { openai } from '@ai-sdk/openai'
 
 const agent = createReqPmAgent({
   // 1) モデルは注入（コアは ai / OpenAI SDK に依存しない）
@@ -165,13 +167,14 @@ const agent = createReqPmAgent({
   // 2) ルーブリックも注入（社内の「良い要件」基準を持ち込める）
   rubric: defineRubric({
     id: 'acme-req-v1',
+    version: '1',
     dimensions: [
       { id: 'grounding', weight: 0.2, /* … */ },
       { id: 'testability', weight: 0.2, /* … */ },
     ],
   }),
 
-  // 3) 人間ゲートはコールバック（Slack / CLI / Web / 自動承認 何でも）
+  // 3) 人間ゲートはコールバック（Slack / CLI / Web など。undefined を返すと保留して後で resume()）
   onHumanGate: async (gate) => slackApproval('#product-specs', gate),
 
   // 4) チェックポイント保存も注入（メモリ / Redis / Postgres / ファイル）
@@ -188,27 +191,31 @@ if (run.status === 'awaiting_human') {
     gateId: run.gate.id,
     decision: { type: 'choose', optionId: 'approve', decidedBy: 'pm-1' },
   })
-  // resumed.spec / resumed.score
+  // resumed.status === 'completed' なら resumed.spec。採点は agent.score(resumed.spec)
 }
 ```
 
 ### 5.2 CLI（別パッケージ）
 
 ```bash
+# CLI と、モデルを呼ぶための AI SDK・プロバイダを入れる（bin 名は kuroko）
+npm install -g @kuroko/cli ai @ai-sdk/anthropic
+
 # モデルは --model <provider:model> か環境変数 KUROKO_MODEL で指定する
 export KUROKO_MODEL=anthropic:claude-haiku-5-5
 
 # ファイルから（spec.json と spec.md を書き出す）
-npx kuroko spec --in feedback.md --format both
+kuroko spec --in feedback.md --format both
 
 # 標準入力から（パイプ。Markdown を標準出力へ）
-cat feedback.txt | npx kuroko spec --in - --format markdown
+cat feedback.txt | kuroko spec --in - --format markdown
 
-# 非対話（CI・自動化向け）: 推奨選択肢で進み、判断はログに残す。risk ゲートが開けば exit 3
-npx kuroko spec --in feedback.md --non-interactive --yes-recommended
+# 非対話（CI・自動化向け）: 推奨選択肢で進み、判断はログに残す。
+# risk ゲート・推奨のないゲート・確認が要る推測の前提の承認が開けば、選ばずに exit 3
+kuroko spec --in feedback.md --non-interactive --yes-recommended
 ```
 
-CLI の責務は「入力を集める・ゲートを人間に見せる・結果を書き出す」だけ。判断ロジックは持たない。仕様の詳細は [docs/architecture.md §6.4](docs/architecture.md#64-cli-アダプタ仕様packagescli)。
+CLI の責務は「入力を集める・ゲートを人間に見せる・結果を書き出す」だけ。判断ロジックは持たない。コマンドと終了コードは [packages/cli/README.md](packages/cli/README.md)、仕様の詳細は [docs/architecture.md §6.4](docs/architecture.md#64-cli-アダプタ仕様packagescli)。
 
 ### 5.3 公開 API は「ファサード + サブパス exports」
 
@@ -216,24 +223,24 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 |---|---|---|
 | `@kuroko/core` | コア（型・Zod スキーマ・パイプライン・状態機械・検証・Spec Critic） | `zod` のみ |
 | `@kuroko/core/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateObject` ベース） | peer: `ai`（任意） |
-| `@kuroko/core/adapters/memory` | インメモリの Store / Gate / Exporter | なし |
+| `@kuroko/core/adapters/memory` | インメモリの `RunStore`（`inMemoryStore()`。テスト・ローカル実行用） | なし |
 | `@kuroko/core/eval` | 既定ルーブリック `default-v1`・決定論チェック + LLM 採点・Golden Dataset の解析と実行・回帰ゲート・Markdown レポート | `zod` |
-| `@kuroko/core/testing` | フェイクモデル・フィクスチャ・スナップショットヘルパ | `zod` |
+| `@kuroko/core/testing` | フェイクモデル（`createFakeModel()`）とテスト用のゲートハンドラ（`autoApprove()`） | なし |
 
 ### 5.4 Web フレームワーク・DB・CLI にロックインしない
 
 - HTTP サーバ、Hono/Next.js、Prisma、Redis、GitHub クライアントを**コアに入れない**
 - CLI は別パッケージ（`packages/cli`）として、コアの公開 API だけを使う
 - DB スキーマは `RunStore` の実装側の関心事。コアは `RunSnapshot` の型だけを知る
-- 出力の Issue 起票も `Exporter` ポート。GitHub / Jira / Notion は `packages/adapters/*` で後付け
+- 出力の Issue 起票も `SpecExporter` ポート。GitHub / Jira / Notion は `packages/adapters/*` で後付けする（現在のコアは `exporter` を自分からは呼ばず、利用側が確定後に呼ぶ）
 
 ### 5.5 配布設計
 
 - モノレポ（npm workspaces）。`packages/core` を `@kuroko/core` として配布し、`packages/cli` は `@kuroko/cli` として別途配布
 - **ESM ファースト + CJS 互換**（`exports` を `import` / `require` で分け、それぞれ `types` → `default` の順。`.d.ts` と `.d.cts` を同梱）
-- `sideEffects: false`、`files: ["dist"]`、`engines.node >= 22`
-- ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets`
-- 公開範囲: このリポジトリは **Public（MIT）**。`npm pack` / GitHub Packages / npm 公共レジストリのいずれでも配れる。npm 公開はスコープ（`@kuroko`）の確認後に #9 で実施する
+- `sideEffects: false`、`files: ["dist", "README.md", "LICENSE", "CHANGELOG.md"]`、`engines.node >= 22`
+- ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets` + GitHub Actions（タグで core → cli の順に Trusted Publishing。[docs/release.md](docs/release.md)）
+- 公開範囲: このリポジトリは **Public（MIT）**。npm 公共レジストリに公開する（決定済み）。`@kuroko` スコープの取得までは tarball で配る（[§11](#11-現状と公開範囲)）
 - ライセンス: MIT（[#9](https://github.com/iwasawahideto/kuroko/issues/9) で `LICENSE`・`SECURITY.md`・Dependabot・CodeQL・provenance を整備）
 
 詳細は [docs/package.md](docs/package.md)。
@@ -247,7 +254,7 @@ PM エージェントの出力は、次の3つが空だと「仕様に見える�
 | 境界 | スキーマ上の表現 | 検証ルール |
 |---|---|---|
 | ① 完了条件 | `acceptanceCriteria[]`（Given / When / Then / verification） | 1件以上。各 AC は事実 ID に紐づく。`then` は観測可能な結果であること |
-| ② 触ってはいけない範囲 | `outOfScope[]` + `constraints[]` | 1件以上。空配列は `SpecLintError` |
+| ② 触ってはいけない範囲 | `outOfScope[]` + `constraints[]` | `outOfScope` は1件以上。空配列はスキーマ違反（`validateSpec` では `SCHEMA_INVALID`）、SpecLint では `OOS_EMPTY`（error） |
 | ③ 迷ったときの優先順位 | `priorityRules[]` + `assumptions[]` + `openQuestions[]` | 「推測で補完しない」ルールを必須。blocking な未確定が残る限り finalize 不可 |
 
 ---
@@ -263,14 +270,14 @@ PM エージェントの出力は、次の3つが空だと「仕様に見える�
 | モノレポ | npm workspaces | 追加ツール不要（Node 同梱）。2〜3パッケージなら十分 |
 | ビルド | tsup（ESM + CJS + d.ts） | 設定が薄く、ライブラリ配布に必要なものが揃う |
 | テスト | Vitest | 速い。フェイクモデルで決定的に回す |
-| Lint / Format | Biome | 設定1ファイル。eslint/prettier の組み合わせでも可（実装時に確定） |
+| Lint / Format | Biome | 設定1ファイル（`biome.json`）。コアの `console` / `process` の使用もここで禁止する |
 | リリース | changesets + GitHub Actions | semver と CHANGELOG を自動化 |
 
 「Mastra などのオールインワンに乗らない」のは、乗った瞬間にフレームワークの抽象に設計が引っ張られ、**ハーネス（ループ・状態遷移・停止条件）を自分で磨けなくなる**ため。壊れるのはモデルではなく外側の制御だ、というのが実践知見の一致した結論でもある。
 
 ---
 
-## 8. リポジトリ構成（予定）
+## 8. リポジトリ構成
 
 ```
 kuroko/
@@ -282,7 +289,8 @@ kuroko/
 │   ├── package.md            # モノレポ構成・ビルド・配布・公開範囲
 │   ├── roadmap.md            # Phase 0〜3 と完了条件
 │   └── adr/                  # 設計判断の記録
-├── examples/                 # Phase 3
+├── examples/                 # ai-sdk-auto / ai-sdk-human / cli（パッケージを入れるだけで動く）
+├── scripts/                  # package-smoke.mjs / examples-smoke.mjs
 └── packages/
     ├── core/
     │   ├── package.json
@@ -299,7 +307,7 @@ kuroko/
     ├── cli/
     │   ├── package.json
     │   └── src/              # 引数解析・対話プロンプト・出力整形のみ
-    └── adapters/             # 将来: slack / github-issues / store-redis …
+    └── adapters/             # stdout（参照実装）。将来: slack / github / store-redis …
 ```
 
 ---
@@ -311,7 +319,12 @@ kuroko/
 | [docs/architecture.md](docs/architecture.md) | 各コンポーネントの責務と入出力境界、Zod スキーマ設計、状態機械、Human-in-the-Loop の停止条件、Eval / ルーブリック設計、CLI 仕様、パッケージ境界 |
 | [docs/package.md](docs/package.md) | モノレポ構成、`exports` / ESM・CJS / d.ts、ビルド、semver、公開範囲と供給網 |
 | [docs/roadmap.md](docs/roadmap.md) | Phase 0〜3 のスケジュール、各フェーズの完了条件、実装エージェントへの引き渡しルール |
+| [docs/release.md](docs/release.md) | リリース手順（版の決め方・タグ・publish 順・ドライラン・ロールバック）、公開範囲の判断、`1.0.0` を切らない理由と条件 |
 | [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成） |
+| [packages/core/README.md](packages/core/README.md) | `@kuroko/core` の使い方と API 一覧（公開シンボル全件） |
+| [packages/cli/README.md](packages/cli/README.md) | `@kuroko/cli` のコマンド・フラグ・終了コード |
+| [packages/adapters/README.md](packages/adapters/README.md) | アダプタ（Slack / GitHub Issue / 永続 Store など）の追加ガイド |
+| [examples/README.md](examples/README.md) | サンプルの動かし方（npm / tarball） |
 
 ---
 
@@ -324,18 +337,43 @@ kuroko/
 | **2 人間ゲート・評価・CLI** | 2週間 | suspend/resume、Eval 基盤、CLI 検証フロー | 再起動を挟んでゲート再開できる統合テスト、Golden 10件で採点が再現、CLI で一連が回る |
 | **3 配布** | 1週間 | ドキュメント・サンプル・リリース | 別プロジェクトから AI SDK 経由で example が動く。公開範囲の判断が済んでいる |
 
-詳細は [docs/roadmap.md](docs/roadmap.md)。Issue は Phase 順に並べてある。
+詳細と進捗は [docs/roadmap.md](docs/roadmap.md)。Phase 0〜2 は完了、Phase 3 は進行中。
 
 ---
 
 ## 11. 現状と公開範囲
 
-- 本リポジトリは **Public**（MIT で公開）。設計とタスク分解のみを置き、実装は別エージェントが Issue 単位で進める
-- パッケージは `@kuroko/core` / `@kuroko/cli`。npm の `kuroko` と `kuroko-cli` は既に他者が使用しているため、スコープ付きを使う（`@kuroko` の取得可否は Phase 3 までに確認）
-- npm 公共レジストリへの公開は決定済み。`@kuroko` スコープが使えない場合は `@iwasawahideto/*` に切り替えるかを Phase 3 で判断する
-- ライセンスとセキュリティ（`SECURITY.md` / Dependabot / CodeQL / シークレットスキャン / PII・プロンプトインジェクション対策）は [#9](https://github.com/iwasawahideto/kuroko/issues/9) で整備する
+### 実装状況
 
----
+| 対象 | 状態 |
+|---|---|
+| `@kuroko/core` | 実装済み: 公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・停止条件と人間ゲート（中断・再開・冪等・回答期限・監査ログ）・SpecLint・Markdown / JSON 整形・ルーブリック採点と Golden Dataset（`@kuroko/core/eval`）・AI SDK / インメモリのアダプタ・テスト用のフェイク |
+| `@kuroko/cli` | 実装済み: `kuroko spec` / `resume` / `score` / `validate`、対話ゲート、ファイルの `RunStore` による別プロセスからの再開 |
+| `packages/adapters/*` | 追加ガイドと参照実装（`stdout`。非公開）だけ。Slack / GitHub / 永続 Store は未実装 |
+| examples | `ai-sdk-auto` / `ai-sdk-human` / `cli`。CI（`examples-smoke`）で tarball から入れて動くことを確かめている |
+| 評価 | Golden Dataset は合成データ 13 件。実データ・実モデルでの評価と `baseline.json` はまだ |
+
+### 公開範囲
+
+- 本リポジトリは **Public**（MIT）。`@kuroko/core` / `@kuroko/cli` は **npm 公共レジストリに公開する**と決めた（2026-12-13。判断の記録は [docs/release.md §7](docs/release.md#7-公開範囲の判断記録)）
+- npm の `kuroko` / `kuroko-cli` は他者が使用済みのため、スコープ付きの名前を使う。`@kuroko` スコープ（npm の Organization）は**まだ取得していない**。取得と Trusted Publisher の登録が済むまで publish できない（[docs/release.md §1](docs/release.md#1-前提所有者の作業済むまで-publish-できない)）
+- `1.0.0` はまだ切らない（[docs/release.md §8](docs/release.md#8-100-の判断メモ)）
+
+### いまの入れ方（tarball）
+
+npm に公開されるまでは tarball で配る。GitHub Release の添付ファイル（`kuroko-core-<版>.tgz` / `kuroko-cli-<版>.tgz`）を使うか、リポジトリで作る。
+
+```bash
+# tarball を作る（リポジトリで）
+npm ci && npm run build
+npm pack --workspace=packages/core --workspace=packages/cli --pack-destination ./tarballs
+
+# 使う側のプロジェクトで
+npm install ./tarballs/kuroko-core-<版>.tgz zod                    # ライブラリとして
+npm install ./tarballs/kuroko-core-<版>.tgz ./tarballs/kuroko-cli-<版>.tgz ai @ai-sdk/anthropic   # CLI も（cli は core に依存するので両方）
+```
+
+サンプルを tarball で動かす手順は [examples/README.md](examples/README.md)。
 
 ## 12. 参考にした実践知見
 
