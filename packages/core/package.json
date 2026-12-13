@@ -93,12 +93,14 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:integration": "vitest run --config vitest.integration.config.ts",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "eval": "tsx scripts/eval.mts"
   },
   "devDependencies": {
     "@ai-sdk/anthropic": "^2.0.117",
     "@vitest/coverage-v8": "^4.1.0",
     "ai": "^5.0.296",
+    "tsx": "^4.23.15",
     "zod": "^4.0.0"
   }
 }
