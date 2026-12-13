@@ -1,6 +1,6 @@
 import type { Redactor } from '../ports'
 
-const REDACTION_LABELS = {
+export const REDACTION_LABELS = {
   email: '[EMAIL]',
   card: '[CARD]',
   phone: '[PHONE]',

@@ -197,20 +197,85 @@ describe('reviewGate', () => {
 })
 
 describe('detectRiskTerms', () => {
-  it('matches Japanese terms by substring and English terms by word', () => {
-    expect(detectRiskTerms(draft({ title: '退会時のデータ削除' }), triage())).toEqual([
-      '削除',
-      '退会',
+  const terms = (title: string) => detectRiskTerms(draft({ title }), triage())
+
+  it('matches Japanese terms by substring and English terms by stem', () => {
+    expect(terms('退会時のデータ削除')).toEqual(['削除', '退会'])
+    expect(terms('Add Okta SSO')).toEqual(['sso'])
+    expect(terms('We do not need social logins or deleted rows')).toEqual(['delete', 'login'])
+    expect(terms('Payments are charged twice and refunded late')).toEqual([
+      'charge',
+      'payment',
+      'refund',
     ])
-    expect(detectRiskTerms(draft({ title: 'Add Okta SSO' }), triage())).toEqual(['sso'])
-    expect(
-      detectRiskTerms(draft({ title: 'We do not need social logins or deleted rows' }), triage()),
-    ).toEqual([])
+    expect(terms('Reset passwords after users log in')).toEqual(['login', 'password'])
+  })
+
+  it.each([
+    ['請求書の送付先と料金', ['請求', '料金']],
+    ['解約とクレジットカードの登録', ['解約', 'クレジットカード']],
+    ['メールアドレスと電話番号と住所', ['メールアドレス', '電話番号', '住所']],
+    ['Change the subscription invoice and credit card', ['subscription', 'invoice', 'credit card']],
+    ['Let users cancel their account', ['cancel account']],
+    ['Export PII under GDPR as personal data', ['pii', 'gdpr', 'personal data']],
+    ['Add OAuth to the admin role', ['oauth', 'role', 'admin']],
+    ['Fix auth and authorization', ['auth']],
+  ])('picks up the billing, personal data and access vocabulary: %s', (title, expected) => {
+    expect(terms(title)).toEqual(expected)
+  })
+
+  it('does not take words that only start like a risk term', () => {
+    expect(terms('Show the author and the charger on the console')).toEqual([])
   })
 
   it('looks at the facts as well as the draft', () => {
     const facts = [{ id: 'F1', statement: '請求', evidence: [{ quote: '二重で課金されている' }] }]
-    expect(detectRiskTerms(draft(), triage({ facts }))).toEqual(['課金'])
+    expect(detectRiskTerms(draft(), triage({ facts }))).toEqual(['課金', '請求'])
+  })
+
+  it('treats redacted personal data in the facts as a risk', () => {
+    const facts = [
+      {
+        id: 'F1',
+        statement: '連絡先',
+        evidence: [{ quote: '[EMAIL] か [PHONE] に連絡してほしい' }],
+      },
+    ]
+    expect(detectRiskTerms(draft(), triage({ facts }))).toEqual(['[EMAIL]', '[PHONE]'])
+    expect(terms('Mask [CARD] in logs')).toEqual([])
+  })
+
+  it('looks at every text field of the draft', () => {
+    const base = draft()
+    expect(
+      detectRiskTerms(
+        draft({
+          priorityRules: [{ ...base.priorityRules[0], id: 'PR-1', when: '課金と速度がぶつかる' }],
+          assumptions: [
+            {
+              id: 'A1',
+              statement: '退会済みの利用者は対象外',
+              source: 'inferred',
+              riskIfWrong: 'low',
+              needsConfirmation: true,
+            },
+          ],
+          openQuestions: [{ id: 'Q1', question: '権限は誰が持つか', blocking: false }],
+          risks: [
+            {
+              id: 'R1',
+              statement: 'r',
+              likelihood: 'low',
+              impact: 'low',
+              mitigation: '返金で補う',
+            },
+          ],
+          dependencies: ['決済サービス'],
+          testPlan: [{ criterionId: 'AC-1', approach: 'パスワードを変えて確かめる' }],
+        } as Partial<SpecDraft>),
+        triage(),
+      ),
+    ).toEqual(['課金', '決済', '返金', '退会', '権限', 'パスワード'])
   })
 
   it('ignores the out-of-scope list', () => {

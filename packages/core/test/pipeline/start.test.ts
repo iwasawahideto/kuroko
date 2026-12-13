@@ -804,7 +804,7 @@ describe('cancel() and getRun()', () => {
 describe('start(): the synthetic feedback samples', () => {
   const expected: Record<string, { status: RunResult['status']; kind?: string }> = {
     'synthetic-01': { status: 'completed' },
-    'synthetic-02': { status: 'completed' },
+    'synthetic-02': { status: 'awaiting_human', kind: 'risk' },
     'synthetic-03': { status: 'completed' },
     'synthetic-04': { status: 'awaiting_human', kind: 'missing_info' },
     'synthetic-05': { status: 'awaiting_human', kind: 'missing_info' },

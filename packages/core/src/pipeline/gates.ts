@@ -8,6 +8,7 @@ import type {
   TriageResult,
   Unknown,
 } from '../contracts'
+import { REDACTION_LABELS } from '../privacy/redactor'
 
 export const APPROVE_OPTION_ID = 'approve'
 export const REVISE_OPTION_ID = 'revise'
@@ -15,12 +16,16 @@ export const LOW_CONFIDENCE_THRESHOLD = 0.6
 
 export type GateCandidate = Omit<HumanGate, 'schemaVersion' | 'id' | 'runId'>
 
-const RISK_TERMS = [
+const JA_RISK_TERMS = [
   '課金',
   '決済',
   '支払',
   '返金',
   '引き落とし',
+  '請求',
+  '解約',
+  '料金',
+  'クレジットカード',
   '削除',
   '退会',
   '権限',
@@ -28,47 +33,69 @@ const RISK_TERMS = [
   'ログイン',
   'パスワード',
   '個人情報',
-  'billing',
-  'payment',
-  'refund',
-  'delete',
-  'deletion',
-  'permission',
-  'permissions',
-  'authentication',
-  'login',
-  'sign in',
-  'sign-in',
-  'password',
-  'sso',
-  'single sign-on',
-  'personal data',
-  'personal information',
+  'メールアドレス',
+  '電話番号',
+  '住所',
 ]
 
-const ASCII_ONLY = /^[\x20-\x7e]+$/
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const EN_RISK_PATTERNS: readonly (readonly [string, RegExp])[] = [
+  ['billing', /\bbilling\b/],
+  ['charge', /\bcharg(?:e|ed|es|ing)\b/],
+  ['subscription', /\bsubscriptions?\b/],
+  ['invoice', /\binvoic\w*/],
+  ['credit card', /\bcredit[- ]?cards?\b/],
+  ['payment', /\bpayments?\b/],
+  ['refund', /\brefund\w*/],
+  [
+    'cancel account',
+    /\bcancel\w*\s+(?:(?:my|our|the|your|their|an?)\s+)?accounts?\b|\baccount\s+cancel\w*/,
+  ],
+  ['delete', /\bdelet\w*/],
+  ['pii', /\bpii\b/],
+  ['gdpr', /\bgdpr\b/],
+  ['personal data', /\bpersonal\s+(?:data|information)\b/],
+  ['oauth', /\boauth\w*/],
+  ['auth', /\bauth(?:n|z|enticat\w*|oriz\w*)?\b/],
+  ['role', /\broles?\b/],
+  ['admin', /\badmin\w*/],
+  ['permission', /\bpermissions?\b/],
+  ['login', /\blog-?ins?\b|\blog\s+in\b/],
+  ['sign-in', /\bsign[- ]?ins?\b/],
+  ['password', /\bpasswords?\b/],
+  ['sso', /\bsso\b|\bsingle\s+sign-on\b/],
+]
 
-const riskMatchers = RISK_TERMS.map((term): [string, (text: string) => boolean] => {
-  if (!ASCII_ONLY.test(term)) return [term, (text) => text.includes(term)]
-  const pattern = new RegExp(`\\b${escapeRegExp(term)}\\b`)
-  return [term, (text) => pattern.test(text)]
-})
+const REDACTED = Object.values(REDACTION_LABELS)
+
+const draftTexts = (draft: SpecDraft): string[] => [
+  draft.title,
+  draft.problemStatement,
+  ...draft.goals.map((g) => g.statement),
+  ...draft.acceptanceCriteria.flatMap((ac) => [
+    ac.given,
+    ac.when,
+    ac.then,
+    ...(ac.metric ? [ac.metric.name, ac.metric.window] : []),
+  ]),
+  ...draft.constraints.map((c) => c.statement),
+  ...draft.affectedAreas,
+  ...draft.priorityRules.flatMap((r) => [r.when, r.prefer, r.rationale]),
+  ...draft.assumptions.map((a) => a.statement),
+  ...draft.openQuestions.flatMap((q) => [q.question, ...(q.owner ? [q.owner] : [])]),
+  ...draft.risks.flatMap((r) => [r.statement, ...(r.mitigation ? [r.mitigation] : [])]),
+  ...draft.dependencies,
+  ...draft.testPlan.map((t) => t.approach),
+]
 
 export const detectRiskTerms = (draft: SpecDraft, triage: TriageResult): string[] => {
-  const text = [
-    draft.title,
-    draft.problemStatement,
-    ...draft.goals.map((g) => g.statement),
-    ...draft.acceptanceCriteria.flatMap((ac) => [ac.given, ac.when, ac.then]),
-    ...draft.constraints.map((c) => c.statement),
-    ...draft.affectedAreas,
-    ...triage.facts.flatMap((f) => [f.statement, ...f.evidence.map((e) => e.quote)]),
+  const factTexts = triage.facts.flatMap((f) => [f.statement, ...f.evidence.map((e) => e.quote)])
+  const text = [...draftTexts(draft), ...factTexts].join('\n').normalize('NFKC').toLowerCase()
+  const facts = factTexts.join('\n')
+  return [
+    ...JA_RISK_TERMS.filter((term) => text.includes(term)),
+    ...EN_RISK_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([label]) => label),
+    ...REDACTED.filter((label) => facts.includes(label)),
   ]
-    .join('\n')
-    .normalize('NFKC')
-    .toLowerCase()
-  return riskMatchers.filter(([, matches]) => matches(text)).map(([term]) => term)
 }
 
 type Messages = {
