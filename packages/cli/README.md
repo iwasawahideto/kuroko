@@ -12,7 +12,7 @@ npm install -g @kuroko/cli
 npx @kuroko/cli --help
 ```
 
-対応 Node.js: 20 以上
+対応 Node.js: 22 以上
 
 ## コマンド（予定）
 

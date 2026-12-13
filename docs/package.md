@@ -47,7 +47,7 @@ kuroko/                  private（ワークスペースルート）
   "name": "kuroko-monorepo",
   "private": true,
   "workspaces": ["packages/core", "packages/cli", "packages/adapters/*"],
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
@@ -142,7 +142,7 @@ kuroko/                  private（ワークスペースルート）
   "types": "./dist/index.d.cts",
   "files": ["dist", "README.md"],
   "sideEffects": false,
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "peerDependencies": { "zod": "^4.0.0", "ai": "^5.0.0 || ^6.0.0 || ^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
@@ -172,7 +172,7 @@ kuroko/                  private（ワークスペースルート）
   "type": "module",
   "bin": { "kuroko": "./dist/index.js" },
   "files": ["dist", "README.md"],
-  "engines": { "node": ">=20" },
+  "engines": { "node": ">=22" },
   "dependencies": { "@kuroko/core": "*" },
   "peerDependencies": { "ai": "^5.0.0 || ^6.0.0 || ^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
@@ -196,7 +196,7 @@ kuroko/                  private（ワークスペースルート）
 |---|---|
 | ツール | `tsup`（esbuild + `--dts`）。パッケージごとに `tsup.config.ts` |
 | 出力 | `dist/` に ESM（`.js`）/ CJS（`.cjs`）/ `.d.ts`（ESM 用）/ `.d.cts`（CJS 用）/ sourcemap |
-| 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node20`, `sourcemap: true`, `treeshake: true`） |
+| 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node22`, `sourcemap: true`, `treeshake: true`） |
 | 型チェック | `tsc --noEmit`（`tsconfig.base.json` を継承。`strict`, `noUncheckedIndexedAccess`） |
 | 検証 | `npm pack --dry-run` で同梱物を確認（`dist` と README のみ） |
 | サイズ予算 | core（zod 除く）< 30 kB gzip。超えたら依存追加を見直す |
@@ -305,11 +305,11 @@ kuroko validate --spec spec.json
 |---|---|---|
 | `ci` | `npm ci` → `lint` → `typecheck` → `test` → `build` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
 | `boundaries` | 依存方向の検査（`npm run boundaries`: dependency-cruiser + コア純度チェック）と、違反フィクスチャで fail することのテスト（`tests/boundaries.test.ts`）。Node 24 | PR / main |
-| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 20 / 22 / 24 のマトリクス | PR / main |
+| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、main との差分を PR コメント。閾値割れで fail | PR（Phase 2 以降） |
 | `release` | changesets のリリース PR を main にマージしたら publish（A/B の範囲、core → cli） | main |
 
-開発ツール（dependency-cruiser など）は Node 22 以上を要求するため、`ci` / `boundaries` は Node 24（`mise.toml` と同じ）で回し、利用者側の動作範囲（`engines.node >= 20`）は `package-smoke` のマトリクスで確認する。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
+開発ツール（dependency-cruiser など）は Node 22 以上を要求するため、`ci` / `boundaries` は Node 24（`mise.toml` と同じ）で回し、利用者側の動作範囲（`engines.node >= 22`）は `package-smoke` のマトリクスで確認する。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
 
 `package-smoke` は「ビルドは通ったが配布物が壊れている」を防ぐため必須（`exports` の typo、d.ts の欠落、CJS での `require` 失敗、CLI の bin 欠落を検出）。
 
