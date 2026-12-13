@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Thin CLI adapter for @kuroko/core: run the intake → spec → human gate flow from a file or stdin",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iwasawahideto/kuroko.git",
+    "directory": "packages/cli"
+  },
+  "bugs": {
+    "url": "https://github.com/iwasawahideto/kuroko/issues"
+  },
+  "homepage": "https://github.com/iwasawahideto/kuroko/tree/main/packages/cli#readme",
   "type": "module",
   "bin": {
     "kuroko": "./dist/index.js"
