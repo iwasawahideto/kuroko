@@ -39,15 +39,15 @@ kuroko/                  private（ワークスペースルート）
 
 - **npm workspaces**（Node 同梱。pnpm は追加ツールが要るため、2〜4パッケージ規模では過剰）
 - ルートは `private: true`。公開するのは `packages/*` のみ
-- 依存の参照は `"@kuroko/core": "*"`（npm が同一ワークスペースへリンクする）。changesets がリリース時に実バージョンへ更新する
+- 依存の参照は `"@kuroko/core": "^0.0.0"` のように現在のコアのバージョンを含む範囲で書く（範囲を満たすので npm が同一ワークスペースへリンクする）。`changeset version` が fixed グループのバージョンに合わせてこの範囲を更新する（例: `^0.0.0` → `^0.1.0`）。`"*"` は changesets が書き換えず、そのまま公開されると任意のコアを受け入れてしまうため使わない
 - ルートのスクリプトは全ワークスペースへ委譲する
 
 ```json
 {
   "name": "kuroko-monorepo",
   "private": true,
-  "workspaces": ["packages/*", "packages/adapters/*"],
-  "engines": { "node": ">=20" },
+  "workspaces": ["packages/core", "packages/cli", "packages/adapters/*"],
+  "engines": { "node": ">=22" },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
@@ -63,6 +63,8 @@ kuroko/                  private（ワークスペースルート）
 
 `packages/adapters/*` は空のうちは workspace glob に一致しないが、追加時にそのまま拾える。
 
+`core` と `cli` を glob（`packages/*`）ではなく明示で並べるのは、`npm run <script> --workspaces` が `workspaces` の展開順に実行され、glob だとアルファベット順（`cli` → `core`）になるため。
+
 ---
 
 ## 3. core（`@kuroko/core`）
@@ -76,46 +78,73 @@ kuroko/                  private（ワークスペースルート）
   "type": "module",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./adapters/ai-sdk": {
-      "types": "./dist/adapters/ai-sdk/index.d.ts",
-      "import": "./dist/adapters/ai-sdk/index.js",
-      "require": "./dist/adapters/ai-sdk/index.cjs"
+      "import": {
+        "types": "./dist/adapters/ai-sdk/index.d.ts",
+        "default": "./dist/adapters/ai-sdk/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/ai-sdk/index.d.cts",
+        "default": "./dist/adapters/ai-sdk/index.cjs"
+      }
     },
     "./adapters/memory": {
-      "types": "./dist/adapters/memory/index.d.ts",
-      "import": "./dist/adapters/memory/index.js",
-      "require": "./dist/adapters/memory/index.cjs"
+      "import": {
+        "types": "./dist/adapters/memory/index.d.ts",
+        "default": "./dist/adapters/memory/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/memory/index.d.cts",
+        "default": "./dist/adapters/memory/index.cjs"
+      }
     },
     "./eval": {
-      "types": "./dist/eval/index.d.ts",
-      "import": "./dist/eval/index.js",
-      "require": "./dist/eval/index.cjs"
+      "import": {
+        "types": "./dist/eval/index.d.ts",
+        "default": "./dist/eval/index.js"
+      },
+      "require": {
+        "types": "./dist/eval/index.d.cts",
+        "default": "./dist/eval/index.cjs"
+      }
     },
     "./testing": {
-      "types": "./dist/testing/index.d.ts",
-      "import": "./dist/testing/index.js",
-      "require": "./dist/testing/index.cjs"
+      "import": {
+        "types": "./dist/testing/index.d.ts",
+        "default": "./dist/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/testing/index.d.cts",
+        "default": "./dist/testing/index.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/index.d.cts",
   "files": ["dist", "README.md"],
   "sideEffects": false,
-  "engines": { "node": ">=20" },
-  "peerDependencies": { "zod": "^4.0.0", "ai": ">=5.0.0" },
+  "engines": { "node": ">=22" },
+  "peerDependencies": { "zod": "^4.0.0", "ai": "^5.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
 ```
 
 ルール:
 
-- `types` は必ず各条件の**先頭**に置く（`node16` / `bundler` の解決で型が外れないように）
+- `exports` は `import` / `require` で条件を分け、それぞれに `types` → `default` の順で置く。`type: module` のパッケージで `types` を `.d.ts` 1本にすると、CJS 側（`node16` の `require`）が ESM の型を読んでしまう（[Masquerading as ESM](https://github.com/arethetypeswrong/arethetypeswrong.github.io/blob/main/docs/problems/FalseESM.md)）。tsup が出す `.d.cts` を `require` 側に当てる
+- `exports` を読まない `moduleResolution: node10` はサポート外（§8）。ルートの `main` / `module` / `types` は `exports` 非対応ツール向けの併記で、`types` は `main`（CJS）に揃えて `.d.cts` を指す
+- 配布物の型は `@arethetypeswrong/cli`（`npm run attw`、`--profile node16`）で、全エントリが `node16`（CJS・ESM）/ `bundler` で問題なしであることを確認する
 - `exports` にないパスは解決させない（ディープインポート禁止）
 - `./package.json` を公開する（ツールがバージョンを読むため）
 - `bin` は**置かない**（CLI は別パッケージ）
@@ -135,9 +164,9 @@ kuroko/                  private（ワークスペースルート）
   "type": "module",
   "bin": { "kuroko": "./dist/index.js" },
   "files": ["dist", "README.md"],
-  "engines": { "node": ">=20" },
-  "dependencies": { "@kuroko/core": "*" },
-  "peerDependencies": { "ai": ">=5.0.0" },
+  "engines": { "node": ">=22" },
+  "dependencies": { "@kuroko/core": "^0.0.0" },
+  "peerDependencies": { "ai": "^5.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
 ```
@@ -158,15 +187,16 @@ kuroko/                  private（ワークスペースルート）
 | 項目 | 設計 |
 |---|---|
 | ツール | `tsup`（esbuild + `--dts`）。パッケージごとに `tsup.config.ts` |
-| 出力 | `dist/` に ESM（`.js`）/ CJS（`.cjs`）/ `.d.ts` / sourcemap |
-| 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node20`, `sourcemap: true`, `treeshake: true`） |
+| 出力 | `dist/` に ESM（`.js`）/ CJS（`.cjs`）/ `.d.ts`（ESM 用）/ `.d.cts`（CJS 用）/ sourcemap |
+| 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node22`, `sourcemap: true`, `treeshake: true`） |
 | 型チェック | `tsc --noEmit`（`tsconfig.base.json` を継承。`strict`, `noUncheckedIndexedAccess`） |
 | 検証 | `npm pack --dry-run` で同梱物を確認（`dist` と README のみ） |
 | サイズ予算 | core（zod 除く）< 30 kB gzip。超えたら依存追加を見直す |
 
 - `postinstall` などの install 時スクリプトは**持たない**
 - ルートからのビルドは core → cli の順（`npm run build --workspaces` は定義順に実行されるため、`packages` の並びを core, cli にする）
-- テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（子プロセスで実行）
+- cli は `@kuroko/core` を利用者と同じく `exports` 経由で core の `dist` から解決する（tsconfig の `paths` や Vitest の alias で core の `src` を直接見ない）。そのため `build` を `typecheck` / `test` より先に実行する
+- テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（標準出力・標準エラーを注入してプロセス内で実行し、終了コードを検証する）。配布物の CLI を子プロセスで動かす確認は `package-smoke` が担う
 
 ---
 
@@ -183,14 +213,14 @@ changesets 設定の要点:
 ```json
 {
   "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
-  "access": "restricted",
+  "access": "public",
   "baseBranch": "main",
   "fixed": [["@kuroko/core", "@kuroko/cli"]],
   "updateInternalDependencies": "patch"
 }
 ```
 
-`access: "restricted"` は GitHub Packages / 非公開前提。npm 公共公開が承認されたら `public` に変える（その時点で再判断）。
+`access: "public"` は npm 公共レジストリでの公開（§7 の D、#9 で決定済み）に合わせたもの。スコープ付きパッケージは既定が restricted のため、明示しないと公開できない。
 
 ---
 
@@ -212,7 +242,7 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 
 - A を既定にする理由: import 名（`@kuroko/core`）を変えずに配れる。モノレポのサブディレクトリ指定（B）は npm のバージョンによって挙動が違うため、Phase 3 で実機確認する
 - C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
-- D に向けた追加作業（#9）: `@kuroko` スコープ（npm 組織）の取得可否の確認、`LICENSE`（MIT）の同梱、README の公開向け校正、`access: "public"`、Trusted Publishing + provenance、初回 publish は取り消せない前提での最終確認
+- D に向けた追加作業（#9）: `@kuroko` スコープ（npm 組織）の取得可否の確認、`LICENSE`（MIT）の同梱、README の公開向け校正、`access: "public"`（changesets 設定は #1 で反映済み）、Trusted Publishing + provenance、初回 publish は取り消せない前提での最終確認
 - どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
 
 `.npmrc`（B の場合、リポジトリには置かず利用者側で設定）:
@@ -266,11 +296,13 @@ kuroko validate --spec spec.json
 
 | ジョブ | 内容 | トリガ |
 |---|---|---|
-| `ci` | `npm ci` → `lint` → `typecheck` → `test` → `build` → `npm pack --dry-run`（core / cli） | PR / main |
-| `boundaries` | 依存方向の検査（core が他パッケージを import しない、cli が内部パスを import しない） | PR / main |
-| `package-smoke` | core の tarball を作り、別ディレクトリの ESM/CJS サンプルから import して実行。CLI の tarball を `npx` 相当で実行 | PR / main |
+| `ci` | `npm ci` → `lint` → `build` → `typecheck` → `test` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
+| `boundaries` | `npm run boundaries`: dependency-cruiser による依存方向の検査と、`tests/boundaries.test.ts`（違反フィクスチャで dependency-cruiser と Biome のコア純度ルールが fail すること・誤検知しないこと、core に `bin` がないこと）。Node 24 | PR / main |
+| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、main との差分を PR コメント。閾値割れで fail | PR（Phase 2 以降） |
 | `release` | changesets のリリース PR を main にマージしたら publish（A/B の範囲、core → cli） | main |
+
+開発ツール（dependency-cruiser など）は Node 22 以上を要求するため、`ci` / `boundaries` は Node 24（`mise.toml` と同じ）で回し、利用者側の動作範囲（`engines.node >= 22`）は `package-smoke` のマトリクスで確認する。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
 
 `package-smoke` は「ビルドは通ったが配布物が壊れている」を防ぐため必須（`exports` の typo、d.ts の欠落、CJS での `require` 失敗、CLI の bin 欠落を検出）。
 
@@ -292,6 +324,6 @@ kuroko validate --spec spec.json
 |---|---|---|---|
 | 1 | ライセンス | **MIT**（#9 で `LICENSE` と各 package.json を整備） | 決定済み |
 | 2 | `@kuroko` スコープの取得可否 | npm の `kuroko` / `kuroko-cli` は既に使用済み。`@kuroko` が使えなければ `@iwasawahideto/*` へ切り替え | Phase 3 の公開前 |
-| 3 | `ai` の対応バージョン範囲 | Phase 0 で実機確認して確定 | Phase 0 |
+| 3 | `ai` の対応バージョン範囲 | 当面は `^5.0.0`（Phase 0 で `zod@4` と入れて `npm ls` で peer の整合のみ確認）。6 / 7 系はインストール上の整合は取れるが、`generateObject` の API 互換は未確認のため含めない | #3 でアダプタ実装時に各 major の API 互換を確認してから広げる |
 | 4 | CLI の公開範囲 | core と同じく公開（`@kuroko/cli`）。まずは tarball で検証 | Phase 3 |
 | 5 | adapters の分割単位 | 1サービス1パッケージ | 最初のアダプタ追加時 |

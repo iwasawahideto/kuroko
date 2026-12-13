@@ -63,6 +63,7 @@ kuroko/
     ├── cli/                      # ← 「@kuroko/cli」。コアの一利用者
     │   ├── src/
     │   │   ├── index.ts          # エントリ（bin）
+    │   │   ├── run.ts            # コマンドの振り分け・ヘルプ・終了コード
     │   │   ├── args.ts           # 引数解析
     │   │   ├── input.ts          # stdin / ファイル / 文字列の読み込み
     │   │   ├── gate.ts           # 人間ゲートの対話プロンプト
@@ -84,7 +85,7 @@ cli   ←  adapters/*   （原則なし。必要になったら ADR）
 |---|---|---|
 | `core` は他パッケージを import しない | コアを純粋に保ち、配布物を軽くする | `dependency-cruiser` または ESLint `no-restricted-imports` |
 | `cli` / `adapters` は `@kuroko/core` の公開パス（`exports`）だけを import する | 内部構造への依存を防ぐ | 同上（`@kuroko/core/dist/*` と `/src/*` を禁止） |
-| コアに `process.stdin` / `console` / `bin` を置かない | CLI・実行環境の都合を持ち込まない | grep + lint ルール |
+| コアに `process.stdin` / `console` / `bin` を置かない | CLI・実行環境の都合を持ち込まない | Biome（`packages/core/src` の override で `noConsole` / `noProcessGlobal` / `noRestrictedImports`）+ `bin` はテスト |
 | `core` の package.json に `bin` を置かない | CLI は別パッケージ | package.json レビュー |
 
 コア内部の依存方向は常に `contracts ← ports ← pipeline ← agents`。`agents` が `adapters` を import してはならない。

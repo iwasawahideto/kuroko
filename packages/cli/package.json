@@ -13,13 +13,13 @@
     "LICENSE"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "dependencies": {
-    "@kuroko/core": "*"
+    "@kuroko/core": "^0.0.0"
   },
   "peerDependencies": {
-    "ai": ">=5.0.0"
+    "ai": "^5.0.0"
   },
   "peerDependenciesMeta": {
     "ai": {

@@ -16,32 +16,57 @@
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
+  "types": "./dist/index.d.cts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     },
     "./adapters/ai-sdk": {
-      "types": "./dist/adapters/ai-sdk/index.d.ts",
-      "import": "./dist/adapters/ai-sdk/index.js",
-      "require": "./dist/adapters/ai-sdk/index.cjs"
+      "import": {
+        "types": "./dist/adapters/ai-sdk/index.d.ts",
+        "default": "./dist/adapters/ai-sdk/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/ai-sdk/index.d.cts",
+        "default": "./dist/adapters/ai-sdk/index.cjs"
+      }
     },
     "./adapters/memory": {
-      "types": "./dist/adapters/memory/index.d.ts",
-      "import": "./dist/adapters/memory/index.js",
-      "require": "./dist/adapters/memory/index.cjs"
+      "import": {
+        "types": "./dist/adapters/memory/index.d.ts",
+        "default": "./dist/adapters/memory/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/memory/index.d.cts",
+        "default": "./dist/adapters/memory/index.cjs"
+      }
     },
     "./eval": {
-      "types": "./dist/eval/index.d.ts",
-      "import": "./dist/eval/index.js",
-      "require": "./dist/eval/index.cjs"
+      "import": {
+        "types": "./dist/eval/index.d.ts",
+        "default": "./dist/eval/index.js"
+      },
+      "require": {
+        "types": "./dist/eval/index.d.cts",
+        "default": "./dist/eval/index.cjs"
+      }
     },
     "./testing": {
-      "types": "./dist/testing/index.d.ts",
-      "import": "./dist/testing/index.js",
-      "require": "./dist/testing/index.cjs"
+      "import": {
+        "types": "./dist/testing/index.d.ts",
+        "default": "./dist/testing/index.js"
+      },
+      "require": {
+        "types": "./dist/testing/index.d.cts",
+        "default": "./dist/testing/index.cjs"
+      }
     },
     "./package.json": "./package.json"
   },
@@ -52,11 +77,11 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "peerDependencies": {
     "zod": "^4.0.0",
-    "ai": ">=5.0.0"
+    "ai": "^5.0.0"
   },
   "peerDependenciesMeta": {
     "ai": {
@@ -67,5 +92,8 @@
     "build": "tsup",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "zod": "^4.0.0"
   }
 }

@@ -1,4 +1,10 @@
 {
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
@@ -16,6 +22,34 @@
     }
   },
   "files": {
-    "ignore": ["dist", "node_modules", "coverage", "test/golden/*.jsonl"]
-  }
+    "includes": ["**", "!**/test/golden/**/*.jsonl", "!**/*.md", "!tests/fixtures"]
+  },
+  "overrides": [
+    {
+      "includes": ["packages/core/src/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConsole": "error"
+          },
+          "correctness": {
+            "noProcessGlobal": "error"
+          },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:process": "Core must not depend on the process. Receive input and environment from the caller.",
+                  "process": "Core must not depend on the process. Receive input and environment from the caller.",
+                  "node:console": "Core must not write to the console. Use the injected Logger.",
+                  "console": "Core must not write to the console. Use the injected Logger."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }
