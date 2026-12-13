@@ -86,9 +86,13 @@ kuroko/
     │   │   ├── index.ts          # エントリ（bin）
     │   │   ├── run.ts            # コマンドの振り分け・ヘルプ・終了コード
     │   │   ├── args.ts           # 引数解析
-    │   │   ├── input.ts          # stdin / ファイル / 文字列の読み込み
-    │   │   ├── gate.ts           # 人間ゲートの対話プロンプト
-    │   │   └── output.ts         # JSON / Markdown / レポート整形
+    │   │   ├── commands.ts       # spec / resume / score / validate の本体（コアの公開 API を呼ぶだけ）
+    │   │   ├── input.ts          # stdin / ファイルの読み込み（UTF-8・BOM 除去・空と 20,000 文字超の検査）
+    │   │   ├── model.ts          # --model / KUROKO_MODEL の provider:model を ModelPort にする
+    │   │   ├── gate.ts           # 人間ゲートの対話プロンプト（node:readline/promises）
+    │   │   ├── output.ts         # 出力先の決定と書き出し（整形はコアの format*）・stderr の表示
+    │   │   ├── store.ts          # ファイルの RunStore（1 run = 1 JSON、ロックファイルで不可分）
+    │   │   └── io.ts             # 終了コード・CliError・入出力の型
     │   └── package.json
     └── adapters/                 # ← 将来枠（まだ空。README のみ）
         └── (slack / github-issues / store-redis …)
@@ -864,7 +868,7 @@ core は ESM と CJS の両方を配布するため、両方が読み込まれ�
 | `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。プロバイダが再試行までの時間を指定した場合は `retryAfterMs` に入れる（任意）。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す |
 | `version_conflict` | `RunStore.create()` で同じ `id` がある、`RunStore.save()` で `expectedVersion` が一致しない（アダプタが投げる）。`resume()` で、適用済みのゲートに異なる決定を送った・決まらずに閉じたゲートや終了した run に決定を送った・確定の保存が2回競合した（§5.4・§4.6）。`expire()` でゲートで止まっていない途中の状態の run を渡した |
 | `run_not_found` | `getRun()` / `cancel()` / `resume()` / `expire()` に存在しない `runId` を渡した。`RunStore.appendEvent()` で run がない（`inMemoryStore`） |
-| `not_implemented` | コアには現在これを投げる API はない（CLI の未実装コマンドが使う） |
+| `not_implemented` | 現在これを投げる API はない（コアにも CLI にもない） |
 
 ### 6.2 ポート定義
 
@@ -889,7 +893,7 @@ interface RunStore {
   list(filter?: { status?: RunStatus; since?: string }): Promise<RunSnapshot[]>
 }
 
-type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; signal?: AbortSignal }) => Promise<HumanDecisionInit | undefined>
+type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; draft?: SpecDraft; signal?: AbortSignal }) => Promise<HumanDecisionInit | undefined>
 // 返した決定はその場で記録して適用する（resume() と同じ。§4.6）。undefined を返すと何も記録せずに保留する（§4.5）
 // gate は複製を渡す（ハンドラが書き換えても run には影響しない）
 
@@ -903,6 +907,8 @@ interface Clock { now(): Date; sleep?(ms: number, signal?: AbortSignal): Promise
 interface IdGenerator { next(): string }              // §4.2 不変条件6。run・ゲート・イベントの ID
 interface Redactor { redact(text: string): string | Promise<string> }   // 保存・ログ前の PII 除去。外部サービスで判定する実装のため非同期も可
 ```
+
+`HumanGateHandler` の `ctx.draft` は、ゲートを開いた時点の草案の複製（Intake 段階の `needs_input` のゲートにはない）。ハンドラが自動で決めてよいかを判断するのに使う（`autoApprove()` の §6.3）。
 
 `ModelPort` の失敗の伝え方: 一時的な失敗は `KurokoError('model_unavailable')`（`Retry-After` などで待ち時間が分かれば `{ retryAfterMs }` を添える）、構造化出力の不正は `KurokoError('invalid_model_output')` で投げる。それ以外の例外（認証エラーなど）はリトライせずそのまま呼び出し側へ伝わる。コアは戻り値の `object` も必ず Zod で検証する（アダプタの検証を信用しない）。
 
@@ -947,7 +953,7 @@ interface GateTimeoutConfig {
 
 - `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@5 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError` を `invalid_model_output`、`isRetryable === true` を持つ `Error`（`APICallError` の 429・5xx、ゲートウェイの `GatewayError` など。クラスではなく構造で判定する）と `TimeoutError` を `model_unavailable` に変換する。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateObject` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateObject` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）。429 などの応答ヘッダに `retry-after-ms` または `retry-after`（秒数か HTTP 日付）があれば、ミリ秒に直して `KurokoError` の `retryAfterMs` に入れる。公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
 - `adapters/memory`（core 同梱・サブパス公開）: `inMemoryStore()`。テスト・ローカル実行用で、プロセス内の `Map` に保存し永続化しない（README に明記）。上の `RunStore` の責務どおりに動く（`create` の重複と `version !== 1`・`save` の版の不一致と `snapshot.version !== expectedVersion + 1` は `version_conflict`、`appendEvent` は `seq` が次の連番でなければ `version_conflict` で版は変えず、`save` は `events` を無視する）。出し入れのたびに `structuredClone` で複製し、呼び出し側とオブジェクトを共有しない。`list({ since })` は `updatedAt` が `since` 以降の run を返す（`since` が日時として読めなければ `KurokoError('invalid_input')`）
-- `testing`（core 同梱・サブパス公開）: `createFakeModel()` と、テスト用のゲートハンドラ `autoApprove()`。`autoApprove()` は推奨の選択肢を `choose` する（`decidedBy: 'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）は選ばずに `undefined` を返す（§7.1 の「`risk` は自動選択しない」）。`resume()` の後に開いたゲートでも同じように振る舞う
+- `testing`（core 同梱・サブパス公開）: `createFakeModel()` と、テスト用のゲートハンドラ `autoApprove()`。`autoApprove()` は推奨の選択肢を `choose` する（`decidedBy: 'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）は選ばずに `undefined` を返す（§7.1 の「`risk` は自動選択しない」）。推奨が `approve` で、`ctx.draft` に `inferred` かつ `needsConfirmation: true` の仮定があるゲートも選ばない（§7.2 の期限切れの自動決定と同じ除外。判定は `pipeline/gates.ts` の `approveNeedsHuman()` を共有する。`approve` は仮定を「関係者が確認した」ものに替えるため、自動では人間の確認の代わりにならない）。`resume()` の後に開いたゲートでも同じように振る舞う
 - `packages/cli`（別パッケージ）: 対話ゲートとファイル入出力。§6.4
 - 将来 `packages/adapters/*`: Slack 承認、GitHub Issue 起票、Redis/Postgres / ファイルの Store。**コアのポートを実装するだけ**で追加でき、コア側の変更を必要としない。別プロセスでの再開の統合テストでは、テスト専用のファイル Store（`packages/core/test/file-store.ts`。1 run を1つの JSON に置き、`RunStore` の契約テストを通す）を使っている。プロセスを跨いだ同時書き込みのロック（`save` の比較と置き換えを不可分にする）を持たないため、アダプタとしては公開していない
 
@@ -958,27 +964,36 @@ CLI は「開発中・手元検証用の薄いアダプター」。コアの公�
 #### コマンド
 
 ```bash
-kuroko spec --in <file|-> [--out <file>] [--format json|markdown|both]
+kuroko spec --in <file|-> [--out <path>] [--format json|markdown|both]
                   [--interactive | --non-interactive] [--yes-recommended]
-                  [--rubric <file>] [--store <dir>] [--max-gates <n>]
-kuroko score --spec <file> [--rubric <file>] [--out <file>]
-kuroko validate --spec <file>
-kuroko resume --run <id> --gate <id> --decision <json|->
+                  [--rubric <file>] [--store <dir>] [--max-gates <n>] [--model <provider:model>]
+kuroko score --spec <file|-> [--in <file|->] [--rubric <file>] [--out <file>] [--model <provider:model>]
+kuroko validate --spec <file|->
+kuroko resume --run <id> --gate <id> --decision <json|-> [--in <file|->] [spec と同じ出力・ゲート・モデルのオプション]
 ```
 
-`resume` で `needs_input` のゲートに回答するときは、原文を保存していないため `--in` で元のフィードバックも渡す（§4.6）。
+`resume` で `needs_input` のゲートに回答するときは、原文を保存していないため `--in` で元のフィードバックも渡す（§4.6）。`resume` の後に新しいゲートが開いたら `spec` と同じように扱う。
 
 | フラグ | 既定 | 意味 |
 |---|---|---|
-| `--in` | 必須 | フィードバックのファイル。`-` は標準入力 |
-| `--out` | 標準出力 | 出力先。`--interactive` 時は確認のうえ上書き |
-| `--format` | `both` | JSON（Spec）/ Markdown（人間向け要約）/ 両方 |
-| `--interactive` | TTY なら true | ゲートを対話で提示する |
-| `--non-interactive` | — | ゲートを開かず、blocking があれば exit 3 で終了 |
-| `--yes-recommended` | false | ゲートで推奨選択肢を自動選択（**課金・削除・権限・個人情報の `risk` ゲートは対象外**） |
-| `--rubric` | 同梱 `default-v1` | 社内ルーブリック JSON |
-| `--store` | 一時ディレクトリ | `RunStore` の保存先（プロセスを跨いだ `resume` 用） |
+| `--in` | 必須 | フィードバックのファイル。`-` は標準入力。UTF-8 で読み、BOM を除く。空と 20,000 文字超（`FeedbackInput.text` の上限）は exit 2 |
+| `--out` | 標準出力 | 出力先。`--format both` はディレクトリ（既定はカレントディレクトリ）か接頭辞で、`spec.json` と `spec.md`（接頭辞なら `<prefix>.json` / `<prefix>.md`）を書く。`--interactive` 時は既存のファイルを上書きする前に確認する（モデルを呼ぶ前に確認し、断れば exit 2） |
+| `--format` | `both` | JSON（Spec。`formatSpecJson`）/ Markdown（`formatSpecMarkdown`）/ 両方 |
+| `--interactive` | 標準入力が TTY なら true | ゲートを対話で提示する。`--in -` で標準入力をデータに使ったときは `/dev/tty` から読む（モデルを呼ぶ前に開き、開けなければ exit 2） |
+| `--non-interactive` | — | ゲートを提示しない（`onHumanGate` は保留を返す）。blocking なゲートなら run を保存して exit 3。non-blocking なゲート（§4.5 の 8）は推奨で進める |
+| `--yes-recommended` | false | ゲートで推奨選択肢を自動選択（**課金・削除・権限・個人情報の `risk` ゲート、推奨のないゲート、確認が要る推測の前提（`inferred` かつ `needsConfirmation`）があるのに承認を推すゲートは対象外**。判定はコアの `autoApprove()` に任せる） |
+| `--rubric` | 同梱 `default-v1` | 社内ルーブリック JSON（`defineRubric()` で検証） |
+| `--store` | `<os.tmpdir()>/kuroko-<uid>/runs` | `RunStore` の保存先（プロセスを跨いだ `resume` 用。`spec` と `resume` の既定を同じにして、`--store` を省いても再開できるようにする）。共有の一時ディレクトリで他のユーザーに読まれないよう、既定はユーザーごとにし、使う前に所有者が自分で group / other の権限がないことを確かめる（違えば exit 2 で `--store` を促す。uid のない Windows は `<os.tmpdir()>/kuroko/runs` で検査しない） |
 | `--max-gates` | 3 | コアへ渡すゲート予算 |
+| `--model` | 環境変数 `KUROKO_MODEL` | `provider:model`。`spec` / `resume` / `score` で必須（なければ exit 2） |
+
+モデルの解決（`src/model.ts`）。CLI の依存は `@kuroko/core` と任意の peer `ai` だけで、プロバイダのパッケージは依存に入れない:
+
+- `fake:<file>`: 応答を並べた JSON 配列を `createFakeModel()`（`@kuroko/core/testing`）に渡す。子プロセスのテストと、モデルを呼ばない試行に使う
+- `gateway:<provider>/<model>`: AI Gateway のモデル ID `<provider>/<model>` をそのまま `createAiSdkModel()` に渡す。AI Gateway を使うのはこの明示のときだけ
+- それ以外: `@kuroko/core/adapters/ai-sdk` を動的に読み（`ai` がなければ exit 2）、`@ai-sdk/<provider>` の、パッケージ名を camelCase にした export（`anthropic` / `openai` / `google` …）でモデルを作る。パッケージがなければ `npm install @ai-sdk/<provider>` を促して exit 2、export がなければ exit 2。パッケージの有無は `ERR_MODULE_NOT_FOUND` のうちそのパッケージ自身を指すものだけで判定し、そのパッケージが依存するものが欠けているときは元のエラーをそのまま投げる
+
+コアへの設定: `redactor` は常に `createDefaultRedactor()`、`onHumanGate` は上の対話・自動選択・保留、`store` は CLI のファイル Store（`src/store.ts`。1 run を1つの `RunSnapshot` JSON に置き、`create` / `save` / `appendEvent` をロックファイル（`<run>.json.lock`、30 秒で stale とみなす）で不可分にする。ロックは最大 5 秒待って取れなければ `version_conflict`。古いロックは rename で退避してから取り直し、退避したものが新しければ戻す。待ち時間と stale の閾値は `fileRunStore(dir, { lockTimeoutMs, staleMs })` で差し替えられる。コアの `RunStore` 契約テストと同じ内容を `packages/cli/test/run-store-contract.ts` で通す）。`spec` / `resume` は確定後に `agent.score()` で採点し、要約に載せる（採点に失敗しても Spec は出力済みなので exit 0）。
 
 #### 対話の流れ
 
@@ -986,32 +1001,46 @@ kuroko resume --run <id> --gate <id> --decision <json|->
 $ kuroko spec --in feedback.md
 ✔ Intake 完了: 事実 6 / 課題 2 / 不明点 1
 
-? 通知手段を決めると実装が確定します（推奨: A）
-  ❯ A) アプリ内通知 — 実装1日・既存基盤あり
-    B) メール通知 — 配信基盤の追加が必要・3日
-    C) その他（自由記述）
+? 通知手段の方針 [decision]
+  通知手段を決めると実装が確定します
 
-✔ 決定: A（あなた）
-✔ Spec を確定しました（AC 5件 / 非対象 3件 / 優先ルール 4件）
+  質問: 通知手段はどれにしますか？
+  根拠:
+    - F2: 「通知が来なくて気づけない」
+  選択肢:
+    1) アプリ内通知 — 実装1日・既存基盤あり （推奨）
+    2) メール通知 — 配信基盤の追加が必要・3日
+    o) その他（自由記述）
+    s) 保留（中断して、後で kuroko resume で再開する）
+選んでください [1-2, o, s]: 1
+✔ 決定: 1) アプリ内通知
 → spec.json, spec.md を書き出しました
+✔ Spec を確定しました: AC 5件 / 非対象 3件 / 優先ルール 4件 / スコア 0.86（合格, default-v1）
 ```
+
+- ゲートの表示・プロンプト・進捗・要約はすべて stderr。stdout には成果物（Spec / `EvalScore`）だけを出す。最後の行は要約（完了なら AC・非対象・優先ルールの件数とスコア、止まったら run と gate の ID）
+- 根拠はゲートの `evidence`（事実 ID）を `getRun()` の `triage.facts` の引用に引き直して出す。推奨は選択肢に「（推奨）」を付けるだけで、選択肢の帰結（`consequences`）と別に理由の行は出さない
+- `o` は `answer`、`s` と入力の終わり（EOF）は保留（`undefined`）。保留・非対話で止まったら、ゲートの `contextSummary`・質問・選択肢と、`kuroko resume ...`（`--store`、`needs_input` なら `--in`、元の `--format` / `--out` / `--rubric` / `--max-gates` / `--model` を含む）を stderr に出して exit 3。`--decision` は `'{"type":"choose","optionId":"<選択肢の ID>"}'` のようなひな形にし、推奨の選択肢を埋めない（コピーして実行するだけで推奨が人間の決定として記録されないようにする）
+- `resume` で決定が受け付けられないとき、`--in` を渡すよう促すのは run が `needs_input` のときだけ。それ以外はコアのエラー（`invalid_input: ...`）をそのまま出す
+- 色は stderr が TTY のときだけ ANSI で付ける（`NO_COLOR` で無効）。ゲートを stderr に出すため、判定には `process.stdout.isTTY` ではなく `process.stderr.isTTY` を使う
 
 #### 終了コード
 
 | コード | 意味 |
 |---|---|
-| 0 | 完了（Spec 出力） |
-| 2 | 引数・入力ファイルの誤り |
-| 3 | 人間の判断待ち（`--non-interactive` で blocking ゲートが開いた） |
-| 4 | 検証エラー（`validate` の error、または `SpecLint` の error） |
-| 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過） |
+| 0 | 完了（Spec 出力。`validate` は有効、`score` は採点できた。合否は問わない） |
+| 2 | 引数・入力ファイルの誤り（モデル未指定・`ai` / `@ai-sdk/<provider>` 未導入・ルーブリック不正・保存先の権限が広い・対話に使える端末がない・`resume` の run / gate / 決定 / `--in` の誤り（`invalid_input` / `invalid_human_decision` / `run_not_found`）・上書きを断った、を含む） |
+| 3 | 人間の判断待ち（`--non-interactive` で blocking ゲートが開いた、非対話の `--yes-recommended` で対象外のゲート（risk・推奨なし・確認が要る推測の前提の承認）が開いた、対話で保留した）。run は保存済み |
+| 4 | 検証エラー（`validate` で Spec が無効、`score` で Spec がスキーマを満たさない）。`spec` / `resume` がコアの中で検証に失敗したときは exit 5 |
+| 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・`reject` による `cancelled`） |
 
 #### 実装上の制約
 
-- 対話 UI には依存を足さない（`node:readline/promises` で足りる。色は `process.stdout.isTTY` と ANSI のみ）
+- 対話 UI には依存を足さない（`node:readline/promises` で足りる。色は TTY 判定と ANSI のみ）
 - Spec の加工（要約・整形）はコアの整形関数を使い、CLI で文字列を組み立て直さない（Markdown 出力はコアの `format*` を呼ぶ）
-- `--yes-recommended` でも `risk` ゲートは必ず人間に聞く（コア側で拒否される）
+- `--yes-recommended` でも `risk` ゲートは必ず人間に聞く（自動選択はコアの `autoApprove()` に任せ、`risk`・推奨のないゲート・確認が要る推測の前提の承認は選ばない）
 - 出力ファイルには `provenance`（runId・モデル・プロンプト版）を含める
+- 保存ファイルに原文を含めない（`inputHash` と Redactor 適用後の引用のみ）
 
 ---
 

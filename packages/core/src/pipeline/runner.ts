@@ -357,6 +357,7 @@ export function createRunner(deps: RunnerDeps) {
 
     const outcome = await dispatchHumanGate(deps.onHumanGate, structuredClone(gate), {
       runId: gate.runId,
+      ...(state && { draft: structuredClone(state.draft) }),
       ...(ctx.signal && { signal: ctx.signal }),
     })
     if (outcome.type === 'failed') return rec.fail(outcome.reason)

@@ -444,7 +444,7 @@ describe('resume(): gates opened while resuming', () => {
     const handler = vi.fn(autoApprove())
     let calls = 0
     const { agent, runId, gate } = await pausedAtDecision(
-      [pmOf('synthetic-01', { inferredAssumption: true }), noFindings()],
+      [pmOf('synthetic-01', { defaultAssumption: true }), noFindings()],
       {
         onHumanGate: async (g, ctx) => (calls++ === 0 ? undefined : handler(g, ctx)),
       },

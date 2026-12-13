@@ -262,12 +262,19 @@ try {
   assert.ok(existsSync(bin), 'node_modules/.bin/kuroko is missing')
   const version = run(bin, ['--version'], { cwd: project }).stdout.trim()
   assert.equal(version, cliPackage.version)
-  const notImplemented = run(bin, ['validate', '--spec', 'spec.json'], {
+  const missingSpec = run(bin, ['validate', '--spec', 'spec.json'], {
     cwd: project,
     allowFailure: true,
   })
-  assert.equal(notImplemented.status, 5)
-  assert.match(notImplemented.stderr, /not implemented/)
+  assert.equal(missingSpec.status, 2)
+  assert.match(missingSpec.stderr, /spec\.json/)
+  writeFileSync(join(project, 'invalid-spec.json'), '{}')
+  const invalidSpec = run(bin, ['validate', '--spec', 'invalid-spec.json'], {
+    cwd: project,
+    allowFailure: true,
+  })
+  assert.equal(invalidSpec.status, 4)
+  assert.match(invalidSpec.stderr, /SCHEMA_INVALID/)
   process.stdout.write(`  kuroko --version: ${version}\n`)
 
   process.stdout.write('\n✔ package smoke test passed\n')

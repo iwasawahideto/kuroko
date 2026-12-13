@@ -32,7 +32,7 @@ export const findings = (...items: ReturnType<typeof finding>[]): FakeModelRespo
 
 export const pmResponseFor = (
   s: FeedbackSample,
-  options: { inferredAssumption?: boolean } = {},
+  options: { inferredAssumption?: boolean; defaultAssumption?: boolean } = {},
 ): Record<string, unknown> => {
   const intake = s.modelResponse as unknown as IntakeResponse
   const solutions = intake.requestedSolutions ?? []
@@ -86,17 +86,18 @@ export const pmResponseFor = (
         rationale: '最も影響が大きい',
       },
     ],
-    assumptions: options.inferredAssumption
-      ? [
-          {
-            id: 'A1',
-            statement: '影響を受けるのは記載の画面だけである',
-            source: 'inferred',
-            riskIfWrong: 'medium',
-            needsConfirmation: true,
-          },
-        ]
-      : [],
+    assumptions:
+      options.inferredAssumption || options.defaultAssumption
+        ? [
+            {
+              id: 'A1',
+              statement: '影響を受けるのは記載の画面だけである',
+              source: options.inferredAssumption ? 'inferred' : 'default',
+              riskIfWrong: 'medium',
+              needsConfirmation: true,
+            },
+          ]
+        : [],
     openQuestions: (intake.unknowns ?? []).map((u, i) => ({
       id: `Q${i + 1}`,
       question: u.question,
