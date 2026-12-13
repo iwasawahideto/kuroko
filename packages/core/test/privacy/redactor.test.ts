@@ -18,11 +18,14 @@ describe('createDefaultRedactor', () => {
     ['０３－１２３４－５６７８', '[PHONE]'],
     ['0120-123-456', '[PHONE]'],
     ['09012345678', '[PHONE]'],
+    ['０９０１２３４５６７８', '[PHONE]'],
     ['(03) 1234-5678', '[PHONE]'],
     ['+81 90-1234-5678', '[PHONE]'],
     ['+1 (555) 123-4567', '[PHONE]'],
     ['call (555) 123-4567 now', 'call [PHONE] now'],
     ['+44 20 7946 0958', '[PHONE]'],
+    ['03(1234)5678', '[PHONE]'],
+    ['代表は０３（１２３４）５６７８です', '代表は[PHONE]です'],
   ])('masks Japanese and international phone numbers: %s', (input, expected) => {
     expect(redact(input)).toBe(expected)
   })
@@ -33,6 +36,15 @@ describe('createDefaultRedactor', () => {
     ['４１１１１１１１１１１１１１１１', '[CARD]'],
     ['378282246310005', '[CARD]'],
   ])('masks Luhn-valid card numbers: %s', (input, expected) => {
+    expect(redact(input)).toBe(expected)
+  })
+
+  it.each([
+    ['カード 4111 1111 1111 1111 123 です', 'カード [CARD] 123 です'],
+    ['カード 4111 1111 1111 1111 12/28', 'カード [CARD] 12/28'],
+    ['注文 12 4111111111111111', '注文 12 [CARD]'],
+    ['4111-1111-1111-1111 5500-0000-0000-0004', '[CARD] [CARD]'],
+  ])('masks only the card part of a longer digit run: %s', (input, expected) => {
     expect(redact(input)).toBe(expected)
   })
 
@@ -60,7 +72,21 @@ describe('createDefaultRedactor', () => {
     '注文番号 A-12345',
     'CSVを3回ダウンロードした',
     'It took 15 minutes and 3 retries',
+    '列区切りで1-2行目',
+    '管理区分を2-3に変更',
+    '大阪府の店舗で3号機が',
+    '東京都内で3-4件エラー',
+    'Call 555-1234',
+    'ORD123-4567',
   ])('does not touch ordinary text: %s', (input) => {
+    expect(redact(input)).toBe(input)
+  })
+
+  it.each([
+    ['letters', 'a'.repeat(40_000)],
+    ['digits', '1'.repeat(40_000)],
+    ['dotted labels', 'a.'.repeat(20_000)],
+  ])('handles a long run of %s in linear time', { timeout: 1_000 }, (_, input) => {
     expect(redact(input)).toBe(input)
   })
 
