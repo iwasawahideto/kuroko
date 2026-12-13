@@ -126,7 +126,7 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
   en: {
     titles: {
       missing_info: 'More information is needed to finalize the spec',
-      risk: 'Confirm a change that touches billing, auth, personal data or irreversible actions',
+      risk: 'Confirm a change to billing, auth, personal data or irreversible actions',
       conflict: 'Resolve conflicting requirements',
       decision: 'Review the draft spec',
       scope: 'Confirm what must not be changed',

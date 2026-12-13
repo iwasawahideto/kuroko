@@ -139,6 +139,25 @@ describe('reviewGate', () => {
     expect(candidate?.contextSummary).toContain('パスワード')
   })
 
+  it.each(['ja', 'en'] as const)('builds a valid gate of every kind in %s', (language) => {
+    const cases = [
+      {
+        draft: draft({ openQuestions: [{ id: 'Q1', question: 'q', blocking: true }] }),
+        critique: critique(),
+      },
+      { draft: draft({ title: 'payment' }), critique: critique() },
+      { draft: draft(), critique: critique('medium', 'high') },
+      { draft: draft(), critique: critique('high') },
+    ]
+    expect(cases.map((c) => gate(reviewGate({ ...c, triage: triage(), language })).kind)).toEqual([
+      'missing_info',
+      'risk',
+      'conflict',
+      'decision',
+    ])
+    expect(gate(intakeGate([], language)).kind).toBe('missing_info')
+  })
+
   it('writes English gates for English feedback', () => {
     const candidate = reviewGate({
       draft: draft({ assumptions: spec().assumptions }),

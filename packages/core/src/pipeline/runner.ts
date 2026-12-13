@@ -368,10 +368,11 @@ export function createRunner(deps: RunnerDeps) {
         agentDeps(deps.criticModel, signal),
       )
       if (reviewed.kind === 'failed') return rec.fail(reviewed.reason, reviewed.detail)
-      critique = reviewed.report
-      await rec.update({ critique })
+      const report = reviewed.report
+      critique = report
+      await rec.update({ critique: report })
       const count = (severity: string) =>
-        critique?.findings.filter((f) => f.severity === severity).length ?? 0
+        report.findings.filter((f) => f.severity === severity).length
       await rec.event(
         'critique_recorded',
         {
@@ -379,12 +380,12 @@ export function createRunner(deps: RunnerDeps) {
           high: count('high'),
           medium: count('medium'),
           low: count('low'),
-          findingIds: critique.findings.map((f) => f.id),
+          findingIds: report.findings.map((f) => f.id),
           modelCalls: reviewed.meta.modelCalls,
         },
         { promptVersion: CRITIC_PROMPT_VERSION, modelId: reviewed.meta.modelId },
       )
-      if (critique.findings.length === 0 || round >= MAX_CRITIC_ROUNDS) break
+      if (report.findings.length === 0 || round >= MAX_CRITIC_ROUNDS) break
 
       await rec.update({ attempts: { ...attempts(), pm: attempts().pm + 1 } }, 'drafting')
       await rec.event('stage_started', { stage: 'pm', round })
@@ -394,7 +395,7 @@ export function createRunner(deps: RunnerDeps) {
           {
             ...pmInput,
             ids: ids(draft.version + 1),
-            revision: { previous: output, findings: critique.findings },
+            revision: { previous: output, findings: report.findings },
           },
           agentDeps(deps.model, signal),
         ),
