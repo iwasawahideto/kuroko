@@ -1010,12 +1010,12 @@ type SpecLintOptions = {
 | 失敗 | 扱い |
 |---|---|
 | モデルがスキーマ不正の JSON を返す | 1回だけ修復リトライ（元のプロンプトに Zod の issue（パスとメッセージ）を添えて再生成）。2回目で `failed`（`invalid_model_output`） |
-| 引用が原文に存在しない | 該当 fact を捨て、`unknowns` に「原文で確認できない」として記録。捨てた件数をログ |
+| 引用が原文に存在しない・短すぎる | 該当 fact を捨て、`unknowns` に「モデルが原文に根拠なく書いた記述。採用していない」として件数と fact ID だけを記録し、`confidence` を 0.59 以下に下げる。ログにも件数と fact ID だけを出す（§3.1.1） |
 | レート制限・タイムアウト | 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ（初回を含め4回呼ぶ）。それでも失敗したら `failed`（`model_unavailable`）。待機は `Clock.sleep` 経由で、リトライ回数は1回のモデル呼び出しごとに数える |
-
-モデル呼び出しのリトライは `pipeline/generate.ts` の `generateStructured()` に集約し、Intake・PM・Critic で共有する。
 | Store の競合 | `expectedVersion` 不一致は `resume` を1回だけ再読込して再適用。改善しなければ `failed`（`concurrent_update`） |
 | Critic が収束しない | 2周で打ち切り、残った high 指摘をゲートに載せる（人間が判断） |
+
+モデル呼び出しのリトライは `pipeline/generate.ts` の `generateStructured()` に集約し、Intake・PM・Critic で共有する。
 
 ---
 
