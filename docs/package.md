@@ -324,6 +324,6 @@ kuroko validate --spec spec.json
 |---|---|---|---|
 | 1 | ライセンス | **MIT**（#9 で `LICENSE` と各 package.json を整備） | 決定済み |
 | 2 | `@kuroko` スコープの取得可否 | npm の `kuroko` / `kuroko-cli` は既に使用済み。`@kuroko` が使えなければ `@iwasawahideto/*` へ切り替え | Phase 3 の公開前 |
-| 3 | `ai` の対応バージョン範囲 | 当面は `^5.0.0`（Phase 0 で `zod@4` と入れて `npm ls` で peer の整合のみ確認）。6 / 7 系はインストール上の整合は取れるが、`generateObject` の API 互換は未確認のため含めない | #3 でアダプタ実装時に各 major の API 互換を確認してから広げる |
+| 3 | `ai` の対応バージョン範囲 | `^5.0.0`。#3 でアダプタ（`createAiSdkModel`）を ai@5 系で実装・テスト済み（`ai/test` のモックモデルで検証）。6 / 7 系は `generateObject` の API 互換が未確認のため含めない | 6 系以降は API 互換を確認してから広げる |
 | 4 | CLI の公開範囲 | core と同じく公開（`@kuroko/cli`）。まずは tarball で検証 | Phase 3 |
 | 5 | adapters の分割単位 | 1サービス1パッケージ | 最初のアダプタ追加時 |
