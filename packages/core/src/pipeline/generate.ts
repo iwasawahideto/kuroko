@@ -10,13 +10,7 @@ const MAX_REPORTED_ISSUES = 20
 export type ModelFailureReason = 'invalid_model_output' | 'model_unavailable'
 
 export type GenerateStructuredResult<T> =
-  | {
-      ok: true
-      object: T
-      modelId: string
-      calls: number
-      usage?: { inputTokens: number; outputTokens: number }
-    }
+  | { ok: true; object: T; modelId: string; calls: number }
   | { ok: false; reason: ModelFailureReason; detail: string; calls: number }
 
 export interface GenerateStructuredOptions<T> {
@@ -30,6 +24,7 @@ export interface GenerateStructuredOptions<T> {
   clock?: Clock
   logger?: Logger
   logFields?: LogFields
+  abortSignal?: AbortSignal
 }
 
 export const formatIssues = (
@@ -44,10 +39,29 @@ export const formatIssues = (
   return lines.join('\n')
 }
 
-const defaultSleep = (ms: number): Promise<void> =>
+type Sleep = (ms: number, signal?: AbortSignal) => Promise<void>
+
+const defaultSleep: Sleep = (ms, signal) =>
   new Promise((resolve) => {
-    setTimeout(resolve, ms)
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener('abort', () => clearTimeout(timer), { once: true })
   })
+
+const throwIfAborted = (signal: AbortSignal | undefined): void => {
+  if (signal?.aborted) throw signal.reason
+}
+
+const sleepUnlessAborted = (sleep: Sleep, ms: number, signal?: AbortSignal): Promise<void> => {
+  if (!signal) return sleep(ms)
+  throwIfAborted(signal)
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    sleep(ms, signal)
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', onAbort))
+  })
+}
 
 type CallOutcome<T> =
   | { kind: 'ok'; result: GenerateObjectResult<T> }
@@ -57,12 +71,13 @@ type CallOutcome<T> =
 export async function generateStructured<T>(
   options: GenerateStructuredOptions<T>,
 ): Promise<GenerateStructuredResult<T>> {
-  const { model, schema, system, logger, logFields } = options
+  const { model, schema, system, logger, logFields, abortSignal } = options
   const sleep = options.clock?.sleep?.bind(options.clock) ?? defaultSleep
   let calls = 0
 
   const callWithBackoff = async (prompt: string): Promise<CallOutcome<T>> => {
     for (let retry = 0; ; retry++) {
+      throwIfAborted(abortSignal)
       calls++
       try {
         const result = await model.generateObject({
@@ -73,21 +88,23 @@ export async function generateStructured<T>(
           ...(options.maxOutputTokens !== undefined && {
             maxOutputTokens: options.maxOutputTokens,
           }),
+          ...(abortSignal && { abortSignal }),
         })
         return { kind: 'ok', result }
       } catch (error) {
+        throwIfAborted(abortSignal)
         if (!isKurokoError(error)) throw error
         if (error.code === 'invalid_model_output')
           return { kind: 'invalid', problems: error.message }
         if (error.code !== 'model_unavailable') throw error
         if (retry >= MAX_TRANSIENT_RETRIES) return { kind: 'unavailable', detail: error.message }
-        const delayMs = BACKOFF_BASE_MS * 2 ** retry
+        const delayMs = Math.max(BACKOFF_BASE_MS * 2 ** retry, error.retryAfterMs ?? 0)
         logger?.warn('model call failed transiently; retrying', {
           ...logFields,
           retry: retry + 1,
           delayMs,
         })
-        await sleep(delayMs)
+        await sleepUnlessAborted(sleep, delayMs, abortSignal)
       }
     }
   }
@@ -102,13 +119,7 @@ export async function generateStructured<T>(
     if (outcome.kind === 'ok') {
       const parsed = schema.safeParse(outcome.result.object)
       if (parsed.success) {
-        return {
-          ok: true,
-          object: parsed.data,
-          modelId: outcome.result.modelId,
-          calls,
-          ...(outcome.result.usage && { usage: outcome.result.usage }),
-        }
+        return { ok: true, object: parsed.data, modelId: outcome.result.modelId, calls }
       }
       problems = formatIssues(parsed.error.issues)
     } else {

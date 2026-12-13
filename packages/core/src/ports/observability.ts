@@ -9,8 +9,8 @@ export interface Logger {
 
 export interface Clock {
   now(): Date
-  /** リトライ前の待機。未実装なら setTimeout で待つ */
-  sleep?(ms: number): Promise<void>
+  /** リトライ前の待機。未実装なら setTimeout で待つ。signal を無視する実装でも、中断時にコアは待たずに抜ける */
+  sleep?(ms: number, signal?: AbortSignal): Promise<void>
 }
 
 export interface IdGenerator {

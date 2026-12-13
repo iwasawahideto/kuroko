@@ -36,17 +36,38 @@ const describeInvalidOutput = (error: NoObjectGeneratedError): string => {
     .join('\n')
 }
 
-const isTransient = (error: unknown): boolean =>
+const isTransient = (error: unknown): error is Error =>
   error instanceof Error &&
   (('isRetryable' in error && error.isRetryable === true) || error.name === 'TimeoutError')
+
+const headerOf = (error: Error, name: string): string | undefined => {
+  const headers = (error as { responseHeaders?: unknown }).responseHeaders
+  if (typeof headers !== 'object' || headers === null) return undefined
+  const entry = Object.entries(headers).find(([key]) => key.toLowerCase() === name)
+  return typeof entry?.[1] === 'string' ? entry[1] : undefined
+}
+
+const retryAfterMsOf = (error: Error): number | undefined => {
+  const ms = Number(headerOf(error, 'retry-after-ms'))
+  if (Number.isFinite(ms) && ms >= 0) return ms
+  const value = headerOf(error, 'retry-after')?.trim()
+  if (!value) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) return seconds >= 0 ? seconds * 1_000 : undefined
+  const at = Date.parse(value)
+  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now())
+}
 
 const toKurokoError = (error: unknown): unknown => {
   if (NoObjectGeneratedError.isInstance(error)) {
     return new KurokoError('invalid_model_output', describeInvalidOutput(error), { cause: error })
   }
   if (isTransient(error)) {
-    const message = error instanceof Error ? error.message : String(error)
-    return new KurokoError('model_unavailable', message, { cause: error })
+    const retryAfterMs = retryAfterMsOf(error)
+    return new KurokoError('model_unavailable', error.message, {
+      cause: error,
+      ...(retryAfterMs !== undefined && { retryAfterMs }),
+    })
   }
   return error
 }

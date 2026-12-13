@@ -699,7 +699,7 @@ core は ESM と CJS の両方を配布するため、両方が読み込まれ�
 | `invalid_rubric` | `defineRubric()`。重みの合計が 1.0 ± 0.001 でないなど |
 | `invalid_human_decision` | `onHumanGate` が `HumanDecision` として不正な値を返した |
 | `invalid_model_output` | `ModelPort` の実装（アダプタ）が、構造化出力がスキーマを満たさないことを伝える。コアは §11 の修復リトライに使い、利用者へは `RunFailureReason` として返す |
-| `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す |
+| `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。プロバイダが再試行までの時間を指定した場合は `retryAfterMs` に入れる（任意）。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す |
 | `version_conflict` | `RunStore.save()` で `expectedVersion` が一致しない（アダプタが投げる） |
 | `not_implemented` | Phase 0 の `start` / `resume` / `cancel` / `getRun` / `score` と、サブパス（`adapters/memory` / `eval`）のスタブ（Phase 1 以降で実装） |
 
@@ -734,12 +734,12 @@ interface SpecExporter {
 }
 
 interface Logger { debug/info/warn/error(msg: string, fields?: Record<string, unknown>): void }
-interface Clock { now(): Date; sleep?(ms: number): Promise<void> }   // sleep はリトライ待機。未実装なら setTimeout
+interface Clock { now(): Date; sleep?(ms: number, signal?: AbortSignal): Promise<void> }   // sleep はリトライ待機。未実装なら setTimeout
 interface IdGenerator { next(): string }              // §4.2 不変条件6。run・ゲート・イベントの ID
 interface Redactor { redact(text: string): string | Promise<string> }   // 保存・ログ前の PII 除去。外部サービスで判定する実装のため非同期も可
 ```
 
-`ModelPort` の失敗の伝え方: 一時的な失敗は `KurokoError('model_unavailable')`、構造化出力の不正は `KurokoError('invalid_model_output')` で投げる。それ以外の例外（認証エラーなど）はリトライせずそのまま呼び出し側へ伝わる。コアは戻り値の `object` も必ず Zod で検証する（アダプタの検証を信用しない）。
+`ModelPort` の失敗の伝え方: 一時的な失敗は `KurokoError('model_unavailable')`（`Retry-After` などで待ち時間が分かれば `{ retryAfterMs }` を添える）、構造化出力の不正は `KurokoError('invalid_model_output')` で投げる。それ以外の例外（認証エラーなど）はリトライせずそのまま呼び出し側へ伝わる。コアは戻り値の `object` も必ず Zod で検証する（アダプタの検証を信用しない）。
 
 `Redactor` の既定実装は `createDefaultRedactor()`（ルートから公開）。正規表現による近似で、メールアドレス（全角を含む）→ `[EMAIL]`、Luhn を通る 13〜19 桁のカード番号 → `[CARD]`（数字の並び全体が通らなくても、区切り位置でそろえた 13〜19 桁の部分が通ればその部分だけを置き換える。`4111 1111 1111 1111 12/28` は `[CARD] 12/28`）、電話番号（`0` 始まり 10〜11 桁の国内番号、`03(1234)5678` 形式、`+` 始まり 8〜15 桁の国際番号、北米の `(555) 123-4567` 形式。全角数字・各種ハイフン可）→ `[PHONE]`、住所らしき文字列（`〒` 付き/`123-4567` 形式の郵便番号、都道府県や市区町村に続く番地、英語の `1600 Pennsylvania Avenue` 形式）→ `[ADDRESS]` に置き換える。誤検知を抑えるため、郵便番号の形は英字（とその後の空白1つ）の直後では拾わない（`Call 555-1234`・`ORD123-4567`）。市区町村は接尾辞の前に漢字・カタカナ2文字以上を求める（`列区切り` を拾わない。代わりに `港区芝公園4-2-8` のように1文字の区で始まる住所は、前に都道府県がなければ拾わない）。都道府県・市区町村から番地までの間には助詞（を・で・に・は・へ・と）を挟まない。`号` は `番` などに続く番地の末尾でだけ認める（`3号機` を拾わない）。メールアドレスのローカル部の前には英数字・記号がないことを求めるので、長い英数字の連続でも線形時間で終わる。既定実装では氏名を対象外とする（§10）。既定では適用せず、`ReqPmConfig.redactor` に渡したときだけモデルへの送信前に適用する。
 
@@ -774,7 +774,7 @@ interface ReqPmConfig {
 
 ### 6.3 アダプタ
 
-- `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@5 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError` を `invalid_model_output`、`isRetryable === true` を持つ `Error`（`APICallError` の 429・5xx、ゲートウェイの `GatewayError` など。クラスではなく構造で判定する）と `TimeoutError` を `model_unavailable` に変換する。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateObject` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateObject` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
+- `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@5 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError` を `invalid_model_output`、`isRetryable === true` を持つ `Error`（`APICallError` の 429・5xx、ゲートウェイの `GatewayError` など。クラスではなく構造で判定する）と `TimeoutError` を `model_unavailable` に変換する。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateObject` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateObject` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）。429 などの応答ヘッダに `retry-after-ms` または `retry-after`（秒数か HTTP 日付）があれば、ミリ秒に直して `KurokoError` の `retryAfterMs` に入れる。公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
 - `adapters/memory`（core 同梱・サブパス公開）: テスト・ローカル実行用。永続化しないことを README に明記
 - `packages/cli`（別パッケージ）: 対話ゲートとファイル入出力。§6.4
 - 将来 `packages/adapters/*`: Slack 承認、GitHub Issue 起票、Redis/Postgres の Store。**コアのポートを実装するだけ**で追加でき、コア側の変更を必要としない
@@ -1011,7 +1011,7 @@ type SpecLintOptions = {
 |---|---|
 | モデルがスキーマ不正の JSON を返す | 1回だけ修復リトライ（元のプロンプトに Zod の issue（パスとメッセージ）を添えて再生成）。2回目で `failed`（`invalid_model_output`） |
 | 引用が原文に存在しない・短すぎる | 該当 fact を捨て、`unknowns` に「モデルが原文に根拠なく書いた記述。採用していない」として件数と fact ID だけを記録し、`confidence` を 0.59 以下に下げる。ログにも件数と fact ID だけを出す（§3.1.1） |
-| レート制限・タイムアウト | 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ（初回を含め4回呼ぶ）。それでも失敗したら `failed`（`model_unavailable`）。待機は `Clock.sleep` 経由で、リトライ回数は1回のモデル呼び出しごとに数える |
+| レート制限・タイムアウト | 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ（初回を含め4回呼ぶ）。それでも失敗したら `failed`（`model_unavailable`）。待つ時間はバックオフと `KurokoError.retryAfterMs`（プロバイダの `Retry-After`）の長い方。待機は `Clock.sleep` 経由で、リトライ回数は1回のモデル呼び出しごとに数える。`generateStructured` に `abortSignal` を渡すと、モデル呼び出しにも待機にも伝え、中断されたら次の呼び出しも待機もせずに中断理由（`signal.reason`）を投げる。`Clock.sleep` が signal を無視する実装でも待機を打ち切る |
 | Store の競合 | `expectedVersion` 不一致は `resume` を1回だけ再読込して再適用。改善しなければ `failed`（`concurrent_update`） |
 | Critic が収束しない | 2周で打ち切り、残った high 指摘をゲートに載せる（人間が判断） |
 

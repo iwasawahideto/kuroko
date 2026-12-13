@@ -108,7 +108,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
 | `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
-| `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep` はリトライ待機。任意）・ID・PII 除去 |
+| `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
 | `KurokoErrorCode` | `KurokoError` の `code` |
 
@@ -134,7 +134,7 @@ try {
 
 `ModelPort.generateObject` は構造化出力だけを返します。失敗は次の `KurokoError` で伝えてください（コアがリトライを判断します）。
 
-- 一時的な失敗（レート制限・タイムアウト・5xx）: `KurokoError('model_unavailable')` — 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ
+- 一時的な失敗（レート制限・タイムアウト・5xx）: `KurokoError('model_unavailable')` — 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ。`Retry-After` などで待ち時間が分かれば `new KurokoError('model_unavailable', message, { retryAfterMs })` とすると、バックオフとの長い方だけ待つ
 - 構造化出力がスキーマを満たさない: `KurokoError('invalid_model_output')`（`message` に問題点を書く）— 内容を添えて1回だけ再生成
 
 それ以外の例外はリトライせずにそのまま伝わります。戻り値の `object` はコア側でも Zod で検証します。

@@ -39,15 +39,12 @@ const unavailable = () => ({ error: new KurokoError('model_unavailable', 'rate l
 
 describe('generateStructured', () => {
   it('returns the parsed object on the first valid response', async () => {
-    const { model, run } = setup([
-      { object: { answer: 'ok', extra: 'dropped' }, usage: { inputTokens: 1, outputTokens: 2 } },
-    ])
+    const { model, run } = setup([{ object: { answer: 'ok', extra: 'dropped' } }])
     await expect(run()).resolves.toEqual({
       ok: true,
       object: { answer: 'ok' },
       modelId: 'fake-model',
       calls: 1,
-      usage: { inputTokens: 1, outputTokens: 2 },
     })
     expect(model.calls[0]).toMatchObject({ system: 'system', prompt: 'prompt' })
   })
@@ -136,6 +133,75 @@ describe('generateStructured', () => {
     })
     expect(clock.sleeps).toEqual([1000, 2000, 4000])
     expect(model.remaining).toBe(0)
+  })
+
+  it('waits for the longer of the backoff and the provider retry-after', async () => {
+    const { clock, run } = setup([
+      { error: new KurokoError('model_unavailable', 'slow down', { retryAfterMs: 5_000 }) },
+      { error: new KurokoError('model_unavailable', 'slow down', { retryAfterMs: 10 }) },
+      { object: { answer: 'ok' } },
+    ])
+    await expect(run()).resolves.toMatchObject({ ok: true, calls: 3 })
+    expect(clock.sleeps).toEqual([5_000, BACKOFF_BASE_MS * 2])
+  })
+
+  it('passes the abort signal to the model and stops before the next call once aborted', async () => {
+    const controller = new AbortController()
+    const reason = new Error('cancelled by user')
+    const fake = createFakeModel([unavailable(), { object: { answer: 'ok' } }])
+    const signals: (AbortSignal | undefined)[] = []
+    const { run } = setup([], {
+      model: {
+        generateObject: (args) => {
+          signals.push(args.abortSignal)
+          return fake.generateObject(args)
+        },
+      },
+      abortSignal: controller.signal,
+      clock: { now: () => new Date(0), sleep: async () => controller.abort(reason) },
+    })
+    await expect(run()).rejects.toBe(reason)
+    expect(signals).toEqual([controller.signal])
+  })
+
+  it('does not call the model when the signal is already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort(new Error('already'))
+    const { model, run } = setup([{ object: { answer: 'ok' } }], {
+      abortSignal: controller.signal,
+    })
+    await expect(run()).rejects.toThrow('already')
+    expect(model.calls).toHaveLength(0)
+  })
+
+  it('rethrows the abort reason instead of retrying when the call fails because of the abort', async () => {
+    const controller = new AbortController()
+    const reason = new Error('stop')
+    const model: GenerateStructuredOptions<{ answer: string }>['model'] = {
+      generateObject: async () => {
+        controller.abort(reason)
+        throw new KurokoError('model_unavailable', 'The operation timed out')
+      },
+    }
+    const { clock, run } = setup([], { model, abortSignal: controller.signal })
+    await expect(run()).rejects.toBe(reason)
+    expect(clock.sleeps).toEqual([])
+  })
+
+  it('stops waiting as soon as the signal aborts, even if the clock ignores it', async () => {
+    const controller = new AbortController()
+    const reason = new Error('stop while waiting')
+    const { run } = setup([unavailable(), { object: { answer: 'ok' } }], {
+      abortSignal: controller.signal,
+      clock: {
+        now: () => new Date(0),
+        sleep: () => {
+          queueMicrotask(() => controller.abort(reason))
+          return new Promise<void>(() => {})
+        },
+      },
+    })
+    await expect(run()).rejects.toBe(reason)
   })
 
   it('rethrows errors that are not model failures', async () => {

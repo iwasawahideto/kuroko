@@ -25,12 +25,13 @@ const failWith =
     throw error
   }
 
-const apiError = (statusCode: number) =>
+const apiError = (statusCode: number, responseHeaders?: Record<string, string>) =>
   new APICallError({
     message: `HTTP ${statusCode}`,
     url: 'https://api.example/v1',
     requestBodyValues: {},
     statusCode,
+    ...(responseHeaders && { responseHeaders }),
     isRetryable: statusCode === 429 || statusCode >= 500,
   })
 
@@ -125,6 +126,25 @@ describe('createAiSdkModel', () => {
       expect(model.doGenerateCalls).toHaveLength(1)
     },
   )
+
+  it.each([
+    [{ 'retry-after-ms': '1500' }, 1500],
+    [{ 'Retry-After': '7' }, 7000],
+    [{ 'retry-after': new Date(Date.now() + 60_000).toUTCString() }, 60_000],
+    [{ 'retry-after': 'soon' }, undefined],
+    [{}, undefined],
+  ])('passes the provider retry-after on to the core: %j', async (headers, expected) => {
+    const model = new MockLanguageModelV2({ doGenerate: failWith(apiError(429, headers)) })
+    const error = await caught(call(model))
+    expect(isKurokoError(error) && error.code).toBe('model_unavailable')
+    const retryAfterMs = (error as { retryAfterMs?: number }).retryAfterMs
+    if (expected === undefined) {
+      expect(error).not.toHaveProperty('retryAfterMs')
+    } else {
+      expect(retryAfterMs).toBeGreaterThan(expected - 2_000)
+      expect(retryAfterMs).toBeLessThanOrEqual(expected)
+    }
+  })
 
   it('maps timeouts and any error marked isRetryable to KurokoError(model_unavailable)', async () => {
     const timeout = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })
