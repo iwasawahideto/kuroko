@@ -8,9 +8,10 @@
 ## 入れる
 
 ```bash
-npm install                                   # npm 公開後
-npm install /path/to/kuroko-core-<version>.tgz  # tarball から（公開前）
+npm install   # npm 公開後
 ```
+
+npm 公開前は tarball で入れます（[入れ方](../../docs/release.md#6-tarball-での入れ方npm-を使わない場合)）。
 
 `@kuroko/core` のほかに `ai`（5 系）・`zod`（4 系）・`@ai-sdk/anthropic` を使います（`package.json` に記載済み）。
 

@@ -365,19 +365,7 @@ kuroko/
 
 ### いまの入れ方（tarball）
 
-npm に公開されるまでは tarball で配る。GitHub Release の添付ファイル（`kuroko-core-<版>.tgz` / `kuroko-cli-<版>.tgz`）を使うか、リポジトリで作る。
-
-```bash
-# tarball を作る（リポジトリで）
-npm ci && npm run build
-npm pack --workspace=packages/core --workspace=packages/cli --pack-destination ./tarballs
-
-# 使う側のプロジェクトで
-npm install ./tarballs/kuroko-core-<版>.tgz zod                    # ライブラリとして
-npm install ./tarballs/kuroko-core-<版>.tgz ./tarballs/kuroko-cli-<版>.tgz ai @ai-sdk/anthropic   # CLI も（cli は core に依存するので両方）
-```
-
-サンプルを tarball で動かす手順は [examples/README.md](examples/README.md)。
+npm に公開されるまでは tarball で配る。GitHub Release の添付ファイルを使うか、リポジトリで `npm pack` して作る。手順は [docs/release.md §6](docs/release.md#6-tarball-での入れ方npm-を使わない場合)。
 
 ## 12. 参考にした実践知見
 

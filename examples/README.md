@@ -25,21 +25,9 @@ ANTHROPIC_API_KEY=sk-... npm start  # 実モデル
 
 ### tarball から入れる場合（npm 公開前・公開しない配布）
 
-core / cli の tarball（`kuroko-core-<version>.tgz` / `kuroko-cli-<version>.tgz`）は、GitHub Release の添付ファイルから取るか、リポジトリで `npm pack` して作ります。
-
-```bash
-# tarball を作る（リポジトリで。GitHub Release から取るなら不要）
-npm ci && npm run build
-npm pack --workspace=packages/core --workspace=packages/cli --pack-destination ~/kuroko-tarballs
-
-# サンプルをリポジトリの外へコピーして、tarball を入れる
-cp -R examples/ai-sdk-auto ~/kuroko-ai-sdk-auto
-cd ~/kuroko-ai-sdk-auto
-npm install ~/kuroko-tarballs/kuroko-core-*.tgz
-npm run start:mock
-```
-
-`cli` は `@kuroko/cli` が `@kuroko/core` に依存するため、2つとも入れます（`npm install ~/kuroko-tarballs/kuroko-core-*.tgz ~/kuroko-tarballs/kuroko-cli-*.tgz`）。`npm install <tarball>` は `package.json` の依存を tarball のパスに書き換えます。
+1. サンプルのディレクトリをリポジトリの外へコピーする（例: `cp -R examples/ai-sdk-auto ~/kuroko-ai-sdk-auto`）
+2. コピー先で core の tarball を入れる（`cli` は core と cli の両方）。tarball の用意と入れ方は [docs/release.md §6](../docs/release.md#6-tarball-での入れ方npm-を使わない場合)
+3. `npm run start:mock` などで動かす
 
 ## CI での確認（examples-smoke）
 

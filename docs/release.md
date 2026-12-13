@@ -150,16 +150,27 @@ Trusted Publisher の設定ミス（Organization・リポジトリ・ワーク�
 
 ---
 
-## 6. tarball での配布（npm を使わない場合）
+## 6. tarball での入れ方（npm を使わない場合）
 
-npm に公開しない相手にも、同じ tarball を渡せる。GitHub Release の添付ファイル（`kuroko-core-<版>.tgz` / `kuroko-cli-<版>.tgz`）か、リポジトリで `npm pack` したものを使う。
+tarball での入れ方の正本はこの節（ほかの README はここへリンクする）。npm に公開するまでの間と、npm を使わない相手には、publish するものと同じ tarball を渡す。
 
-```bash
-npm install ./kuroko-core-0.1.0.tgz zod                          # core
-npm install ./kuroko-core-0.1.0.tgz ./kuroko-cli-0.1.0.tgz ai     # cli（core も一緒に入れる）
-```
+1. tarball を用意する。GitHub Release の添付ファイル（`kuroko-core-<版>.tgz` / `kuroko-cli-<版>.tgz`）を取るか、リポジトリで作る
 
-サンプルを tarball で動かす手順は [examples/README.md](../examples/README.md)。
+   ```bash
+   npm ci && npm run build
+   npm pack --workspace=packages/core --workspace=packages/cli --pack-destination ~/kuroko-tarballs
+   ```
+
+2. 使う側のプロジェクトで入れる。`@kuroko/cli` は `@kuroko/core` に依存するので、cli を使うときは 2 つとも渡す
+
+   ```bash
+   npm install ~/kuroko-tarballs/kuroko-core-<版>.tgz zod                    # ライブラリとして
+   npm install ~/kuroko-tarballs/kuroko-core-<版>.tgz ~/kuroko-tarballs/kuroko-cli-<版>.tgz ai @ai-sdk/anthropic   # CLI も
+   ```
+
+- `npm install <tarball>` は `package.json` の依存を tarball のパス（`file:`）に書き換える。npm に公開されたら `^<版>` に戻す
+- npm の設定で `allow-file` を絞っていると `EALLOWFILE` になる。そのときは `npm_config_allow_file=all` を付けて実行する
+- サンプル（`examples/`）は、ディレクトリをリポジトリの外へコピーしてから、そこで 2 の手順で入れる（[examples/README.md](../examples/README.md)）
 
 ---
 

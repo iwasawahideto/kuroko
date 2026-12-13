@@ -6,10 +6,9 @@
 
 ```bash
 npm install   # npm 公開後
-
-# tarball から（公開前）。cli は core に依存するので、2つとも入れる
-npm install /path/to/kuroko-core-<version>.tgz /path/to/kuroko-cli-<version>.tgz
 ```
+
+npm 公開前は core と cli の tarball を両方入れます（[入れ方](../../docs/release.md#6-tarball-での入れ方npm-を使わない場合)）。
 
 `ai`（5 系）と `@ai-sdk/anthropic` も入ります（実モデルを使うときに必要。`fake:` だけなら不要）。
 
