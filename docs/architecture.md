@@ -1100,6 +1100,7 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 - ユーザープロンプトにルーブリック（軸・重み・アンカー）を書き、Spec（`schemaVersion` / `version` / `provenance` を除く。生成モデル名で採点が偏らないように）、原文、`expectations`、参考の `idealSpec` をデータ境界（`boundary.ts` のタグ。`spec_<hash>` / `customer_feedback_<hash>` / `expectations_<hash>` / `reference_spec_<hash>`）で囲む。タグの `<hash>` は原文（なければ Spec の JSON）のハッシュ。`redactor` を渡すと、原文・`expectations`・`idealSpec`（JSON にしたもの）に適用してから送る（Golden Dataset に個人情報が混ざっても採点モデルへ流さないため）。`expectations` の決定論チェックには適用前の値を使う
 - 出力は `{ dimensions: { id, score: 0〜4 の整数, rationale, evidence[] }[] }`。各軸がちょうど1回ずつ現れることをスキーマで検査し、満たさなければ `generateStructured` の修復リトライ（§11）を1回行う。2回目も不正なら `KurokoError('invalid_model_output')`、一時的な失敗が続けば `KurokoError('model_unavailable')` を投げる。`rubric` が不正なら `invalid_rubric`（検証は `defineRubric()` に一本化）、`input` が `FeedbackInput` として、または `expectations` が `GoldenExpectations` として不正なら `invalid_input`
 - rationale の言語は原文の `locale`（なければ本文の文字種）で決める
+- 再現性: 決定論チェックと集計は、同じ入力なら完全に一致する（単体テスト）。採点モデルの揺れは、実モデルで同じ Spec を 5 回採点して合計点の差が ±2 以内に収まることを `test/integration/score.test.ts`（`ANTHROPIC_API_KEY` があるときだけ。`npm run test:integration`）で確かめる
 
 集計: `weightedScore = Σ weight × score / 4`（小数第4位に丸める）、`maxTotal = 軸の数 × 4`。`passed` は「決定論の error がない」かつ「`weightedScore ≥ passThreshold`」かつ「全軸 `≥ minDimensionScore`」。スキーマ不正で採点しなかった場合は `dimensions: []`・`weightedScore: 0`・`judge.modelId: 'none'`。
 

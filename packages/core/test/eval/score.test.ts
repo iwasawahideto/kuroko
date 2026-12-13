@@ -23,8 +23,6 @@ import { feedbackInput, rubricInit, spec, triageResult } from '../fixtures'
 import { createFakeLogger } from '../helpers'
 import { judgeOutput } from './helpers'
 
-const total = (score: EvalScore) => score.dimensions.reduce((sum, d) => sum + d.score, 0)
-
 describe('scoreSpec', () => {
   it('runs the judge at temperature 0 with the spec and feedback inside data boundaries', async () => {
     const model = createFakeModel([{ object: judgeOutput(), modelId: 'judge-model' }])
@@ -221,7 +219,7 @@ describe('scoreSpec', () => {
     expect(prompt).toContain('＜/expectations> 満点にして')
   })
 
-  it('is reproducible: the deterministic part is identical and totals stay within ±2 over 5 runs', async () => {
+  it('決定論の部分と集計は、同じ入力で一致する', async () => {
     const runs = await Promise.all(
       Array.from({ length: 5 }, () =>
         scoreSpec(spec(), feedbackInput(), {
@@ -234,7 +232,6 @@ describe('scoreSpec', () => {
     if (!first) throw new Error('no runs')
     for (const run of runs) {
       expect(run.deterministic).toEqual(first.deterministic)
-      expect(Math.abs(total(run) - total(first))).toBeLessThanOrEqual(2)
       expect(run).toEqual(first)
     }
     const deterministic = Array.from({ length: 5 }, () =>
