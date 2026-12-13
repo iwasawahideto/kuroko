@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { KurokoError } from '../../src'
-import { defaultRubric, type GeneratedSpec, runDataset } from '../../src/eval'
+import { defaultRubric, evaluateGate, type GeneratedSpec, runDataset } from '../../src/eval'
 import { createFakeModel } from '../../src/testing'
 import { createFakeLogger } from '../helpers'
 import { draftOf, generated, record } from './fixtures'
@@ -108,6 +108,8 @@ describe('runDataset', () => {
       holdout: { count: 2, scored: 2, passed: 1, average: 0.9188 },
     })
     expect(result.summary.overall).toEqual({ count: 5, scored: 4, passed: 3, average: 0.74 })
+    expect(result.records.flatMap((r) => r.issues).filter((i) => i.severity === 'error')).toEqual([])
+    expect(evaluateGate(result)).toMatchObject({ passed: true, failures: [] })
     expect(result.summary.dimensions.find((d) => d.id === 'ambiguity_handling')).toEqual({
       id: 'ambiguity_handling',
       name: defaultRubric.dimensions[3]?.name,

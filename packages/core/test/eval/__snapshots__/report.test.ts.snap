@@ -81,6 +81,8 @@ exports[`formatEvalReport > renders an LLM run with failures and the diff from t
 
 ## 判定: FAIL
 
+- 決定論チェックの error がある: gd-102
+
 - holdout の平均が前回の 0.980 から 0.906 に下がった（-7.4 pt。5 pt 以上の低下で fail）
 
 ## 全体スコア

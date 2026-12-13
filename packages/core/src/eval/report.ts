@@ -77,7 +77,7 @@ const points = (delta: number): string =>
 
 const score3 = (value: number | undefined): string => (value === undefined ? '—' : value.toFixed(3))
 
-/** CI の合否。採点エラー・holdout の平均が passThreshold 未満・回帰・（決定論のみのとき）決定論 error で fail */
+/** CI の合否。採点エラー・決定論 error のあるレコード・holdout の平均が passThreshold 未満・回帰のいずれかで fail */
 export function evaluateGate(
   result: DatasetResult,
   options: { baseline?: EvalBaseline } = {},
@@ -93,11 +93,10 @@ export function evaluateGate(
         `holdout の平均 ${score3(holdout)} が合格基準 ${rubric.passThreshold.toFixed(2)} を下回った`,
       )
     }
-  } else {
-    const broken = result.records.filter((r) => r.status === 'checked' && r.passed === false)
-    if (broken.length > 0) {
-      failures.push(`決定論チェックの error がある: ${broken.map((r) => r.id).join(', ')}`)
-    }
+  }
+  const broken = result.records.filter((r) => r.issues.some((issue) => issue.severity === 'error'))
+  if (broken.length > 0) {
+    failures.push(`決定論チェックの error がある: ${broken.map((r) => r.id).join(', ')}`)
   }
   const regression = checkRegression(result, options.baseline)
   if (regression.status === 'fail') {

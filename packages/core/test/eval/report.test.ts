@@ -21,7 +21,10 @@ const vagueSpec = (): Spec => {
   return { ...s, acceptanceCriteria: [{ ...ac, then: '画面が見やすい | <b>' }] }
 }
 
-const llmResult = (holdoutScores: Partial<Record<string, number>>[]) =>
+const llmResult = (
+  holdoutScores: Partial<Record<string, number>>[],
+  options: { vagueHoldout?: string } = {},
+) =>
   runDataset({
     records: [
       record('gd-001', 'dev'),
@@ -47,7 +50,7 @@ const llmResult = (holdoutScores: Partial<Record<string, number>>[]) =>
     generate: async (r) => {
       if (r.id === 'gd-002')
         return { kind: 'none', reason: 'run は failed (model_unavailable) で止まり、草案もない' }
-      if (r.id === 'gd-102') return generated({ spec: vagueSpec() })
+      if (r.id === options.vagueHoldout) return generated({ spec: vagueSpec() })
       return generated()
     },
   })
@@ -122,6 +125,19 @@ describe('evaluateGate', () => {
     expect(evaluateGate(await llmResult([])).failures).toEqual(['holdout のレコードがない'])
   })
 
+  it('fails an LLM run with a deterministic error even when the judge gives full marks', async () => {
+    const result = await llmResult([{}, {}], { vagueHoldout: 'gd-102' })
+    expect(result.summary.splits.holdout.average).toBe(1)
+    expect(result.records.find((r) => r.id === 'gd-102')).toMatchObject({
+      weightedScore: 1,
+      passed: false,
+    })
+    expect(evaluateGate(result)).toMatchObject({
+      passed: false,
+      failures: ['決定論チェックの error がある: gd-102'],
+    })
+  })
+
   it('fails on errored records and on deterministic errors in deterministic mode', async () => {
     const errored = await runDataset({
       records: [record('a', 'holdout')],
@@ -161,7 +177,9 @@ describe('createEvalBaseline', () => {
 describe('formatEvalReport', () => {
   it('renders an LLM run with failures and the diff from the baseline', async () => {
     const before = await llmResult([{}, {}])
-    const result = await llmResult([{ grounding: 1 }, { boundary_clarity: 3 }])
+    const result = await llmResult([{ grounding: 1 }, { boundary_clarity: 3 }], {
+      vagueHoldout: 'gd-102',
+    })
     const baseline = baselineOf(before, 0.98)
     const gate = evaluateGate(result, { baseline })
     expect(
@@ -184,7 +202,7 @@ describe('formatEvalReport', () => {
   })
 
   it('shows which dimension is weakest and which specs failed', async () => {
-    const result = await llmResult([{ testability: 1 }, {}])
+    const result = await llmResult([{ testability: 1 }, {}], { vagueHoldout: 'gd-102' })
     const report = formatEvalReport(result, evaluateGate(result))
     expect(report).toContain('| Testability（検証可能性） | 0.20 | 2.67 | 1 | 最も弱い |')
     expect(report).toContain('### gd-002（dev、0.000）')
