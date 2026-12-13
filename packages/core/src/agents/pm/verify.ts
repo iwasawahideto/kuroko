@@ -1,0 +1,166 @@
+import { SCHEMA_VERSION, SpecDraft, type TriageResult } from '../../contracts'
+import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../../lint'
+import { PM_MAX_SHORT_TEXT_LENGTH, PM_MIN_PRIORITY_RULES } from './prompts'
+import type { PmModelOutput, RequestedSolutionDecision } from './schema'
+
+export type DraftCheckCode =
+  | SpecIssueCode
+  | 'PRIORITY_RULES_TOO_FEW'
+  | 'TEXT_TOO_LONG'
+  | 'SOLUTION_DECISION_MISSING'
+  | 'SOLUTION_DECISION_INVALID'
+
+export interface DraftIssue {
+  code: DraftCheckCode
+  severity: SpecIssueSeverity
+  message: string
+  path: (string | number)[]
+}
+
+export interface DraftIds {
+  specId: string
+  version: number
+  feedbackIds: string[]
+}
+
+export const isBlockingDraftIssue = (issue: DraftIssue): boolean =>
+  issue.severity === 'error' || issue.code === 'METRIC_UNSOURCED'
+
+export const assembleDraft = (output: PmModelOutput, ids: DraftIds): SpecDraft => {
+  const { requestedSolutionDecisions: _decisions, ...body } = output
+  const factIds = [...new Set(output.acceptanceCriteria.flatMap((ac) => ac.factIds))]
+  return SpecDraft.parse({
+    schemaVersion: SCHEMA_VERSION,
+    specId: ids.specId,
+    version: ids.version,
+    ...body,
+    traceability: { feedbackIds: ids.feedbackIds, factIds },
+  })
+}
+
+type Path = DraftIssue['path']
+
+const shortTexts = (draft: SpecDraft): [string, Path][] => [
+  ...draft.goals.map((g, i): [string, Path] => [g.statement, ['goals', i, 'statement']]),
+  ...draft.acceptanceCriteria.flatMap((ac, i): [string, Path][] => [
+    [ac.given, ['acceptanceCriteria', i, 'given']],
+    [ac.when, ['acceptanceCriteria', i, 'when']],
+    [ac.then, ['acceptanceCriteria', i, 'then']],
+    ...(ac.metric
+      ? ([
+          [ac.metric.name, ['acceptanceCriteria', i, 'metric', 'name']],
+          [ac.metric.window, ['acceptanceCriteria', i, 'metric', 'window']],
+        ] as [string, Path][])
+      : []),
+  ]),
+  ...draft.outOfScope.flatMap((o, i): [string, Path][] => [
+    [o.statement, ['outOfScope', i, 'statement']],
+    [o.reason, ['outOfScope', i, 'reason']],
+  ]),
+  ...draft.constraints.map((c, i): [string, Path] => [
+    c.statement,
+    ['constraints', i, 'statement'],
+  ]),
+  ...draft.affectedAreas.map((a, i): [string, Path] => [a, ['affectedAreas', i]]),
+  ...draft.priorityRules.flatMap((r, i): [string, Path][] => [
+    [r.when, ['priorityRules', i, 'when']],
+    [r.prefer, ['priorityRules', i, 'prefer']],
+    [r.rationale, ['priorityRules', i, 'rationale']],
+  ]),
+  ...draft.assumptions.map((a, i): [string, Path] => [
+    a.statement,
+    ['assumptions', i, 'statement'],
+  ]),
+  ...draft.openQuestions.map((q, i): [string, Path] => [
+    q.question,
+    ['openQuestions', i, 'question'],
+  ]),
+  ...draft.risks.flatMap((r, i): [string, Path][] => [
+    [r.statement, ['risks', i, 'statement']],
+    [r.mitigation ?? '', ['risks', i, 'mitigation']],
+  ]),
+  ...draft.dependencies.map((d, i): [string, Path] => [d, ['dependencies', i]]),
+  ...draft.testPlan.map((t, i): [string, Path] => [t.approach, ['testPlan', i, 'approach']]),
+]
+
+const checkSolutionDecisions = (
+  draft: SpecDraft,
+  decisions: readonly RequestedSolutionDecision[],
+  triage: TriageResult,
+): DraftIssue[] => {
+  const issues: DraftIssue[] = []
+  const invalid = (message: string, path: Path) =>
+    issues.push({ code: 'SOLUTION_DECISION_INVALID', severity: 'error', message, path })
+  const solutionIds = new Set(triage.requestedSolutions.map((s) => s.id))
+  const outOfScopeIds = new Set(draft.outOfScope.map((o) => o.id))
+  const priorityRuleIds = new Set(draft.priorityRules.map((r) => r.id))
+  for (const solution of triage.requestedSolutions) {
+    const count = decisions.filter((d) => d.solutionId === solution.id).length
+    if (count === 0) {
+      issues.push({
+        code: 'SOLUTION_DECISION_MISSING',
+        severity: 'error',
+        message: `requested solution ${solution.id} has no adoption decision`,
+        path: ['requestedSolutionDecisions'],
+      })
+    } else if (count > 1) {
+      invalid(`requested solution ${solution.id} has ${count} decisions`, [
+        'requestedSolutionDecisions',
+      ])
+    }
+  }
+  decisions.forEach((decision, i) => {
+    const path = ['requestedSolutionDecisions', i]
+    if (!solutionIds.has(decision.solutionId)) {
+      invalid(`${decision.solutionId} is not a requested solution`, [...path, 'solutionId'])
+    } else if (!decision.adopted && !outOfScopeIds.has(decision.rationaleId)) {
+      invalid(
+        `${decision.solutionId} is not adopted, so rationaleId must be an outOfScope id that gives the reason`,
+        [...path, 'rationaleId'],
+      )
+    } else if (
+      decision.adopted &&
+      !outOfScopeIds.has(decision.rationaleId) &&
+      !priorityRuleIds.has(decision.rationaleId)
+    ) {
+      invalid(
+        `${decision.solutionId} is adopted, so rationaleId must be a priorityRules or outOfScope id that gives the reason`,
+        [...path, 'rationaleId'],
+      )
+    }
+  })
+  return issues
+}
+
+export const checkDraft = (
+  draft: SpecDraft,
+  decisions: readonly RequestedSolutionDecision[],
+  context: { triage: TriageResult; feedbackText: string },
+): DraftIssue[] => {
+  const issues: DraftIssue[] = specLint(draft, {
+    phase: 'draft',
+    triage: context.triage,
+    feedback: { text: context.feedbackText },
+  })
+  if (draft.priorityRules.length < PM_MIN_PRIORITY_RULES) {
+    issues.push({
+      code: 'PRIORITY_RULES_TOO_FEW',
+      severity: 'error',
+      message: `priorityRules needs at least ${PM_MIN_PRIORITY_RULES} rules, got ${draft.priorityRules.length}`,
+      path: ['priorityRules'],
+    })
+  }
+  for (const [text, path] of shortTexts(draft)) {
+    const length = [...text].length
+    if (length > PM_MAX_SHORT_TEXT_LENGTH) {
+      issues.push({
+        code: 'TEXT_TOO_LONG',
+        severity: 'error',
+        message: `must be at most ${PM_MAX_SHORT_TEXT_LENGTH} characters, got ${length}`,
+        path,
+      })
+    }
+  }
+  issues.push(...checkSolutionDecisions(draft, decisions, context.triage))
+  return issues
+}
