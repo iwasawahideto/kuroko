@@ -1,0 +1,1 @@
+{ "name": "@kuroko/core", "private": true, "type": "module", "bin": { "kuroko": "./dist/index.js" } }

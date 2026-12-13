@@ -13,10 +13,12 @@
   },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && npm run test:repo",
+    "test:repo": "vitest run",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.json",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
+    "boundaries": "depcruise packages --config .dependency-cruiser.cjs && node scripts/check-core-purity.mjs",
     "attw": "attw --pack packages/core",
     "eval": "npm run eval -w @kuroko/core --",
     "changeset": "changeset",
@@ -28,6 +30,7 @@
     "@biomejs/biome": "^2.6.0",
     "@changesets/cli": "^2.31.0",
     "@types/node": "^20.19.0",
+    "dependency-cruiser": "^18.9.0",
     "tsup": "^8.5.0",
     "typescript": "^5.9.0",
     "vitest": "^4.1.0"
