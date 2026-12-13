@@ -2,6 +2,20 @@
 
 `@kuroko/core` を手元で試すための薄い CLI アダプター。顧客要望をファイルか標準入力から渡し、人間ゲートを対話で回して、Spec を JSON / Markdown で出力します。
 
+> **状態（0.0.0）**: 現在動くのは `kuroko --help` / `kuroko --version` と引数の検証だけです。各コマンドは引数が正しければ「未実装」として終了コード 5 で終了します。以下は予定しているコマンドです（実装後にこの README を更新します）。
+
+## インストール
+
+```bash
+npm install -g @kuroko/cli
+# または
+npx @kuroko/cli --help
+```
+
+対応 Node.js: 20 以上
+
+## コマンド（予定）
+
 ```bash
 # ファイルから（対話でゲートを確認）
 kuroko spec --in feedback.md --out spec.json --format both
