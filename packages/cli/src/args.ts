@@ -36,11 +36,15 @@ const pipelineDocs: readonly OptionDoc[] = [
   { flag: '--format <fmt>', description: 'json | markdown | both（既定 both）' },
   { flag: '--interactive', description: 'ゲートを対話で提示する（標準入力が TTY なら既定）' },
   { flag: '--non-interactive', description: 'ゲートを提示せず、人間の判断が要れば exit 3' },
-  { flag: '--yes-recommended', description: '推奨の選択肢を自動で選ぶ（risk ゲートは対象外）' },
+  {
+    flag: '--yes-recommended',
+    description:
+      '推奨の選択肢を自動で選ぶ（risk ゲート・推奨のないゲート・確認が要る推測の前提の承認は対象外。対話なら聞き、非対話なら exit 3）',
+  },
   { flag: '--rubric <file>', description: '採点に使うルーブリック JSON（既定 default-v1）' },
   {
     flag: '--store <dir>',
-    description: 'run の保存先（既定 <OS の一時ディレクトリ>/kuroko/runs）',
+    description: 'run の保存先（既定 <OS の一時ディレクトリ>/kuroko-<uid>/runs）',
   },
   { flag: '--max-gates <n>', description: '1 run で開くゲートの上限（既定 3）' },
   { flag: '--model <provider:model>', description: '使うモデル（既定は環境変数 KUROKO_MODEL）' },
