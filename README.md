@@ -174,7 +174,7 @@ const agent = createReqPmAgent({
     ],
   }),
 
-  // 3) 人間ゲートはコールバック（Slack / CLI / Web など。undefined を返すと保留して後で resume()）
+  // 3) 人間ゲートはコールバック（Slack / CLI / Web / 自動承認 何でも）
   onHumanGate: async (gate) => slackApproval('#product-specs', gate),
 
   // 4) チェックポイント保存も注入（メモリ / Redis / Postgres / ファイル）
@@ -191,9 +191,13 @@ if (run.status === 'awaiting_human') {
     gateId: run.gate.id,
     decision: { type: 'choose', optionId: 'approve', decidedBy: 'pm-1' },
   })
-  // resumed.status === 'completed' なら resumed.spec。採点は agent.score(resumed.spec)
+  if (resumed.status === 'completed') {
+    const score = await agent.score(resumed.spec)
+  }
 }
 ```
+
+`onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
 
 ### 5.2 CLI（別パッケージ）
 
