@@ -228,7 +228,7 @@ stateDiagram-v2
 2. `awaiting_human` 以外で人間の決定を参照してはならない
 3. 各 `acceptanceCriteria` は1つ以上の `factId` を持つ（`traceability` の双方向チェック）
 4. `outOfScope` が空、`priorityRules` が空の `Spec` は確定できない
-5. 1 run あたりの人間ゲートは既定3回まで。超えたら `failed`（`reason: 'gate_budget_exceeded'`）。※利用側が `maxHumanGates` で変更可
+5. 1 run あたりに開く人間ゲート（`gate_opened` イベントの件数で数える。決定の数ではない）は既定3回まで。開こうとした時点で上限に達していたら、ゲートを開かずに `failed`（`reason: 'gate_budget_exceeded'`）。※利用側が `maxHumanGates` で変更可
 6. 同じ入力・同じ決定・同じモデル応答なら、同じ `Spec` になる（決定性はモデル次第だが、乱数・時刻・ID 生成は注入した `Clock` / `IdGenerator` 経由に限定）
 
 ### 4.3 イベントログ
@@ -263,7 +263,7 @@ type RunSnapshot = {
   triage?: TriageResult
   specDraft?: SpecDraft
   critique?: CritiqueReport
-  gate?: HumanGate                // 未決のゲート
+  gate?: HumanGate                // 未決のゲート（approve / reject を反映したら消す）
   decisions: DecisionRecord[]     // 決定履歴（追記のみ。§5.4）
   events: RunEvent[]
   attempts: { intake: number; pm: number; critic: number }
@@ -308,11 +308,13 @@ Zod 定義は §5.6。
 | 未設定 | `failed`（`no_human_gate_handler`）。ゲートは snapshot に残す |
 | `undefined`（保留） | 決定を記録せず、`awaiting_human`（`needs_input` のときも結果は `awaiting_human`）を返す |
 | 決定 | `DecisionRecord`（`auto: false`）を `decisions` に追記し、同じ内容を `gate_decided` に残してから反映する |
-| ↳ `reject` | `cancelled`（`cancelReason` に理由） |
-| ↳ `choose` の `approve` | `needsConfirmation: true` の仮定を `source: 'stated_by_stakeholder'`・`needsConfirmation: false` に替え（人間がゲートで確認したため）、`finalizing` → `completed` |
-| ↳ それ以外（`choose` の `revise`・`answer`・`edit`） | 記録だけして `awaiting_human` / `needs_input` のまま返す。草案の作り直し・再 Intake・パッチの適用は #5 の `resume()` で行う |
+| ↳ `reject` | `cancelled`（`cancelReason` に理由）。`gate` を消す |
+| ↳ `choose` の `approve` | `needsConfirmation: true` の仮定を `source: 'stated_by_stakeholder'`・`needsConfirmation: false` に替え（人間がゲートで確認したため）、`gate` を消して `finalizing` → `completed` |
+| ↳ それ以外（`choose` の `revise`・`answer`・`edit`） | 記録だけして `awaiting_human` / `needs_input` のまま返す（`gate` は残す）。§5.4 の「記録済み・未適用」に当たり、草案の作り直し・再 Intake・パッチの適用は #5 の `resume()` が1回だけ行う |
 
-`choose` の `optionId` がゲートにない、または `HumanDecision` として不正なら `KurokoError('invalid_human_decision')` を投げる（run はゲートを開いたチェックポイントのまま残る）。Phase 1 の1回の `start()` で開くゲートは最大1つなので、ゲート予算（`maxHumanGates`、既定3）は「これまでの決定の数が上限に達していたら `gate_budget_exceeded`」として判定だけ実装している（2つ目以降のゲートが開くのは #5 から）。
+ハンドラにはゲートの複製（`structuredClone`）を渡す。ハンドラの中で `cancel()` されるなど、待っている間に run が更新されていれば、保留（`undefined`）のときは store から読み直した結果を返し、決定のときは保存が `version_conflict` になって下の競合の扱いに入る（どちらも `cancelled` が返る）。
+
+`choose` の `optionId` がゲートにない、または `HumanDecision` として不正なら `KurokoError('invalid_human_decision')` を投げる（run はゲートを開いたチェックポイントのまま残る）。ゲート予算（`maxHumanGates`、既定3）は、これまでに開いたゲートの数（`gate_opened` イベントの件数）が上限に達していたら、ゲートを開かずに `gate_budget_exceeded` にする。Phase 1 の1回の `start()` で開くゲートは最大1つなので、2つ目以降のゲートで効くのは #5 から。
 
 その他:
 
@@ -602,7 +604,15 @@ const DecisionRecord = z.object({
 })
 ```
 
-`resume()` の冪等性（#5）は `RunSnapshot.decisions` で判定できる: 同じ `gateId` の記録があれば決定済みで、2回目の `decision` がその記録の `decision` と同一なら何もしない（異なれば拒否する）。
+決定の状態は `RunSnapshot.gate` と `RunSnapshot.decisions` から決まる。`DecisionRecord` に「適用済み」のフラグは持たせず、**ゲートが閉じたか（`snapshot.gate` がないか、別のゲートに替わったか）で適用済みかを判別する**（パイプラインは approve / reject を反映したら `gate` を消す。§4.5）。`resume({ runId, gateId, decision })`（#5）はこの規則で冪等にする:
+
+| 状態 | 条件 | `resume()` の扱い |
+|---|---|---|
+| 未決 | `snapshot.gate.id === gateId` で、同じ `gateId` の `DecisionRecord` がない | 記録を追記して適用する |
+| 記録済み・未適用 | `snapshot.gate.id === gateId`、同じ `gateId` の `DecisionRecord` がある、`status` が `awaiting_human` / `needs_input`（Phase 1 の `start()` が `choose` の `revise`・`answer`・`edit` を受けたとき） | 記録を1回だけ適用する。送られた `decision` が記録と異なれば、新しい記録を追記して置き換え（未適用の旧記録は上書き扱い）、新しい方を適用する。同じ `gateId` の記録が複数あれば最後のものが有効 |
+| 適用済み | 同じ `gateId` の `DecisionRecord` があり、`snapshot.gate` がないか `gate.id !== gateId` | 同一の `decision`（`decidedBy` を除いた内容が等しい）なら何もせず現在の結果を返す。異なる `decision` は `KurokoError('version_conflict')` で拒否する |
+
+適用済みのゲートに異なる決定が来るのは、別の決定者が先に決めたのに古い画面のまま送った場合がほとんどなので、入力の形の誤り（`invalid_input`）ではなく状態の競合（`version_conflict`）として返し、呼び出し側に `getRun()` で読み直させる。`applied` フラグを足す案は採らない: ゲートの有無と二重に状態を持つことになり、食い違ったときにどちらを正とするかが決まらないため。
 
 ### 5.5 評価
 
@@ -791,7 +801,8 @@ interface RunStore {
 }
 
 type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; signal?: AbortSignal }) => Promise<HumanDecisionInit | undefined>
-// 決定を返すとその場で反映する。undefined を返すと決定を保留し、start() は awaiting_human を返す（§4.5）
+// approve / reject はその場で反映し、それ以外の決定は記録して awaiting_human を返す。undefined を返すと何も記録せずに保留する（§4.5）
+// gate は複製を渡す（ハンドラが書き換えても run には影響しない）
 
 interface SpecExporter {
   export(spec: Spec, ctx: { runId: string; source: FeedbackSource; inputHash?: string }): Promise<{ refs: string[] }>
@@ -831,7 +842,7 @@ interface ReqPmConfig {
   clock?: Clock
   idGenerator?: IdGenerator
   judgeModel?: ModelPort         // Spec Critic（§3.3.1）と §9.2 の採点に使う別モデル。未指定なら model
-  maxHumanGates?: number         // §4.2 不変条件5。既定 3（DEFAULT_MAX_HUMAN_GATES）
+  maxHumanGates?: number         // §4.2 不変条件5。開くゲート（gate_opened の件数）の上限。既定 3（DEFAULT_MAX_HUMAN_GATES）
 }
 ```
 
@@ -930,7 +941,7 @@ $ kuroko spec --in feedback.md
 - 既定: タイムアウトしない（`awaiting_human` のまま保持）
 - `deadlineAt` を設定した場合も、既定の動作は `failed`（`reason: 'gate_timeout'`）。**自動承認はしない**
 - 自動で進めたい場合のみ、利用側が `defaultOnTimeout` を明示する。その場合もイベントログに「自動決定」と記録する
-- ゲートが3回を超えたら `failed`（`gate_budget_exceeded`）。無限の往復を防ぐ
+- 開くゲートが3回を超えるなら `failed`（`gate_budget_exceeded`）。無限の往復を防ぐ
 
 ### 7.3 ゲートの提示内容（品質基準）
 

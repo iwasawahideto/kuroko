@@ -235,6 +235,7 @@ describe('start(): human gates', () => {
         auto: false,
       },
     ])
+    expect(run.gate).toBeUndefined()
     const decided = run.events.find((e) => e.type === 'gate_decided')
     expect(decided?.payload).toEqual(run.decisions[0])
     expect(run.events.map((e) => e.type).slice(-4)).toEqual([
@@ -259,6 +260,7 @@ describe('start(): human gates', () => {
     })
     const run = await agent.getRun('id-1')
     expect(run).toMatchObject({ status: 'cancelled', cancelReason: '対応しない' })
+    expect(run.gate).toBeUndefined()
     expect(run.decisions).toHaveLength(1)
   })
 
@@ -280,12 +282,31 @@ describe('start(): human gates', () => {
       const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'awaiting_human')
       const run = await agent.getRun(result.runId)
       expect(run.status).toBe('awaiting_human')
-      expect(run.decisions.map((d) => d.decision.type)).toEqual([decision.type])
+      expect(run.gate).toEqual(result.gate)
+      expect(run.decisions.map((d) => [d.gateId, d.decision.type])).toEqual([
+        [result.gate.id, decision.type],
+      ])
       expect(logger.entries.map((e) => e.msg)).toContain(
         'human decision recorded; applying it is left to resume()',
       )
     },
   )
+
+  it('hands the handler a copy of the gate so that changing it does not change the run', async () => {
+    const { agent } = setup(
+      [intakeOf('synthetic-01'), pmOf('synthetic-01', { inferredAssumption: true }), noFindings()],
+      {
+        onHumanGate: async (gate) => {
+          gate.options.length = 0
+          gate.title = 'changed'
+          return undefined
+        },
+      },
+    )
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'awaiting_human')
+    expect(result.gate.title).toBe('Spec 草案の確認')
+    expect((await agent.getRun(result.runId)).gate?.options).toHaveLength(2)
+  })
 
   it('rejects a decision for an option the gate does not have and keeps the checkpoint', async () => {
     const { agent, store } = setup(
@@ -496,6 +517,30 @@ describe('start(): concurrent updates', () => {
     const run = await agent.getRun('id-1')
     expect(run.decisions).toEqual([])
     expect(run.spec).toBeUndefined()
+  })
+
+  it('returns cancelled when the handler cancels the run and then defers', async () => {
+    let cancel: (runId: string) => Promise<RunResult> = async () => {
+      throw new Error('not wired')
+    }
+    const { agent } = setup(
+      [intakeOf('synthetic-01'), pmOf('synthetic-01', { inferredAssumption: true }), noFindings()],
+      {
+        onHumanGate: async (_, ctx) => {
+          await cancel(ctx.runId)
+          return undefined
+        },
+      },
+    )
+    cancel = (runId) => agent.cancel({ runId, reason: '別チケットで対応' })
+    const result = await agent.start({ feedback: csv().feedback })
+    expect(result).toEqual({
+      schemaVersion: '1',
+      status: 'cancelled',
+      runId: 'id-1',
+      reason: '別チケットで対応',
+    })
+    expect((await agent.getRun('id-1')).status).toBe('cancelled')
   })
 
   it('fails with concurrent_update when someone else changes a running run', async () => {

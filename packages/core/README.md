@@ -105,7 +105,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `ReqPmConfig` / `ReqPmAgent` | `createReqPmAgent` の設定とエージェント |
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
-| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すか、`undefined` を返して保留する |
+| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すか、`undefined` を返して保留する。approve / reject はその場で反映し、それ以外の決定は記録だけして `awaiting_human` を返す |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |

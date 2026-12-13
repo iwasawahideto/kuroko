@@ -5,7 +5,7 @@ export interface HumanGateContext {
   signal?: AbortSignal
 }
 
-/** 決定を返すとその場で反映する。undefined を返すと決定を保留し、start() は awaiting_human を返す */
+/** approve / reject はその場で反映し、それ以外の決定は記録して awaiting_human を返す。undefined を返すと何も記録せずに保留する */
 export type HumanGateHandler = (
   gate: HumanGate,
   ctx: HumanGateContext,

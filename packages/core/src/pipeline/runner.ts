@@ -116,6 +116,11 @@ export const resultOf = (run: RunSnapshot): RunResult => {
   throw new Error(`run "${run.id}" has no result while it is ${run.status}`)
 }
 
+const withoutGate = ({ gate: _gate, ...rest }: RunSnapshot): RunSnapshot => rest
+
+const gatesOpened = (run: RunSnapshot): number =>
+  run.events.filter((event) => event.type === 'gate_opened').length
+
 class RunRecorder {
   constructor(
     private readonly store: RunStore,
@@ -127,18 +132,23 @@ class RunRecorder {
     return this.clock.now().toISOString()
   }
 
-  async update(patch: Partial<RunSnapshot>, status: RunStatus = this.snapshot.status) {
+  async update(
+    patch: Partial<RunSnapshot>,
+    status: RunStatus = this.snapshot.status,
+    options: { clearGate?: boolean } = {},
+  ) {
     if (status !== this.snapshot.status && !canTransition(this.snapshot.status, status)) {
       throw new Error(`invalid run transition ${this.snapshot.status} → ${status}`)
     }
     const expectedVersion = this.snapshot.version
-    const next: RunSnapshot = {
+    const merged: RunSnapshot = {
       ...this.snapshot,
       ...patch,
       status,
       version: expectedVersion + 1,
       updatedAt: this.now(),
     }
+    const next = options.clearGate ? withoutGate(merged) : merged
     await this.store.save(next, { expectedVersion })
     this.snapshot = next
   }
@@ -208,8 +218,13 @@ export function createRunner(deps: RunnerDeps) {
     return outcome
   }
 
-  const finalize = async (rec: RunRecorder, input: RunInput, state: DraftState) => {
-    await rec.update({}, 'finalizing')
+  const finalize = async (
+    rec: RunRecorder,
+    input: RunInput,
+    state: DraftState,
+    patch: Partial<RunSnapshot> = {},
+  ) => {
+    await rec.update(patch, 'finalizing', { clearGate: true })
     const spec = {
       ...state.draft,
       provenance: {
@@ -243,7 +258,7 @@ export function createRunner(deps: RunnerDeps) {
     status: 'needs_input' | 'awaiting_human',
     state?: DraftState,
   ): Promise<RunResult> => {
-    if (isGateBudgetExceeded(rec.snapshot.decisions.length, deps.maxHumanGates)) {
+    if (isGateBudgetExceeded(gatesOpened(rec.snapshot), deps.maxHumanGates)) {
       return rec.fail('gate_budget_exceeded')
     }
     const gate = HumanGate.parse({
@@ -256,12 +271,15 @@ export function createRunner(deps: RunnerDeps) {
     await rec.event('gate_opened', { gateId: gate.id, kind: gate.kind, blocking: gate.blocking })
     logger?.info('human gate opened', { runId: gate.runId, gateId: gate.id, kind: gate.kind })
 
-    const outcome = await dispatchHumanGate(deps.onHumanGate, gate, {
+    const outcome = await dispatchHumanGate(deps.onHumanGate, structuredClone(gate), {
       runId: gate.runId,
       ...(input.signal && { signal: input.signal }),
     })
     if (outcome.type === 'failed') return rec.fail(outcome.reason)
-    if (outcome.type === 'deferred') return resultOf(rec.snapshot)
+    if (outcome.type === 'deferred') {
+      const stored = await store.load(gate.runId)
+      return resultOf(stored && stored.version !== rec.snapshot.version ? stored : rec.snapshot)
+    }
 
     const record: DecisionRecord = {
       gateId: gate.id,
@@ -275,14 +293,13 @@ export function createRunner(deps: RunnerDeps) {
 
     const { decision } = outcome
     if (decision.type === 'reject') {
-      await rec.update({ cancelReason: decision.reason }, 'cancelled')
+      await rec.update({ cancelReason: decision.reason }, 'cancelled', { clearGate: true })
       await rec.event('run_cancelled', { reason: decision.reason, gateId: gate.id })
       return resultOf(rec.snapshot)
     }
     if (decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID && state) {
       const draft = approveDraft(state.draft)
-      await rec.update({ specDraft: draft })
-      return finalize(rec, input, { ...state, draft })
+      return finalize(rec, input, { ...state, draft }, { specDraft: draft })
     }
     logger?.info('human decision recorded; applying it is left to resume()', {
       runId: gate.runId,
