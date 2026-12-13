@@ -13,7 +13,7 @@
 |---|---|---|---|
 | 1 | npm の Organization `kuroko`（スコープ `@kuroko`）を取得する。取れなければ `@iwasawahideto/*` に切り替えるかを決める（[package.md §11](package.md#11-未決事項) #2。切り替えるなら import 名・README・examples・changesets の設定を全部変える） | npmjs.com | **未了**（2026-12-14 時点。`@kuroko/core` は npm 上に存在しない） |
 | 2 | 各パッケージを npm 上に作る（Trusted Publisher はパッケージがあるときだけ登録できるため）。方法は下の「初回の作成」 | 手元（所有者） | 未了 |
-| 3 | `package.json` に `repository`（`https://github.com/iwasawahideto/kuroko`、`directory` 付き）を入れる。provenance の検証は `repository.url` がリポジトリと一致することを求める。`release.yml` の build ジョブは、タグ push のときこれがないと失敗する（ドライランでは warning） | [#9](https://github.com/iwasawahideto/kuroko/issues/9) | 未了（#9 で対応） |
+| 3 | `package.json` に `repository`（`https://github.com/iwasawahideto/kuroko`、`directory` 付き）を入れる。provenance の検証は `repository.url` がリポジトリと一致することを求める。`release.yml` の build ジョブは、タグ push のときこれがないと失敗する（ドライランでは warning） | [#9](https://github.com/iwasawahideto/kuroko/issues/9) | 済み（`git+https://github.com/iwasawahideto/kuroko.git`、`directory` は `packages/core` / `packages/cli`。`bugs` / `homepage` も追加） |
 | 4 | GitHub の Environment `npm` を作り、承認者（Required reviewers）を付け、Deployment branches and tags を `v*` のタグだけにする。`release.yml` の publish ジョブはこの Environment で動く | リポジトリの Settings → Environments | 未了（無ければ初回の実行で自動作成されるが、承認者も制限も付かない） |
 | 5 | タグ `v*` を保護する（作成・削除をメンテナに限る Ruleset） | Settings → Rules | 未了 |
 | 6 | 4・5 が済んでから、`@kuroko/core` と `@kuroko/cli` のそれぞれに Trusted Publisher を登録する: GitHub Actions / Organization or user `iwasawahideto` / Repository `kuroko` / Workflow filename `release.yml` / Environment `npm`。publish の許可（`npm publish`）を有効にする。登録から 2 日以内に最初の publish を成功させないと登録が失効する（[npm Docs: Trusted publishing](https://docs.npmjs.com/trusted-publishers)）ので、登録したらすぐ §3 に進む | npmjs.com のパッケージ設定 | 未了 |
@@ -185,7 +185,7 @@ tarball での入れ方の正本はこの節（ほかの README はここへリ�
 | 公開すると何が見えるか | ソース（プロンプト・停止条件・ルーブリック `default-v1`・SpecLint の判定語）、設計文書（`docs/`）、Golden Dataset（合成データ）、CI の設定。配布物（tarball）には `dist`・README・LICENSE・CHANGELOG だけが入る。API キー・顧客の実データ・社内の評価データは置かない（[package.md §7](package.md#7-公開範囲重要)） |
 | `@kuroko` スコープ | npm の Organization が要る（§1 #1。未取得）。`kuroko` / `kuroko-cli` は他者が使用済みのため、非スコープ名にはしない。取れなければ `@iwasawahideto/*` に切り替える |
 | ライセンス | MIT（`LICENSE` を core / cli に同梱。依存の `zod` は MIT、任意の peer `ai` は Apache-2.0 で、再配布の条件に抵触しない。#9） |
-| サプライチェーン | Trusted Publishing（OIDC）と provenance、install スクリプトなし、依存は zod のみ。`repository` などの公開向けの項目と同梱物の CI 検査は #9 |
+| サプライチェーン | Trusted Publishing（OIDC）と provenance、install スクリプトなし、依存は zod のみ。`repository` / `bugs` / `homepage` を入れ、同梱物と install スクリプトは `package-smoke` で CI 検査する（#9） |
 
 ---
 

@@ -254,7 +254,7 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 
 - A は import 名（`@kuroko/core`）を変えずに配れるため、npm 公開までの配布に使う。B（モノレポのサブディレクトリ指定）は npm のバージョンによって挙動が違い、配布方法としては案内しない
 - C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
-- D の判断の記録と、公開すると何が見えるかは [release.md §7](release.md#7-公開範囲の判断記録)。残りの作業: `@kuroko` スコープ（npm 組織）の取得と Trusted Publisher の登録（所有者。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)）、`repository` などのメタデータと同梱物の CI 検査（#9）。publish のワークフロー（Trusted Publishing + provenance）は #8 で追加済み
+- D の判断の記録と、公開すると何が見えるかは [release.md §7](release.md#7-公開範囲の判断記録)。残りの作業: `@kuroko` スコープ（npm 組織）の取得と Trusted Publisher の登録（所有者。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)）。`repository` などのメタデータと同梱物・install スクリプトの CI 検査は #9 で追加済み（`package-smoke`）。publish のワークフロー（Trusted Publishing + provenance）は #8 で追加済み
 - どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
 - 各配布パッケージには `LICENSE` を同梱する。`packages/*/LICENSE` はルートの `LICENSE` のコピーで、CI（`.github/workflows/license.yml`）で一致を検査する
 
@@ -324,7 +324,7 @@ kuroko validate --spec spec.json
 |---|---|---|
 | `ci` | `npm ci` → `lint` → `build` → `typecheck` → `test` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
 | `boundaries` | `npm run boundaries`: dependency-cruiser による依存方向の検査と、`tests/boundaries.test.ts`（違反フィクスチャで dependency-cruiser と Biome のコア純度ルールが fail すること・誤検知しないこと、core に `bin` がないこと）。Node 24 | PR / main |
-| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
+| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物（`dist`・README・LICENSE・CHANGELOG・package.json だけで、`src` / `test` / `docs` / `.env` を含まない）、tarball の package.json（install スクリプト（`preinstall` / `install` / `postinstall` / `prepare` など）がない・`license` が MIT・`repository` / `bugs` / `homepage` がある）、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
 | `examples-smoke` | `ci` の tarball を、一時ディレクトリにコピーした `examples/*` に入れ、モックのモデルで実行する（`scripts/examples-smoke.mjs`。ローカル依存がないこと・型チェック・Spec の出力・CLI の `spec` と `validate`）。Node 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、base ブランチの `baseline.json` との差分を PR コメント（baseline はまだないため回帰は `skipped`）。ゲートが fail なら fail（`.github/workflows/eval.yml`） | PR |
 | `release` | タグ `v*` で build（全検査・pack。tarball の sha256 を記録）→ smoke（tarball で package-smoke / examples-smoke）→ publish（sha256 を照合し、OIDC + provenance で core → cli）→ GitHub Release に tarball を添付。`workflow_dispatch` は別ジョブで publish のドライラン（OIDC なし）（`.github/workflows/release.yml`。[release.md](release.md)） | タグ / 手動 |

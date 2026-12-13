@@ -25,6 +25,17 @@ const specifiers = Object.keys(coreExports)
   .map((key) => key.replace(/^\.\/?/, ''))
   .map((subpath) => (subpath ? `@kuroko/core/${subpath}` : '@kuroko/core'))
 const allowedInTarball = /^(dist\/.+|README\.md|LICENSE|CHANGELOG\.md|package\.json)$/
+const forbiddenInTarball = /(^|\/)(src|test|tests|docs)(\/|$)|(^|\/)\.env/
+const installScripts = [
+  'preinstall',
+  'install',
+  'postinstall',
+  'prepublish',
+  'preprepare',
+  'prepare',
+  'postprepare',
+]
+const repositoryUrl = 'https://github.com/iwasawahideto/kuroko'
 
 function step(message) {
   process.stdout.write(`\n▶ ${message}\n`)
@@ -74,12 +85,30 @@ function checkTarballContents(tarball) {
     .stdout.split('\n')
     .filter(Boolean)
     .map((entry) => entry.replace(/^package\//, ''))
-  const unexpected = files.filter((file) => !allowedInTarball.test(file))
+  const unexpected = files.filter(
+    (file) => !allowedInTarball.test(file) || forbiddenInTarball.test(file),
+  )
   assert.deepEqual(unexpected, [], `unexpected files in ${tarball}`)
-  for (const required of ['package.json', 'README.md', 'dist/index.js']) {
+  for (const required of ['package.json', 'README.md', 'LICENSE', 'dist/index.js']) {
     assert.ok(files.includes(required), `${required} is missing from ${tarball}`)
   }
   process.stdout.write(`  ${files.length} files: ${files.join(', ')}\n`)
+}
+
+function checkTarballManifest(tarball) {
+  const manifest = JSON.parse(run('tar', ['-xzOf', tarball, 'package/package.json']).stdout)
+  const found = installScripts.filter((name) => manifest.scripts?.[name] !== undefined)
+  assert.deepEqual(found, [], `${tarball} has install scripts`)
+  assert.equal(manifest.license, 'MIT', `${tarball}: license`)
+  assert.ok(
+    manifest.repository?.url?.includes(repositoryUrl),
+    `${tarball}: repository.url must contain ${repositoryUrl}`,
+  )
+  assert.ok(manifest.bugs?.url, `${tarball}: bugs.url is missing`)
+  assert.ok(manifest.homepage, `${tarball}: homepage is missing`)
+  process.stdout.write(
+    `  no install scripts; repository ${manifest.repository.url} (${manifest.repository.directory})\n`,
+  )
 }
 
 function typescriptVersion() {
@@ -195,8 +224,10 @@ try {
 
   step(`tarball contents: ${coreTarball}`)
   checkTarballContents(coreTarball)
+  checkTarballManifest(coreTarball)
   step(`tarball contents: ${cliTarball}`)
   checkTarballContents(cliTarball)
+  checkTarballManifest(cliTarball)
 
   const project = join(workDir, 'project')
   mkdirSync(project)
