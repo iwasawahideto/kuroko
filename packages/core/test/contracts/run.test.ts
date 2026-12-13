@@ -53,6 +53,26 @@ describe('RunSnapshot', () => {
     expectInvalid(RunSnapshot, { ...runSnapshot(), updatedAt: 'yesterday' }, ['updatedAt'])
   })
 
+  it('keeps decisions as records tied to a gate', () => {
+    const parsed = expectValid(RunSnapshot, {
+      ...runSnapshot(),
+      decisions: [
+        {
+          gateId: 'gate-0',
+          gateKind: 'missing_info',
+          decision: { type: 'answer', text: '管理者のみ' },
+          decidedAt: '2026-12-01T00:00:00.500Z',
+        },
+      ],
+    })
+    expect(parsed.decisions[0]).toMatchObject({ gateId: 'gate-0', auto: false })
+    expectInvalid(RunSnapshot, { ...runSnapshot(), decisions: [{ type: 'answer', text: 'a' }] }, [
+      'decisions',
+      0,
+      'gateId',
+    ])
+  })
+
   it('accepts a failed snapshot with a reason', () => {
     expectValid(RunSnapshot, {
       ...runSnapshot(),

@@ -123,3 +123,13 @@ export const HumanDecision = z.discriminatedUnion('type', [
 ])
 export type HumanDecision = z.infer<typeof HumanDecision>
 export type HumanDecisionInit = z.input<typeof HumanDecision>
+
+export const DecisionRecord = z.object({
+  gateId: z.string(),
+  gateKind: HumanGateKind,
+  decision: HumanDecision,
+  decidedAt: isoDateTime,
+  /** defaultOnTimeout による自動決定なら true（§7.2） */
+  auto: z.boolean().default(false),
+})
+export type DecisionRecord = z.infer<typeof DecisionRecord>

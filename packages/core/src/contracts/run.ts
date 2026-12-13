@@ -3,7 +3,7 @@ import { isoDateTime, schemaVersion } from './common'
 import { CritiqueReport } from './critique'
 import { EvalScore } from './eval'
 import { FeedbackInput } from './feedback'
-import { HumanDecision, HumanGate } from './gate'
+import { DecisionRecord, HumanGate } from './gate'
 import { Spec, SpecDraft } from './spec'
 import { TriageResult } from './triage'
 
@@ -105,7 +105,7 @@ export const RunSnapshot = z.object({
   /** 未決のゲート */
   gate: HumanGate.optional(),
   /** 人間の決定履歴（追記のみ） */
-  decisions: z.array(HumanDecision),
+  decisions: z.array(DecisionRecord),
   /** イベントログ */
   events: z.array(RunEvent),
   /** ステージごとの試行回数 */

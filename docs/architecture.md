@@ -228,7 +228,7 @@ type RunSnapshot = {
   specDraft?: SpecDraft
   critique?: CritiqueReport
   gate?: HumanGate                // 未決のゲート
-  decisions: HumanDecision[]      // 決定履歴（追記のみ）
+  decisions: DecisionRecord[]     // 決定履歴（追記のみ。§5.4）
   events: RunEvent[]
   attempts: { intake: number; pm: number; critic: number }
   spec?: Spec                     // completed のとき
@@ -487,7 +487,18 @@ const HumanDecision = z.discriminatedUnion('type', [
   z.object({ type: z.literal('edit'), patch: z.string() }),            // 人間が Spec を直接修正
   z.object({ type: z.literal('reject'), reason: z.string() }),         // run は cancelled になる
 ])
+
+// 保存する決定の記録。HumanDecision は「人間が送る入力」、DecisionRecord は「run に残す記録」
+const DecisionRecord = z.object({
+  gateId: z.string(),
+  gateKind: HumanGateKind,
+  decision: HumanDecision,
+  decidedAt: z.string().datetime(),
+  auto: z.boolean().default(false),   // defaultOnTimeout による自動決定（§7.2）なら true
+})
 ```
+
+`resume()` の冪等性（#5）は `RunSnapshot.decisions` で判定できる: 同じ `gateId` の記録があれば決定済みで、2回目の `decision` がその記録の `decision` と同一なら何もしない（異なれば拒否する）。
 
 ### 5.5 評価
 
@@ -806,7 +817,7 @@ $ kuroko spec --in feedback.md
 
 ### 7.4 監査
 
-`gate_decided` イベントに `decidedBy`（利用側が渡す識別子）、`decidedAt`、`optionId`、`comment` を残す。誰が何を決めたかを後から辿れることが、このライブラリを業務で使う条件。
+決定は `DecisionRecord`（§5.4）として `RunSnapshot.decisions` に追記し、同じ内容を `gate_decided` イベントにも残す。`decidedBy` は `HumanDecision` 側のフィールド（利用側が渡す識別子）、`decidedAt` と `auto`（`defaultOnTimeout` による自動決定か）は記録側のフィールド。`optionId` / `comment` / `text` などの中身は `decision` に入る。誰が何を決めたかを後から辿れることが、このライブラリを業務で使う条件。
 
 ---
 

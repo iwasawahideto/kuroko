@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HUMAN_GATE_MAX_OPTIONS, HumanDecision, HumanGate } from '../../src'
+import { DecisionRecord, HUMAN_GATE_MAX_OPTIONS, HumanDecision, HumanGate } from '../../src'
 import { humanGate } from '../fixtures'
 import { expectInvalid, expectValid } from '../helpers'
 
@@ -71,5 +71,28 @@ describe('HumanDecision', () => {
   it('rejects an unknown type and a choose without optionId', () => {
     expectInvalid(HumanDecision, { type: 'approve' })
     expectInvalid(HumanDecision, { type: 'choose' }, ['optionId'])
+  })
+})
+
+describe('DecisionRecord', () => {
+  const record = {
+    gateId: 'gate-1',
+    gateKind: 'decision',
+    decision: { type: 'choose', optionId: 'A', decidedBy: 'pm@example.com' },
+    decidedAt: '2026-12-01T00:00:00.000Z',
+  }
+
+  it('records a human decision and defaults auto to false', () => {
+    const parsed = expectValid(DecisionRecord, record)
+    expect(parsed.auto).toBe(false)
+    expect(parsed.decision.schemaVersion).toBe('1')
+    expect(expectValid(DecisionRecord, { ...record, auto: true }).auto).toBe(true)
+  })
+
+  it('rejects a record without gateId, an unknown gate kind and a non-ISO timestamp', () => {
+    const { gateId: _, ...withoutGateId } = record
+    expectInvalid(DecisionRecord, withoutGateId, ['gateId'])
+    expectInvalid(DecisionRecord, { ...record, gateKind: 'approval' }, ['gateKind'])
+    expectInvalid(DecisionRecord, { ...record, decidedAt: 'now' }, ['decidedAt'])
   })
 })
