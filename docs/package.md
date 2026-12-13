@@ -305,7 +305,7 @@ kuroko validate --spec spec.json
 | ジョブ | 内容 | トリガ |
 |---|---|---|
 | `ci` | `npm ci` → `lint` → `build` → `typecheck` → `test` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
-| `boundaries` | 依存方向の検査（`npm run boundaries`: dependency-cruiser + コア純度チェック）と、違反フィクスチャで fail することのテスト（`tests/boundaries.test.ts`）。Node 24 | PR / main |
+| `boundaries` | `npm run boundaries`: dependency-cruiser による依存方向の検査と、`tests/boundaries.test.ts`（違反フィクスチャで dependency-cruiser と Biome のコア純度ルールが fail すること・誤検知しないこと、core に `bin` がないこと）。Node 24 | PR / main |
 | `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、main との差分を PR コメント。閾値割れで fail | PR（Phase 2 以降） |
 | `release` | changesets のリリース PR を main にマージしたら publish（A/B の範囲、core → cli） | main |
