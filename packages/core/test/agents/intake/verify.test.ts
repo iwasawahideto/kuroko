@@ -8,48 +8,87 @@ import {
 } from '../../../src/agents/intake/verify'
 
 describe('normalizeForQuote', () => {
-  it('applies NFKC and removes whitespace including line breaks', () => {
+  it('applies NFKC, removes whitespace and keeps one space between ASCII words', () => {
     expect(normalizeForQuote('ＣＳＶ　を\r\nｴｸｾﾙ で 開く')).toBe('CSVをエクセルで開く')
-    expect(normalizeForQuote('  a \t b\rc\n')).toBe('abc')
+    expect(normalizeForQuote('ｶﾞｲﾄﾞ')).toBe('ガイド')
+    expect(normalizeForQuote('  not \t\n able ')).toBe('not able')
+    expect(normalizeForQuote('Excel で開く')).toBe('Excelで開く')
   })
 })
 
 describe('verifyFacts', () => {
   const source = 'CSVをダウンロードしてExcelで開くと\r\n文字化けします。'
+  const fact = (id: string, ...quotes: string[]) => ({
+    id,
+    statement: 's',
+    evidence: quotes.map((quote) => ({ quote })),
+  })
 
-  it('keeps verbatim quotes with offsets and normalized matches without offsets', () => {
+  it('replaces every matched quote with the original span and its offset', () => {
     const { kept, discarded } = verifyFacts(
       [
-        { id: 'F1', statement: 's', evidence: [{ quote: 'Excelで開くと' }] },
-        { id: 'F2', statement: 's', evidence: [{ quote: 'ＣＳＶ を ダウンロードして' }] },
-        { id: 'F3', statement: 's', evidence: [{ quote: '開くと\n文字化けします' }] },
+        fact('F1', 'Excelで開くと'),
+        fact('F2', 'ＣＳＶ を ダウンロードして'),
+        fact('F3', '開くと\n文字化けします'),
+        fact('F4', 'Excel で開くと'),
       ],
       source,
     )
     expect(discarded).toEqual([])
-    expect(kept.map((fact) => fact.evidence)).toEqual([
+    expect(kept.map((f) => f.evidence)).toEqual([
       [{ quote: 'Excelで開くと', offset: 12 }],
-      [{ quote: 'ＣＳＶ を ダウンロードして' }],
-      [{ quote: '開くと\n文字化けします' }],
+      [{ quote: 'CSVをダウンロードして', offset: 0 }],
+      [{ quote: '開くと\r\n文字化けします', offset: 18 }],
+      [{ quote: 'Excelで開くと', offset: 12 }],
     ])
+    for (const { evidence } of kept) {
+      for (const e of evidence)
+        expect(source.slice(e.offset, (e.offset ?? 0) + e.quote.length)).toBe(e.quote)
+    }
+  })
+
+  it('maps quotes back across half-width katakana and combining marks', () => {
+    const text = 'ｶﾞｲﾄﾞが表示されません'
+    const { kept } = verifyFacts([fact('F1', 'ガイドが表示')], text)
+    expect(kept[0]?.evidence).toEqual([{ quote: 'ｶﾞｲﾄﾞが表示', offset: 0 }])
+  })
+
+  it('does not join English words: "notable" does not match "not able"', () => {
+    const { kept, discarded } = verifyFacts(
+      [fact('F1', 'it is notable here'), fact('F2', 'it is not able here')],
+      'Honestly, it is not able here at all.',
+    )
+    expect(discarded.map((f) => f.id)).toEqual(['F1'])
+    expect(kept[0]?.evidence[0]).toEqual({ quote: 'it is not able here', offset: 10 })
+  })
+
+  it('discards facts whose quotes are too short to be evidence', () => {
+    const { kept, discarded } = verifyFacts(
+      [
+        { id: 'F1', statement: '顧客は全データ削除を承認した', evidence: [{ quote: 'です' }] },
+        fact('F2', 'Old results'),
+        fact('F3', 'old'),
+        fact('F4', '検索結果が古い'),
+        fact('F5', '古いままです'),
+      ],
+      '請求書の検索結果が古いままです。Old results everywhere.',
+    )
+    expect(discarded.map((f) => f.id)).toEqual(['F1', 'F3'])
+    expect(kept.map((f) => f.id)).toEqual(['F2', 'F4', 'F5'])
   })
 
   it('discards paraphrases, summaries and facts with any unmatched quote', () => {
     const { kept, discarded } = verifyFacts(
       [
-        { id: 'F1', statement: 's', evidence: [{ quote: 'CSVが文字化けする' }] },
-        {
-          id: 'F2',
-          statement: 's',
-          evidence: [{ quote: '文字化けします' }, { quote: 'Shift_JIS' }],
-        },
-        { id: 'F3', statement: 's', evidence: [{ quote: ' \n ' }] },
-        { id: 'F4', statement: 's', evidence: [{ quote: '文字化けします。' }] },
+        fact('F1', 'CSVが文字化けする'),
+        fact('F2', '文字化けします', 'Shift_JISで'),
+        fact('F3', ' \n '),
+        fact('F4', '文字化けします。'),
       ],
       source,
     )
-    expect(discarded.map((fact) => fact.id)).toEqual(['F1', 'F2', 'F3'])
-    expect(kept.map((fact) => fact.id)).toEqual(['F4'])
+    expect(discarded.map((f) => f.id)).toEqual(['F1', 'F2', 'F3'])
+    expect(kept.map((f) => f.id)).toEqual(['F4'])
   })
 })
 

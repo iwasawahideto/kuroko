@@ -1,32 +1,79 @@
-import type { Fact, Unknown } from '../../contracts'
+import type { Evidence, Fact, Unknown } from '../../contracts'
 import type { IntakeModelFact, IntakeModelOutput } from './schema'
 
-export const normalizeForQuote = (text: string): string =>
-  text.normalize('NFKC').replace(/\s+/g, '')
+export const MIN_QUOTE_LENGTH_CJK = 5
+export const MIN_QUOTE_LENGTH_OTHER = 10
+
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/
+const WORD_CHAR = /[A-Za-z0-9]/
+const UNIT = /[\s\S][\p{M}\uFF9E\uFF9F]*/gu
+
+type Normalized = { text: string; starts: number[]; ends: number[] }
+type MappedChar = { char: string; start: number; end: number }
+
+const isSpace = (item: MappedChar | undefined): boolean =>
+  item !== undefined && /\s/.test(item.char)
+
+export const normalizeWithMap = (source: string): Normalized => {
+  const chars: MappedChar[] = []
+  for (const match of source.matchAll(UNIT)) {
+    const start = match.index
+    const end = start + match[0].length
+    for (const char of match[0].normalize('NFKC')) chars.push({ char, start, end })
+  }
+  const out: Normalized = { text: '', starts: [], ends: [] }
+  const push = (char: string, start: number, end: number) => {
+    out.text += char
+    out.starts.push(start)
+    out.ends.push(end)
+  }
+  let i = 0
+  while (i < chars.length) {
+    const first = chars[i] as MappedChar
+    if (!isSpace(first)) {
+      push(first.char, first.start, first.end)
+      i++
+      continue
+    }
+    let last = first
+    while (isSpace(chars[i + 1])) last = chars[++i] as MappedChar
+    i++
+    if (WORD_CHAR.test(out.text.at(-1) ?? '') && WORD_CHAR.test(chars[i]?.char ?? '')) {
+      push(' ', first.start, last.end)
+    }
+  }
+  return out
+}
+
+export const normalizeForQuote = (text: string): string => normalizeWithMap(text).text
+
+const isLongEnough = (normalizedQuote: string): boolean =>
+  normalizedQuote.length >=
+  (CJK.test(normalizedQuote) ? MIN_QUOTE_LENGTH_CJK : MIN_QUOTE_LENGTH_OTHER)
 
 export const verifyFacts = (
   facts: readonly IntakeModelFact[],
   sourceText: string,
 ): { kept: Fact[]; discarded: IntakeModelFact[] } => {
-  const normalizedSource = normalizeForQuote(sourceText)
+  const source = normalizeWithMap(sourceText)
+  const locate = (quote: string): Evidence | undefined => {
+    const normalized = normalizeForQuote(quote)
+    if (!isLongEnough(normalized)) return undefined
+    const index = source.text.indexOf(normalized)
+    if (index < 0) return undefined
+    const start = source.starts[index] as number
+    const end = source.ends[index + normalized.length - 1] as number
+    return { quote: sourceText.slice(start, end), offset: start }
+  }
   const kept: Fact[] = []
   const discarded: IntakeModelFact[] = []
   for (const fact of facts) {
-    const verified = fact.evidence.every((evidence) => {
-      const quote = normalizeForQuote(evidence.quote)
-      return quote.length > 0 && normalizedSource.includes(quote)
-    })
-    if (!verified) {
+    const evidence = fact.evidence.map(({ quote }) => locate(quote))
+    if (evidence.every((item): item is Evidence => item !== undefined)) {
+      kept.push({ ...fact, evidence })
+    } else {
       discarded.push(fact)
-      continue
     }
-    kept.push({
-      ...fact,
-      evidence: fact.evidence.map(({ quote }) => {
-        const offset = sourceText.indexOf(quote)
-        return offset >= 0 ? { quote, offset } : { quote }
-      }),
-    })
   }
   return { kept, discarded }
 }

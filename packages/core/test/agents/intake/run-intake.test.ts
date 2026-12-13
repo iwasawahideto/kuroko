@@ -185,8 +185,11 @@ describe('runIntake: quote verification', () => {
     if (outcome.kind !== 'triaged') throw new Error(outcome.kind)
     expect(outcome.meta.discardedFactIds).toEqual([])
     expect(outcome.triage.facts.map((fact) => fact.evidence[0])).toEqual([
-      { quote: 'スマホアプリのプッシュ通知が、 メッセージが来てから１０分くらい遅れて届きます。' },
-      { quote: '届きます。\n昨日のアップデート以降です。' },
+      {
+        quote: 'スマホアプリのプッシュ通知が、メッセージが来てから10分くらい遅れて届きます。',
+        offset: 0,
+      },
+      { quote: '届きます。\r\n昨日のアップデート以降です。', offset: 34 },
     ])
   })
 
