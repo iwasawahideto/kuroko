@@ -1,0 +1,347 @@
+# kuroko
+
+顧客の声を、エンジニアと実装エージェントがそのまま着手できる「実行可能なSpec」に変える TypeScript ライブラリ。
+
+- 状態: **設計フェーズ（実装前）** — このリポジトリには設計・計画・タスク分解のみを置く
+- 実装: 別の実装エージェントが Issue 単位で着手する
+- 構成: **ハイブリッド型** — 純粋なコアライブラリ（`packages/core`）＋ 薄い CLI アダプター（`packages/cli`）＋ 将来のアダプター枠（`packages/adapters/*`）
+
+---
+
+## 1. なぜ作るか
+
+顧客の要望やプロダクト改善は、たいてい「文章の塊」で届く。誰が、何に困っていて、どうなれば解決なのかが混ざったまま、PM が長い PRD に翻訳し、エンジニアがまた解釈し直す。ここが一番詰まりやすい。
+
+このライブラリが担うのは、その翻訳のうち **「事実の整理 → 仕様の骨格 → 人間が決めるべき分岐の提示」** まで。
+
+解決したい課題は3つ。
+
+1. **取りこぼし** — 原文に書いてある事実・再現条件・期待結果が、仕様に届く前に落ちる
+2. **捏造** — 書かれていない前提を、それらしく補完して仕様が固まる
+3. **手戻り** — 仕様を作り切ってから「方針が違う」と分かる
+
+逆に、このライブラリがやらないこと（非目標）も明確にしている。Issue 起票そのもの、コード生成、Web UI、DB、ホスティングは対象外。すべて利用側が差し替えられるポートとして外に出す。
+
+---
+
+## 2. 設計の4本柱
+
+| # | コンポーネント | 役割 | やらないこと |
+|---|---|---|---|
+| 1 | **Intake / Triage** | 顧客の生の声から「事実・課題・再現条件・期待結果・不明点」を構造化抽出する | 解決策や実装仕様を決めない。原文にない事実を作らない |
+| 2 | **PM エージェント** | 長文 PRD ではなく型付きの Spec を出力する。必須の3境界（①完了条件 ②触ってはいけない範囲 ③迷ったときの優先順位）を含める | 境界を空欄のまま出さない。推測で補完しない |
+| 3 | **Human Gate** | Spec を出し切る前に、方針が分岐する点・未確定の前提で一度止め、人間（エンジニア／PM）に確認する | 勝手に決めない。タイムアウトで自動承認しない |
+| 4 | **Eval / Rubric** | 「良い要件定義」の基準をルーブリック化し、Golden Dataset でプロンプト・設計を自動採点する | モデルを変えるだけで品質が上がると期待しない |
+
+この4つの分離は、海外・国内の実践知見（[§11](#11-参考にした実践知見)）から来ている。特に効くのは次の2点。
+
+- **仕様は文章ではなく、エージェントがそのまま動ける構造化データにする**（完了条件・制約・非対象をスキーマで強制する）
+- **人間がまだ意見を反映できる段階で止める**（完成後レビューは手戻りが重い）
+
+---
+
+## 3. アーキテクチャ
+
+```mermaid
+flowchart TB
+  subgraph Host["利用側（Web API / Slack bot / バッチ / CLI）"]
+    H["@kuroko/core の createReqPmAgent()"]
+    CLI["@kuroko/cli<br/>対話ゲート・ファイル入出力"]
+  end
+
+  subgraph Core["packages/core（純粋ライブラリ）"]
+    IN["Intake / Triage<br/>事実・課題・不明点の抽出"]
+    CH{"blocking な<br/>不明点は？"}
+    PM["PM エージェント<br/>Spec 草案 + 3境界"]
+    CR["Spec Critic<br/>矛盾・抜け・検証不能AC"]
+    HG["Human Gate<br/>分岐で停止・再開"]
+    FN["Finalize<br/>Spec 確定 + Issue 草案"]
+    EV["Eval / Rubric<br/>採点・回帰検証"]
+    IN --> CH
+    CH -->|なし| PM
+    CH -->|あり| HG
+    HG -->|回答| IN
+    PM --> CR --> HG
+    HG -->|修正指示| PM
+    HG -->|承認| FN --> EV
+  end
+
+  subgraph Ports["DI ポート（利用側が注入）"]
+    M[ModelPort]
+    S[RunStore]
+    R[Rubric]
+    G[HumanGateHandler]
+    X[Exporter]
+    P[Redactor / Logger / Clock]
+  end
+
+  CLI --> H
+  H --> IN
+  M -.-> IN & PM & CR & EV
+  S -.-> HG & FN
+  R -.-> EV
+  G -.-> HG
+  X -.-> FN
+  P -.-> IN
+```
+
+`packages/cli` はコアの**一利用者**にすぎない。CLI 専用のロジックをコアに足さない。逆に、CLI はコアの内部に手を突っ込まない（公開 API だけで組む）。
+
+### 実行の流れ（中断と再開）
+
+```mermaid
+sequenceDiagram
+  participant App as 利用側アプリ / CLI
+  participant A as kuroko (core)
+  participant Store as RunStore（DI）
+  participant Human as 人間（Slack / CLI / UI）
+
+  App->>A: start(feedback)
+  A->>A: Intake → Spec 草案 → Critic
+  A->>Store: checkpoint(run, gate)
+  A-->>App: { status: "awaiting_human", gate }
+  App->>Human: gate を提示（onHumanGate）
+  Human-->>App: decision
+  App->>A: resume({ runId, gateId, decision })
+  A->>Store: load checkpoint
+  A->>A: 差分反映 → Finalize → Eval
+  A-->>App: { status: "completed", spec, score }
+```
+
+コアは**状態機械 + チェックポイント**で動く。プロセスが落ちても、別プロセス・別ホストから `resume()` できる。ゲートの判断は「誰が・いつ・何を根拠に決めたか」を含めてイベントログに残す。
+
+---
+
+## 4. パッケージ構成（モノレポ / ハイブリッド型）
+
+```
+kuroko/
+├── package.json                  # ワークスペースルート（private）
+├── packages/
+│   ├── core/                     # @kuroko/core ← npm 配布の本体
+│   │   ├── package.json          # exports / peerDeps / files
+│   │   ├── src/                  # contracts / ports / pipeline / agents / eval
+│   │   └── test/
+│   ├── cli/                      # @kuroko/cli ← 開発・手元検証用の薄い CLI
+│   │   ├── package.json          # bin: kuroko
+│   │   └── src/
+│   └── adapters/                 # 将来の拡張枠（Slack / GitHub Issue 起票 など）
+│       └── README.md
+├── docs/
+└── examples/                     # Phase 3: コアの利用サンプル
+```
+
+| パッケージ | 役割 | 依存してよいもの | 依存してはいけないもの |
+|---|---|---|---|
+| `@kuroko/core`（core） | Intake / PM / Human Gate / Eval のコアロジック、Zod スキーマ、DI ポート。**npm 配布の本体** | `zod` のみ（実行時）。`ai` は任意 peer（アダプタ用） | CLI・Web フレームワーク・DB・Slack・GitHub・特定モデルSDK |
+| `@kuroko/cli`（cli） | 標準入力 / ファイルから要望を渡し、人間ゲートを対話で回し、Spec を JSON / Markdown で出力する | `@kuroko/core` の公開 API のみ | コアの内部モジュール（`src/pipeline/...` の直接 import） |
+| `packages/adapters/*`（将来） | Slack 承認、GitHub Issue 起票、永続 Store など、外部サービスとの接続 | それぞれの SDK + コアのポート | コア本体への逆依存 |
+
+**境界のルール**（CI で機械的に検査する）
+
+1. `packages/core` は `packages/*` の他パッケージを import しない
+2. `packages/cli` / `adapters/*` は `@kuroko/core` の `exports` に載ったパスだけを import する（`dist` の深いパスや `src` は禁止）
+3. コアに `bin` を置かない。CLI 用の都合（プロンプト文言・色・TTY 判定）をコアに入れない
+
+---
+
+## 5. ライブラリとしての設計
+
+このリポジトリの成果物はアプリではなく **npm で入る TypeScript ライブラリ**（と、その動作確認用の CLI）。設計上、次の4点を必須要件にしている。
+
+### 5.1 依存は「ポート」で外に出す（DI）
+
+コアは Vercel AI SDK・OpenAI・LangChain・Mastra のどれにも依存しない。モデル呼び出しは `ModelPort`、保存は `RunStore`、人間への確認は `HumanGateHandler`、採点基準は `Rubric` として注入する。
+
+```ts
+import { createReqPmAgent, defineRubric } from '@kuroko/core'
+import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
+import { inMemoryStore } from '@kuroko/core/adapters/memory'
+
+const agent = createReqPmAgent({
+  // 1) モデルは注入（コアは ai / OpenAI SDK に依存しない）
+  model: createAiSdkModel({ model: openai('gpt-4.1'), temperature: 0 }),
+
+  // 2) ルーブリックも注入（社内の「良い要件」基準を持ち込める）
+  rubric: defineRubric({
+    id: 'acme-req-v1',
+    dimensions: [
+      { id: 'grounding', weight: 0.2, /* … */ },
+      { id: 'testability', weight: 0.2, /* … */ },
+    ],
+  }),
+
+  // 3) 人間ゲートはコールバック（Slack / CLI / Web / 自動承認 何でも）
+  onHumanGate: async (gate) => slackApproval('#product-specs', gate),
+
+  // 4) チェックポイント保存も注入（メモリ / Redis / Postgres / ファイル）
+  store: inMemoryStore(),
+})
+
+const run = await agent.start({
+  feedback: { source: { kind: 'support_ticket', id: 'TCK-1042' }, text: rawText },
+})
+
+if (run.status === 'awaiting_human') {
+  const resumed = await agent.resume({
+    runId: run.id,
+    gateId: run.gate.id,
+    decision: { type: 'choose', optionId: 'A' },
+  })
+  // resumed.spec / resumed.score
+}
+```
+
+### 5.2 CLI（別パッケージ）
+
+```bash
+# ファイルから
+npx kuroko spec --in feedback.md --out spec.json --format both
+
+# 標準入力から（パイプ）
+cat feedback.txt | npx kuroko spec --interactive --format markdown
+
+# 非対話（CI・自動化向け）: 推奨選択肢で進み、判断はログに残す
+npx kuroko spec --in feedback.md --non-interactive --yes-recommended
+```
+
+CLI の責務は「入力を集める・ゲートを人間に見せる・結果を書き出す」だけ。判断ロジックは持たない。仕様の詳細は [docs/architecture.md §6.4](docs/architecture.md#64-cli-アダプタ仕様packagescli)。
+
+### 5.3 公開 API は「ファサード + サブパス exports」
+
+| subpath | 内容 | ランタイム依存 |
+|---|---|---|
+| `@kuroko/core` | コア（型・Zod スキーマ・パイプライン・状態機械・検証・Spec Critic） | `zod` のみ |
+| `@kuroko/core/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateObject` ベース） | peer: `ai`（任意） |
+| `@kuroko/core/adapters/memory` | インメモリの Store / Gate / Exporter | なし |
+| `@kuroko/core/eval` | ルーブリック採点・Golden Dataset ランナー | `zod` |
+| `@kuroko/core/testing` | フェイクモデル・フィクスチャ・スナップショットヘルパ | `zod` |
+
+### 5.4 Web フレームワーク・DB・CLI にロックインしない
+
+- HTTP サーバ、Hono/Next.js、Prisma、Redis、GitHub クライアントを**コアに入れない**
+- CLI は別パッケージ（`packages/cli`）として、コアの公開 API だけを使う
+- DB スキーマは `RunStore` の実装側の関心事。コアは `RunSnapshot` の型だけを知る
+- 出力の Issue 起票も `Exporter` ポート。GitHub / Jira / Notion は `packages/adapters/*` で後付け
+
+### 5.5 配布設計
+
+- モノレポ（npm workspaces）。`packages/core` を `@kuroko/core` として配布し、`packages/cli` は `@kuroko/cli` として別途配布
+- **ESM ファースト + CJS 互換**（`exports` に `types` → `import` → `require` の順、`.d.ts` 同梱）
+- `sideEffects: false`、`files: ["dist"]`、`engines.node >= 20`
+- ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets`
+- 公開範囲: 既定は **Private リポジトリからの GitHub 経由インストール / GitHub Packages**。**npm 公共レジストリへの公開は別途承認が必要**（リポジトリの中身が公開されるため）
+
+詳細は [docs/package.md](docs/package.md)。
+
+---
+
+## 6. Spec の3境界（このライブラリの核）
+
+PM エージェントの出力は、次の3つが空だと「仕様に見える文章」でしかない。スキーマとバリデータで強制する。
+
+| 境界 | スキーマ上の表現 | 検証ルール |
+|---|---|---|
+| ① 完了条件 | `acceptanceCriteria[]`（Given / When / Then / verification） | 1件以上。各 AC は事実 ID に紐づく。`then` は観測可能な結果であること |
+| ② 触ってはいけない範囲 | `outOfScope[]` + `constraints[]` | 1件以上。空配列は `SpecLintError` |
+| ③ 迷ったときの優先順位 | `priorityRules[]` + `assumptions[]` + `openQuestions[]` | 「推測で補完しない」ルールを必須。blocking な未確定が残る限り finalize 不可 |
+
+---
+
+## 7. 技術選定
+
+| 領域 | 選定 | 理由 |
+|---|---|---|
+| 言語 | TypeScript 5.x（`strict`） | 型がそのまま仕様の契約になる |
+| スキーマ | Zod 4 | 実行時検証と型推論を1つで。Spec を「実行可能な型」にする |
+| モデル | コアは非依存 / アダプタで Vercel AI SDK | `generateObject` による構造化出力が素直。フレームワーク非依存を保つ |
+| 状態管理 | 自前の明示的 reducer（状態 + イベント） | 依存を増やさず、遷移を全部テストできる。複雑化したら xstate を再検討 |
+| モノレポ | npm workspaces | 追加ツール不要（Node 同梱）。2〜3パッケージなら十分 |
+| ビルド | tsup（ESM + CJS + d.ts） | 設定が薄く、ライブラリ配布に必要なものが揃う |
+| テスト | Vitest | 速い。フェイクモデルで決定的に回す |
+| Lint / Format | Biome | 設定1ファイル。eslint/prettier の組み合わせでも可（実装時に確定） |
+| リリース | changesets + GitHub Actions | semver と CHANGELOG を自動化 |
+
+「Mastra などのオールインワンに乗らない」のは、乗った瞬間にフレームワークの抽象に設計が引っ張られ、**ハーネス（ループ・状態遷移・停止条件）を自分で磨けなくなる**ため。壊れるのはモデルではなく外側の制御だ、というのが実践知見の一致した結論でもある。
+
+---
+
+## 8. リポジトリ構成（予定）
+
+```
+kuroko/
+├── package.json              # workspaces / 共通スクリプト
+├── tsconfig.base.json
+├── biome.json
+├── docs/
+│   ├── architecture.md       # 責務・入出力境界・型契約・HITL・Eval・CLI
+│   ├── package.md            # モノレポ構成・ビルド・配布・公開範囲
+│   ├── roadmap.md            # Phase 0〜3 と完了条件
+│   └── adr/                  # 設計判断の記録
+├── examples/                 # Phase 3
+└── packages/
+    ├── core/
+    │   ├── package.json
+    │   ├── src/
+    │   │   ├── index.ts      # 公開ファサード
+    │   │   ├── contracts/    # Zod スキーマ（公開型）
+    │   │   ├── ports/        # DI インターフェース
+    │   │   ├── pipeline/     # 状態機械・ゲート制御
+    │   │   ├── agents/       # intake / pm / critic
+    │   │   ├── eval/         # ルーブリック・採点
+    │   │   ├── adapters/     # ai-sdk / memory（サブパスで公開）
+    │   │   └── testing/      # フェイクモデル（サブパスで公開）
+    │   └── test/
+    ├── cli/
+    │   ├── package.json
+    │   └── src/              # 引数解析・対話プロンプト・出力整形のみ
+    └── adapters/             # 将来: slack / github-issues / store-redis …
+```
+
+---
+
+## 9. ドキュメント
+
+| ドキュメント | 内容 |
+|---|---|
+| [docs/architecture.md](docs/architecture.md) | 各コンポーネントの責務と入出力境界、Zod スキーマ設計、状態機械、Human-in-the-Loop の停止条件、Eval / ルーブリック設計、CLI 仕様、パッケージ境界 |
+| [docs/package.md](docs/package.md) | モノレポ構成、`exports` / ESM・CJS / d.ts、ビルド、semver、公開範囲と供給網 |
+| [docs/roadmap.md](docs/roadmap.md) | Phase 0〜3 のスケジュール、各フェーズの完了条件、実装エージェントへの引き渡しルール |
+| [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成） |
+
+---
+
+## 10. ロードマップ概要
+
+| Phase | 目安 | ゴール | 完了条件（要約） |
+|---|---|---|---|
+| **0 基盤** | 2〜3日 | モノレポ土台 + 公開型契約の確定 | `npm pack` した core を別プロジェクトで ESM/CJS 両方から型付き import でき、CI が緑 |
+| **1 2エージェント** | 1週間 | Intake と PM（+ Critic）を実装 | 実フィードバック10件で Triage → Spec が通り、traceability 100%・捏造0 |
+| **2 人間ゲート・評価・CLI** | 2週間 | suspend/resume、Eval 基盤、CLI 検証フロー | 再起動を挟んでゲート再開できる統合テスト、Golden 10件で採点が再現、CLI で一連が回る |
+| **3 配布** | 1週間 | ドキュメント・サンプル・リリース | 別プロジェクトから AI SDK 経由で example が動く。公開範囲の判断が済んでいる |
+
+詳細は [docs/roadmap.md](docs/roadmap.md)。Issue は Phase 順に並べてある。
+
+---
+
+## 11. 現状と公開範囲
+
+- 本リポジトリは **Private**。設計とタスク分解のみを置き、実装は別エージェントが Issue 単位で進める
+- npm パッケージは `@kuroko/core` / `@kuroko/cli`（`@kuroko` スコープの取得は公開時に判断）。プロジェクト名は `kuroko`
+- **npm 公共レジストリへの公開は未決定**。公開するとコードと設計が誰でも見られる状態になるため、リポジトリの所有者の判断を待つ。それまでは `npm pack` の tarball 配布を既定とする（import 名を変えないため）
+
+---
+
+## 12. 参考にした実践知見
+
+| 知見 | 出典 |
+|---|---|
+| 曖昧な要望を検証可能な成功指標付きスプリントへ変換し、Golden Dataset（評価セット）で劣化を防ぐ | [@suraj_sharma14](https://x.com/suraj_sharma14/status/2131350785497890847)（2026-12-11） |
+| 特化型 AI の価値はモデルではなく、専門家が書いたルーブリック・プロンプト・Eval にある | [@rubendominguez](https://x.com/rubendominguez/status/2130338662676095358)（2026-12-08） |
+| 実装はすぐ真似される。ボトルネックは顧客フィードバックをどう拾って次に繋ぐか | [@mchenhere](https://x.com/mchenhere/status/2131139445424545989)（2026-12-10） |
+| 1エージェント1責務に分け、外に出る直前だけ人間の承認ゲートを挟む | [@BIO99_BIO99](https://x.com/BIO99_BIO99/status/2131962416594628668)（2026-12-13） |
+| うまく動かない原因はモデルよりハーネス・ループ・状態遷移グラフにある | [@akarixbt](https://x.com/akarixbt/status/2129927765109416007)（2026-12-07） |
+| 前提が曖昧なまま分業すると手戻りが増える。PM 出力には完了条件・触らない範囲・優先順位の3点が必須 | [@ReiBiz](https://x.com/ReiBiz/status/2131957485888036938)（2026-12-13） |
+| 仕様を作り切る前に、まだ意見を反映できる段階で人間に聞く | [@hirokaji_](https://x.com/hirokaji_/status/2131692532077605341)（2026-12-12） |
+| 長文 PRD より、エージェントがそのまま動ける構造化出力・動くデモが仕様になる | [@mushroombiii](https://x.com/mushroombiii/status/2090164312879067552)（2026-08-19） |
+| 仕様書の抜け穴を別の目で潰すレビュー工程が効く | [@kazunori_279](https://x.com/kazunori_279/status/2131957244220858591)（2026-12-13） |

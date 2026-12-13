@@ -1,0 +1,294 @@
+# パッケージ構成・配布設計（モノレポ / ハイブリッド型）
+
+このリポジトリはアプリではなく、**npm でインストールして使う TypeScript ライブラリ**（と、その動作確認用の薄い CLI）を配布する。ここではモノレポの構成、ビルド、公開範囲、バージョニングを定める。
+
+---
+
+## 1. 構成の全体
+
+```
+kuroko/                  private（ワークスペースルート）
+├── package.json               workspaces: ["packages/*", "packages/adapters/*"]
+├── tsconfig.base.json
+├── biome.json
+├── docs/
+├── examples/                  Phase 3
+└── packages/
+    ├── core/                  → @kuroko/core（配布の本体）
+    ├── cli/                   → @kuroko/cli（開発・検証用）
+    └── adapters/              将来枠（配下に個別パッケージ）
+```
+
+| パッケージ | npm 名 | 役割 | 配布 |
+|---|---|---|---|
+| core | `@kuroko/core` | コアライブラリ（パイプライン・契約・採点） | する（本体） |
+| cli | `@kuroko/cli` | 対話・ファイル入出力の薄いアダプター | する（任意。まずは `npx` 用） |
+| adapters/* | `@kuroko/adapter-*` | Slack 承認・GitHub Issue 起票・永続 Store など | 将来（必要になったものから） |
+
+### 1.1 パッケージ名とスコープ
+
+- プロジェクト名は **kuroko**。npm のパッケージは `@kuroko/core` / `@kuroko/cli`（スコープ付き）
+- `@kuroko` スコープで公開するには npm の組織（scope）が必要。未取得の場合は Phase 3 の公開判断時に「組織を作る」か「非スコープ名（`kuroko-core` 等）へ変える」かを決める
+- GitHub Packages はスコープが GitHub アカウント／組織に縛られる（`@iwasawahideto/...`）ため import 名が変わる。**公開が決まるまでの既定は tarball 配布**とし、GitHub Packages は社内配布が必要になった時点で判断する
+
+名前は Phase 0 で固定する。後からの改名は import 文と `exports` に影響するため、実装開始後に変えない。
+
+---
+
+## 2. ワークスペース
+
+- **npm workspaces**（Node 同梱。pnpm は追加ツールが要るため、2〜4パッケージ規模では過剰）
+- ルートは `private: true`。公開するのは `packages/*` のみ
+- 依存の参照は `"@kuroko/core": "*"`（npm が同一ワークスペースへリンクする）。changesets がリリース時に実バージョンへ更新する
+- ルートのスクリプトは全ワークスペースへ委譲する
+
+```json
+{
+  "name": "kuroko-monorepo",
+  "private": true,
+  "workspaces": ["packages/*", "packages/adapters/*"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "lint": "biome check .",
+    "eval": "npm run eval -w @kuroko/core --",
+    "changeset": "changeset",
+    "version": "changeset version",
+    "release": "npm run build && changeset publish"
+  }
+}
+```
+
+`packages/adapters/*` は空のうちは workspace glob に一致しないが、追加時にそのまま拾える。
+
+---
+
+## 3. core（`@kuroko/core`）
+
+配布の本体。**実行時依存は `zod` のみ**（`ai` は任意 peer）。
+
+```json
+{
+  "name": "@kuroko/core",
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./adapters/ai-sdk": {
+      "types": "./dist/adapters/ai-sdk/index.d.ts",
+      "import": "./dist/adapters/ai-sdk/index.js",
+      "require": "./dist/adapters/ai-sdk/index.cjs"
+    },
+    "./adapters/memory": {
+      "types": "./dist/adapters/memory/index.d.ts",
+      "import": "./dist/adapters/memory/index.js",
+      "require": "./dist/adapters/memory/index.cjs"
+    },
+    "./eval": {
+      "types": "./dist/eval/index.d.ts",
+      "import": "./dist/eval/index.js",
+      "require": "./dist/eval/index.cjs"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js",
+      "require": "./dist/testing/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist", "README.md"],
+  "sideEffects": false,
+  "engines": { "node": ">=20" },
+  "peerDependencies": { "zod": "^4.0.0", "ai": ">=5.0.0" },
+  "peerDependenciesMeta": { "ai": { "optional": true } }
+}
+```
+
+ルール:
+
+- `types` は必ず各条件の**先頭**に置く（`node16` / `bundler` の解決で型が外れないように）
+- `exports` にないパスは解決させない（ディープインポート禁止）
+- `./package.json` を公開する（ツールがバージョンを読むため）
+- `bin` は**置かない**（CLI は別パッケージ）
+
+スキーマが公開契約なので `zod` は peer。二重インストールによる `instanceof` 破綻を避ける。`ai` は `adapters/ai-sdk` を使う場合のみ必要で、optional peer にする。
+
+---
+
+## 4. cli（`@kuroko/cli`）
+
+コアの公開 API だけを呼ぶ薄いアダプター。対話・入出力・整形のみを持ち、判断ロジックを持たない。
+
+```json
+{
+  "name": "@kuroko/cli",
+  "version": "0.0.0",
+  "type": "module",
+  "bin": { "kuroko": "./dist/index.js" },
+  "files": ["dist", "README.md"],
+  "engines": { "node": ">=20" },
+  "dependencies": { "@kuroko/core": "*" },
+  "peerDependencies": { "ai": ">=5.0.0" },
+  "peerDependenciesMeta": { "ai": { "optional": true } }
+}
+```
+
+- 依存は `@kuroko/core` のみ（+ optional の `ai`）。`zod` は core 経由で入る
+- `packages/core/src/**` を直接 import しない。`@kuroko/core` の `exports` だけを使う
+- CLI の仕様（コマンド・フラグ・終了コード・対話の流れ）は [architecture.md §6.4](architecture.md#64-cli-アダプタ仕様packagescli)
+
+### 4.1 コアと CLI のバージョン関係
+
+- 原則は**同じバージョン番号でリリース**（changesets の fixed グループに入れる）。CLI はコアの公開 API に依存するため、片方だけ進むと壊れやすい
+- CLI だけの修正（文言・表示）はパッチで出してよいが、その場合もコアのバージョンは据え置き、`dependencies` は `^x.y.z` に固定する
+
+---
+
+## 5. ビルド
+
+| 項目 | 設計 |
+|---|---|
+| ツール | `tsup`（esbuild + `--dts`）。パッケージごとに `tsup.config.ts` |
+| 出力 | `dist/` に ESM（`.js`）/ CJS（`.cjs`）/ `.d.ts` / sourcemap |
+| 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node20`, `sourcemap: true`, `treeshake: true`） |
+| 型チェック | `tsc --noEmit`（`tsconfig.base.json` を継承。`strict`, `noUncheckedIndexedAccess`） |
+| 検証 | `npm pack --dry-run` で同梱物を確認（`dist` と README のみ） |
+| サイズ予算 | core（zod 除く）< 30 kB gzip。超えたら依存追加を見直す |
+
+- `postinstall` などの install 時スクリプトは**持たない**
+- ルートからのビルドは core → cli の順（`npm run build --workspaces` は定義順に実行されるため、`packages` の並びを core, cli にする）
+- テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（子プロセスで実行）
+
+---
+
+## 6. バージョニングとリリース
+
+- SemVer。`0.x` の間は破壊的変更を許容するが、`schemaVersion` は別管理
+- 公開 API の型（`Spec` / `TriageResult` / `HumanGate`）の破壊的変更は **major** と `schemaVersion` の更新を同時に行う
+- changesets の **fixed グループ**に `@kuroko/core` と `@kuroko/cli` を入れ、常に同じバージョンで出す
+- リリースは GitHub Actions のタグ push（`v*`）で行う。`npm publish` は CI のみ（手元から禁止）。publish 順は core → cli
+- `1.0.0` は Phase 3 の完了時。それまでは `0.1.0`〜`0.4.0` を各 Phase の終わりに切る
+
+changesets 設定の要点:
+
+```json
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
+  "access": "restricted",
+  "baseBranch": "main",
+  "fixed": [["@kuroko/core", "@kuroko/cli"]],
+  "updateInternalDependencies": "patch"
+}
+```
+
+`access: "restricted"` は GitHub Packages / 非公開前提。npm 公共公開が承認されたら `public` に変える（その時点で再判断）。
+
+---
+
+## 7. 公開範囲（重要）
+
+Private リポジトリの内容を npm 公共レジストリに出すと、**誰でも読める状態になる**。これはリポジトリ所有者の判断事項であり、実装エージェントの判断で進めてはいけない。
+
+| 方式 | コマンド例 | 公開範囲 | 既定 |
+|---|---|---|---|
+| **A. tarball 配布** | `npm pack --workspace=packages/core` → 受け取った側で `npm i ./kuroko-core-0.1.0.tgz` | 受け取った人のみ | **既定（これで始める）** |
+| **B. GitHub リポジトリから** | `npm i github:iwasawahideto/kuroko`（モノレポのため `#workspace=` 指定が必要。環境差あり） | リポジトリ権限を持つ人のみ | A が不便な場合 |
+| **C. GitHub Packages** | `.npmrc` に `@iwasawahideto:registry=https://npm.pkg.github.com` → `npm i @iwasawahideto/kuroko`（**import 名が変わる**） | リポジトリ権限を持つ人のみ | 社内配布が必要になったら |
+| **D. npm 公共レジストリ** | `npm publish --workspace=packages/core` | 世界に公開 | **要承認（未決定）** |
+
+補足:
+
+- A を既定にする理由: import 名（`@kuroko/core`）を変えずに配れる。モノレポのサブディレクトリ指定（B）は npm のバージョンによって挙動が違うため、Phase 3 で実機確認する
+- C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
+- D を選ぶ場合に必要な追加作業: `@kuroko` スコープ（npm 組織）の取得、`LICENSE` の確定（現状 `UNLICENSED`）、README の公開向け校正、`access: "public"`、provenance 設定、初回 publish は取り消せない前提での最終確認
+- どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
+
+`.npmrc`（B の場合、リポジトリには置かず利用者側で設定）:
+
+```
+@iwasawahideto:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+---
+
+## 8. 利用者側の前提
+
+- `tsconfig.json` の `moduleResolution` は `bundler` または `node16`/`nodenext`（`exports` を解決するため）
+- ESM: `import { createReqPmAgent } from '@kuroko/core'`
+- CJS: `const { createReqPmAgent } = require('@kuroko/core')`
+- アダプタ: `import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'`
+- CLI: `npx @kuroko/cli spec --in feedback.md`（bin 名は `kuroko`）
+
+最小の利用例（設計サンプル。実装後に動作する形へ更新する）:
+
+```ts
+import { createReqPmAgent } from '@kuroko/core'
+import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
+import { inMemoryStore } from '@kuroko/core/adapters/memory'
+import { openai } from '@ai-sdk/openai'
+
+const agent = createReqPmAgent({
+  model: createAiSdkModel({ model: openai('gpt-4.1'), temperature: 0 }),
+  store: inMemoryStore(),
+  onHumanGate: async (gate) => {
+    return { type: 'choose', optionId: gate.options.find(o => o.recommended)!.id }
+  },
+})
+
+const run = await agent.start({ feedback: { source: { kind: 'chat' }, text: 'CSVの文字化けが直らない' } })
+if (run.status === 'completed') console.log(run.spec)
+```
+
+CLI:
+
+```bash
+kuroko spec --in feedback.md --out spec.json --format both
+cat feedback.txt | kuroko spec --in - --interactive
+kuroko validate --spec spec.json
+```
+
+---
+
+## 9. CI（GitHub Actions）
+
+| ジョブ | 内容 | トリガ |
+|---|---|---|
+| `ci` | `npm ci` → `lint` → `typecheck` → `test` → `build` → `npm pack --dry-run`（core / cli） | PR / main |
+| `boundaries` | 依存方向の検査（core が他パッケージを import しない、cli が内部パスを import しない） | PR / main |
+| `package-smoke` | core の tarball を作り、別ディレクトリの ESM/CJS サンプルから import して実行。CLI の tarball を `npx` 相当で実行 | PR / main |
+| `eval` | Golden Dataset で採点し、main との差分を PR コメント。閾値割れで fail | PR（Phase 2 以降） |
+| `release` | changesets のリリース PR を main にマージしたら publish（A/B の範囲、core → cli） | main |
+
+`package-smoke` は「ビルドは通ったが配布物が壊れている」を防ぐため必須（`exports` の typo、d.ts の欠落、CJS での `require` 失敗、CLI の bin 欠落を検出）。
+
+---
+
+## 10. ドキュメント
+
+- ルート README: 全体像・モノレポ構成・ドキュメント索引
+- `packages/core/README.md`: 単体で完結する使い方（npm から入れる人向け）
+- `packages/cli/README.md`: コマンドと例
+- `docs/`: 設計（architecture / package / roadmap / adr）
+- CHANGELOG: changesets が core と cli それぞれに生成
+
+---
+
+## 11. 未決事項
+
+| # | 論点 | 既定 | 決めるタイミング |
+|---|---|---|---|
+| 1 | npm 公共公開の可否 | 保留（A/B のみ） | Phase 3 開始前。リポジトリ所有者の判断 |
+| 2 | ライセンス | 未定（`UNLICENSED`） | 公開範囲の決定と同時 |
+| 3 | `ai` の対応バージョン範囲 | Phase 0 で実機確認して確定 | Phase 0 |
+| 4 | CLI を単独で公開するか、社内配布のみか | まず tarball / npx で検証、公開は core と同じ判断 | Phase 3 |
+| 5 | adapters の分割単位 | 1サービス1パッケージ | 最初のアダプタ追加時 |
