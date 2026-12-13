@@ -106,8 +106,14 @@ function checkTarballManifest(tarball) {
   )
   assert.ok(manifest.bugs?.url, `${tarball}: bugs.url is missing`)
   assert.ok(manifest.homepage, `${tarball}: homepage is missing`)
+  const license = spawnSync('tar', ['-xzOf', tarball, 'package/LICENSE'])
+  if (license.error) throw license.error
+  assert.ok(
+    license.status === 0 && license.stdout.equals(readFileSync(join(repoRoot, 'LICENSE'))),
+    `${tarball}: package/LICENSE must be byte-identical to the root LICENSE`,
+  )
   process.stdout.write(
-    `  no install scripts; repository ${manifest.repository.url} (${manifest.repository.directory})\n`,
+    `  no install scripts; LICENSE matches the root; repository ${manifest.repository.url} (${manifest.repository.directory})\n`,
   )
 }
 
