@@ -1,0 +1,163 @@
+[
+  {
+    "object": {
+      "summary": "CSV を Excel で開くと日本語が文字化けし、週3回手作業で修正している",
+      "facts": [
+        {
+          "id": "F1",
+          "statement": "CSV を Excel で開くと日本語の列が文字化けする",
+          "evidence": [
+            {
+              "quote": "CSVをダウンロードしてExcelで開くと、日本語の列がすべて文字化けします。"
+            }
+          ]
+        },
+        {
+          "id": "F2",
+          "statement": "週に3回手作業で修正している",
+          "evidence": [
+            {
+              "quote": "毎週3回は手で直していて"
+            }
+          ]
+        },
+        {
+          "id": "F3",
+          "statement": "管理画面のデザイン変更は求めていない",
+          "evidence": [
+            {
+              "quote": "管理画面のデザインは今のままで構いません。"
+            }
+          ]
+        }
+      ],
+      "problems": [
+        {
+          "id": "P1",
+          "what": "CSV を Excel で開くと日本語が文字化けする",
+          "factIds": ["F1", "F2"]
+        }
+      ],
+      "expectedOutcomes": [
+        {
+          "id": "E1",
+          "statement": "CSV を Excel で開いても日本語が正しく表示される",
+          "evidenceIds": ["F1"]
+        }
+      ],
+      "outOfScopeHints": ["管理画面のデザイン変更"],
+      "unknowns": [],
+      "confidence": 0.85
+    }
+  },
+  {
+    "object": {
+      "title": "CSV を Excel で開いても日本語が正しく表示される",
+      "problemStatement": "CSV を Excel で開くと日本語が文字化けする",
+      "goals": [
+        {
+          "id": "G1",
+          "statement": "CSV を Excel で開いても日本語が正しく表示される"
+        }
+      ],
+      "acceptanceCriteria": [
+        {
+          "id": "AC-1",
+          "given": "対象の利用者が該当の画面を使っている",
+          "when": "問題が起きていた操作を行う",
+          "then": "「CSV を Excel で開いても日本語が正しく表示される」ことが画面で確認できる",
+          "verification": "manual_check",
+          "factIds": ["F1"]
+        }
+      ],
+      "outOfScope": [
+        {
+          "id": "OOS-1",
+          "statement": "管理画面のデザイン変更",
+          "reason": "顧客が不要と述べている"
+        }
+      ],
+      "constraints": [],
+      "affectedAreas": [],
+      "priorityRules": [
+        {
+          "id": "PR-1",
+          "when": "顧客の期待と実装の容易さがぶつかる",
+          "prefer": "顧客の期待",
+          "rationale": "要望の核心だから"
+        },
+        {
+          "id": "PR-2",
+          "when": "新しい挙動と既存の挙動がぶつかる",
+          "prefer": "既存の挙動",
+          "rationale": "既存の利用者を壊さない"
+        },
+        {
+          "id": "PR-3",
+          "when": "対応範囲と納期がぶつかる",
+          "prefer": "最初の期待結果",
+          "rationale": "最も影響が大きい"
+        }
+      ],
+      "assumptions": [],
+      "openQuestions": [],
+      "risks": [],
+      "dependencies": [],
+      "testPlan": [],
+      "requestedSolutionDecisions": []
+    }
+  },
+  {
+    "object": {
+      "findings": []
+    }
+  },
+  {
+    "object": {
+      "dimensions": [
+        {
+          "id": "grounding",
+          "score": 3,
+          "rationale": "grounding の採点理由",
+          "evidence": []
+        },
+        {
+          "id": "testability",
+          "score": 3,
+          "rationale": "testability の採点理由",
+          "evidence": []
+        },
+        {
+          "id": "boundary_clarity",
+          "score": 3,
+          "rationale": "boundary_clarity の採点理由",
+          "evidence": []
+        },
+        {
+          "id": "ambiguity_handling",
+          "score": 3,
+          "rationale": "ambiguity_handling の採点理由",
+          "evidence": []
+        },
+        {
+          "id": "completeness",
+          "score": 3,
+          "rationale": "completeness の採点理由",
+          "evidence": []
+        },
+        {
+          "id": "scope_discipline",
+          "score": 3,
+          "rationale": "scope_discipline の採点理由",
+          "evidence": []
+        },
+        {
+          "id": "actionability",
+          "score": 3,
+          "rationale": "actionability の採点理由",
+          "evidence": []
+        }
+      ]
+    }
+  }
+]

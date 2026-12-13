@@ -21,6 +21,7 @@
     "boundaries": "depcruise packages --config .dependency-cruiser.cjs && vitest run --config vitest.repo.config.mts",
     "attw": "attw --pack packages/core --profile node16",
     "smoke": "node scripts/package-smoke.mjs",
+    "examples:smoke": "node scripts/examples-smoke.mjs",
     "eval": "npm run eval -w @kuroko/core --",
     "changeset": "changeset",
     "version": "changeset version",
