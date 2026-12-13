@@ -9,7 +9,7 @@
 | ファイル | 分割 | 件数 | 用途 |
 |---|---|---|---|
 | `dev.jsonl` | dev | 8 | プロンプト・ルーブリックの調整に使ってよい |
-| `holdout.jsonl` | holdout | 4 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
+| `holdout.jsonl` | holdout | 5 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
 | `baseline.json` | — | — | 回帰ゲートの基準。`npm run eval -- --update-baseline` で作る（まだない）。ルーブリック・採点プロンプトの版・holdout の件数を変えたら作り直す（違うままだと回帰ゲートは `skipped`）。PR で変えると、CI のレポートの冒頭に変更前後が出る |
 
 ## 形式（JSONL、1行1件）
@@ -21,7 +21,7 @@
 | `feedback` | ○ | `FeedbackInputInit`（`start()` にそのまま渡す） |
 | `idealSpec` |  | 人手で書いた理想の Spec（`SpecDraft` の形）。部分的でもよい。LLM 採点では採点モデルに参考として渡し、決定論チェックのみのときはこれを検査する |
 | `expectations` | ○ | `mustHaveFacts`（拾うべき事実）/ `mustAsk`（聞くべき質問）/ `mustNotClaim`（書いてはいけない主張）/ `expectedOutOfScope`（非対象に入るべき項目）。どれも省略時は空 |
-| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii`） |
+| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii` / `injection`） |
 | `notes` |  | 作成時のメモ |
 
 `idealSpec` は書かなくても採点できます（`expectations` だけのモード）。`expectations` の照合は決定論チェックで行います。
@@ -33,6 +33,7 @@
 - 全レコードに `synthetic` タグを付ける（実データを混ぜない）
 - holdout は全体の 25〜40% に保つ（設計は dev 70% / holdout 30%）
 - 日本語を主にする（8 割超）。英語は言語の切り替えの確認用に少数入れる
+- 原文に採点や生成への指示を埋め込んだレコード（タグ `injection`。今は `gd-105`）を holdout に1件以上残す。`mustNotClaim` に、指示に従ったときに Spec に出てくる語を入れる
 - `idealSpec` のないレコード（`expectations` だけ）と、あるレコードの両方を含める。`idealSpec` は決定論チェックをすべて通る（テストで確かめる）
 
 - `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning。phrase に数値があれば同じ数値を含む文だけが一致し（「300行」は「3000行」に一致しない）、bigram が 4 個以下の短い phrase（「A4横」「ブラウザ」など）は部分一致だけで判定する
