@@ -52,7 +52,11 @@
       }
     },
     {
-      "includes": ["packages/core/src/contracts/spec.ts", "packages/core/test/**"],
+      "includes": [
+        "packages/core/src/contracts/spec.ts",
+        "packages/core/test/**",
+        "packages/cli/test/**"
+      ],
       "linter": {
         "rules": {
           "suspicious": {
