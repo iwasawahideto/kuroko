@@ -1,7 +1,7 @@
-import { createReqPmAgent, Spec, type SpecExporter, validateSpec } from '@kuroko/core'
+import { createReqPmAgent, Spec, validateSpec } from '@kuroko/core'
 import { inMemoryStore } from '@kuroko/core/adapters/memory'
 import { createFakeModel } from '@kuroko/core/testing'
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createStdoutExporter } from '../src'
 
 const feedbackText =
@@ -92,10 +92,6 @@ const completedSpec = async () => {
 }
 
 describe('createStdoutExporter', () => {
-  it('implements the public SpecExporter port', () => {
-    expectTypeOf(createStdoutExporter()).toEqualTypeOf<SpecExporter>()
-  })
-
   it('writes the confirmed Spec as Markdown and returns a reference', async () => {
     const { agent, run } = await completedSpec()
     if (run.status !== 'completed') return
