@@ -196,20 +196,23 @@ changesets 設定の要点:
 
 ## 7. 公開範囲（重要）
 
-Private リポジトリの内容を npm 公共レジストリに出すと、**誰でも読める状態になる**。これはリポジトリ所有者の判断事項であり、実装エージェントの判断で進めてはいけない。
+Private の段階では「誰に見せるか」を選べたが、このリポジトリは **Public で公開する**と決めた。コード・設計・ルーブリックの考え方が誰でも読める状態になる前提で、次の2点を守る。
+
+1. **秘密情報を置かない** — API キー・顧客の実データ・社内固有の評価データはコミットしない（`inputHash` のみ、Golden Dataset は匿名化）
+2. **公開前提の品質** — README・型・エラーメッセージは外部の人が読む前提で書く
 
 | 方式 | コマンド例 | 公開範囲 | 既定 |
 |---|---|---|---|
 | **A. tarball 配布** | `npm pack --workspace=packages/core` → 受け取った側で `npm i ./kuroko-core-0.1.0.tgz` | 受け取った人のみ | **既定（これで始める）** |
 | **B. GitHub リポジトリから** | `npm i github:iwasawahideto/kuroko`（モノレポのため `#workspace=` 指定が必要。環境差あり） | リポジトリ権限を持つ人のみ | A が不便な場合 |
 | **C. GitHub Packages** | `.npmrc` に `@iwasawahideto:registry=https://npm.pkg.github.com` → `npm i @iwasawahideto/kuroko`（**import 名が変わる**） | リポジトリ権限を持つ人のみ | 社内配布が必要になったら |
-| **D. npm 公共レジストリ** | `npm publish --workspace=packages/core` | 世界に公開 | **要承認（未決定）** |
+| **D. npm 公共レジストリ** | `npm publish --workspace=packages/core` | 世界に公開 | **決定済み（#9 で実施）** |
 
 補足:
 
 - A を既定にする理由: import 名（`@kuroko/core`）を変えずに配れる。モノレポのサブディレクトリ指定（B）は npm のバージョンによって挙動が違うため、Phase 3 で実機確認する
 - C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
-- D を選ぶ場合に必要な追加作業: `@kuroko` スコープ（npm 組織）の取得、`LICENSE` の確定（現状 `UNLICENSED`）、README の公開向け校正、`access: "public"`、provenance 設定、初回 publish は取り消せない前提での最終確認
+- D に向けた追加作業（#9）: `@kuroko` スコープ（npm 組織）の取得可否の確認、`LICENSE`（MIT）の同梱、README の公開向け校正、`access: "public"`、Trusted Publishing + provenance、初回 publish は取り消せない前提での最終確認
 - どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
 
 `.npmrc`（B の場合、リポジトリには置かず利用者側で設定）:
@@ -287,8 +290,8 @@ kuroko validate --spec spec.json
 
 | # | 論点 | 既定 | 決めるタイミング |
 |---|---|---|---|
-| 1 | npm 公共公開の可否 | 保留（A/B のみ） | Phase 3 開始前。リポジトリ所有者の判断 |
-| 2 | ライセンス | 未定（`UNLICENSED`） | 公開範囲の決定と同時 |
+| 1 | ライセンス | **MIT**（#9 で `LICENSE` と各 package.json を整備） | 決定済み |
+| 2 | `@kuroko` スコープの取得可否 | npm の `kuroko` / `kuroko-cli` は既に使用済み。`@kuroko` が使えなければ `@iwasawahideto/*` へ切り替え | Phase 3 の公開前 |
 | 3 | `ai` の対応バージョン範囲 | Phase 0 で実機確認して確定 | Phase 0 |
-| 4 | CLI を単独で公開するか、社内配布のみか | まず tarball / npx で検証、公開は core と同じ判断 | Phase 3 |
+| 4 | CLI の公開範囲 | core と同じく公開（`@kuroko/cli`）。まずは tarball で検証 | Phase 3 |
 | 5 | adapters の分割単位 | 1サービス1パッケージ | 最初のアダプタ追加時 |

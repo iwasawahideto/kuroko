@@ -230,7 +230,8 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 - **ESM ファースト + CJS 互換**（`exports` に `types` → `import` → `require` の順、`.d.ts` 同梱）
 - `sideEffects: false`、`files: ["dist"]`、`engines.node >= 20`
 - ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets`
-- 公開範囲: 既定は **Private リポジトリからの GitHub 経由インストール / GitHub Packages**。**npm 公共レジストリへの公開は別途承認が必要**（リポジトリの中身が公開されるため）
+- 公開範囲: このリポジトリは **Public（MIT）**。`npm pack` / GitHub Packages / npm 公共レジストリのいずれでも配れる。npm 公開はスコープ（`@kuroko`）の確認後に #9 で実施する
+- ライセンス: MIT（[#9](https://github.com/iwasawahideto/kuroko/issues/9) で `LICENSE`・`SECURITY.md`・Dependabot・CodeQL・provenance を整備）
 
 詳細は [docs/package.md](docs/package.md)。
 
@@ -326,9 +327,10 @@ kuroko/
 
 ## 11. 現状と公開範囲
 
-- 本リポジトリは **Private**。設計とタスク分解のみを置き、実装は別エージェントが Issue 単位で進める
-- npm パッケージは `@kuroko/core` / `@kuroko/cli`（`@kuroko` スコープの取得は公開時に判断）。プロジェクト名は `kuroko`
-- **npm 公共レジストリへの公開は未決定**。公開するとコードと設計が誰でも見られる状態になるため、リポジトリの所有者の判断を待つ。それまでは `npm pack` の tarball 配布を既定とする（import 名を変えないため）
+- 本リポジトリは **Public**（MIT で公開）。設計とタスク分解のみを置き、実装は別エージェントが Issue 単位で進める
+- パッケージは `@kuroko/core` / `@kuroko/cli`。npm の `kuroko` と `kuroko-cli` は既に他者が使用しているため、スコープ付きを使う（`@kuroko` の取得可否は Phase 3 までに確認）
+- npm 公共レジストリへの公開は決定済み。`@kuroko` スコープが使えない場合は `@iwasawahideto/*` に切り替えるかを Phase 3 で判断する
+- ライセンスとセキュリティ（`SECURITY.md` / Dependabot / CodeQL / シークレットスキャン / PII・プロンプトインジェクション対策）は [#9](https://github.com/iwasawahideto/kuroko/issues/9) で整備する
 
 ---
 

@@ -43,6 +43,7 @@ flowchart LR
 |---|---|---|
 | 1 | モノレポ基盤セットアップ（npm workspaces / core・cli の雛形 / tsup / exports / ESM+CJS / d.ts / CI / smoke / 境界検査） | — |
 | 2 | コアの公開型契約と DI ポートの確定（Zod スキーマ・ファサード API・SpecLint の骨格） | — |
+| 9 | OSS ライセンス・セキュリティ対策の整備（MIT / SECURITY.md / Dependabot・CodeQL・シークレットスキャン / PII・プロンプトインジェクションの基本方針） | — |
 
 ### 完了条件（Phase exit）
 
@@ -58,6 +59,7 @@ flowchart LR
 7. `specLint` の error ルールが表（[architecture.md §8](architecture.md#8-speclint3境界の強制)）どおりに実装され、テストがある
 8. `package.json` の `peerDependencies` が実機で検証されている（`zod@4` / `ai@5` 系を実際に入れて確認、範囲を確定）
 9. ルート `README.md` と `packages/core/README.md` が存在し、インストール手順が書かれている（後者は単体で読める）
+10. `LICENSE`（MIT）と `SECURITY.md` があり、core / cli の `license` が `MIT`。Dependabot（cooldown 付き）と CodeQL、Secret scanning の設定が入っている（[#9](https://github.com/iwasawahideto/kuroko/issues/9)）
 
 ### やらないこと
 
@@ -178,7 +180,8 @@ flowchart LR
 
 | # | Issue | 依存 |
 |---|---|---|
-| 8 | 配布整備（core/cli のサンプル・API ドキュメント・CHANGELOG・リリース手順・公開範囲の確定・アダプタ追加ガイド） | #5, #6, #7 |
+| 8 | 配布整備（core/cli のサンプル・API ドキュメント・CHANGELOG・リリース手順・アダプタ追加ガイド） | #5, #6, #7 |
+| 9 | サプライチェーンと公開の固め（Trusted Publishing / provenance / `files` 検証 / `SECURITY.md` の公開） | #8 |
 
 ### 完了条件（Phase exit）
 
@@ -188,7 +191,7 @@ flowchart LR
 4. API リファレンス（README の API 節 or typedoc 生成物）が、公開シンボル全件を網羅している
 5. CHANGELOG が changesets で core / cli それぞれに生成され、`0.x` の履歴が読める
 6. リリース手順書（タグ → CI → core → cli の順に publish）が `docs/` にあり、ドライランで成功している
-7. **公開範囲の判断が済んでいる**: npm 公共公開をする／しないが決まり、それに応じて `LICENSE`・`access`・README の表現が揃っている（未決定のままなら「GitHub 経由のみ」で完了とする）
+7. **ライセンスとセキュリティが公開できる状態**: `LICENSE`（MIT）が同梱され、`SECURITY.md`・Dependabot・CodeQL・シークレットスキャンが有効。publish は OIDC + provenance（[#9](https://github.com/iwasawahideto/kuroko/issues/9)）
 8. `1.0.0` を切るかの判断メモ（切らない場合は理由）
 
 ### やらないこと
