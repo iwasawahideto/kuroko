@@ -87,7 +87,7 @@ export const attemptLimits = (maxHumanGates: number, maxCriticRounds: number): R
   const passes = maxHumanGates + 1
   return {
     intake: passes,
-    pm: passes * (maxCriticRounds + 1),
+    pm: passes * maxCriticRounds,
     critic: passes * maxCriticRounds,
   }
 }

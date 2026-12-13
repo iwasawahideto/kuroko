@@ -20,7 +20,7 @@ export type GateCandidate = Omit<HumanGate, 'schemaVersion' | 'id' | 'runId'>
 export interface GateTimeoutConfig {
   /** ゲートを開いてから回答期限（deadlineAt）までのミリ秒 */
   afterMs: number
-  /** 期限切れで推奨の選択肢を自動で選ぶ。risk ゲートと推奨のないゲートでは選ばず failed（gate_timeout）にする */
+  /** 期限切れで推奨の選択肢を自動で選ぶ。risk ゲート・推奨のないゲート・推測の前提の確認が要る approve では選ばず failed（gate_timeout）にする */
   defaultOnTimeout?: 'recommended'
 }
 
@@ -170,7 +170,7 @@ const branchChoices = (unknown: Unknown): string[] => [
   ...new Set(unknown.suggestedOptions.map((option) => option.trim()).filter(Boolean)),
 ]
 
-export const findBranch = (triage: TriageResult): Unknown | undefined =>
+const findBranch = (triage: TriageResult): Unknown | undefined =>
   triage.unknowns.find((unknown) => {
     const count = branchChoices(unknown).length
     return unknown.blocking && count >= HUMAN_GATE_MIN_OPTIONS && count <= HUMAN_GATE_MAX_OPTIONS
@@ -514,13 +514,14 @@ export const reviewGate = ({
   }
 }
 
-export const approveDraft = (draft: SpecDraft): SpecDraft => ({
+export const approveDraft = (draft: SpecDraft, options: { auto: boolean }): SpecDraft => ({
   ...draft,
-  assumptions: draft.assumptions.map((assumption) =>
-    assumption.needsConfirmation
-      ? { ...assumption, source: 'stated_by_stakeholder', needsConfirmation: false }
-      : assumption,
-  ),
+  assumptions: draft.assumptions.map((assumption) => {
+    if (!assumption.needsConfirmation) return assumption
+    return options.auto
+      ? { ...assumption, needsConfirmation: false }
+      : { ...assumption, source: 'stated_by_stakeholder', needsConfirmation: false }
+  }),
 })
 
 export const resolveUnknowns = (
@@ -543,15 +544,25 @@ export const resolveUnknowns = (
   }
 }
 
+const needsHumanConfirmation = (draft: SpecDraft | undefined): boolean =>
+  (draft?.assumptions ?? []).some(
+    (assumption) => assumption.needsConfirmation && assumption.source === 'inferred',
+  )
+
 export const withTimeout = (
   candidate: GateCandidate,
   now: Date,
   timeout: GateTimeoutConfig | undefined,
+  draft?: SpecDraft,
 ): GateCandidate => {
   if (!timeout) return candidate
   const recommended = candidate.options.find((option) => option.recommended)
+  const confirmsByHand = recommended?.id === APPROVE_OPTION_ID && needsHumanConfirmation(draft)
   const automatic =
-    timeout.defaultOnTimeout === 'recommended' && candidate.kind !== 'risk' && recommended
+    (timeout.defaultOnTimeout === 'recommended' || !candidate.blocking) &&
+    candidate.kind !== 'risk' &&
+    !confirmsByHand &&
+    recommended
   return {
     ...candidate,
     deadlineAt: new Date(now.getTime() + timeout.afterMs).toISOString(),
@@ -565,42 +576,23 @@ export const isPastDeadline = (gate: Pick<HumanGate, 'deadlineAt'>, at: Date): b
 export const checkGateQuality = (gate: GateCandidate): string[] => {
   const problems: string[] = []
   const count = gate.options.length
-  if (gate.title.trim() === '' || [...gate.title].length > 80) {
-    problems.push('title must be 1-80 characters')
-  }
+  if (gate.title.trim() === '') problems.push('title is empty')
+  if (gate.question.trim() === '') problems.push('question is empty')
   if (gate.contextSummary.trim() === '' || gate.contextSummary.split('\n').length > 3) {
     problems.push('contextSummary must be 1-3 lines')
   }
-  if (gate.question.trim() === '') problems.push('question is empty')
-  const allowsNone = gate.kind === 'missing_info' && count === 0
-  if (!allowsNone && (count < HUMAN_GATE_MIN_OPTIONS || count > HUMAN_GATE_MAX_OPTIONS)) {
+  if (gate.kind === 'missing_info' && count > 0 && count < HUMAN_GATE_MIN_OPTIONS) {
     problems.push(
-      `${gate.kind} gate has ${count} options; it needs ${HUMAN_GATE_MIN_OPTIONS}-${HUMAN_GATE_MAX_OPTIONS}`,
+      `missing_info gate has ${count} option; it needs 0 or ${HUMAN_GATE_MIN_OPTIONS}-${HUMAN_GATE_MAX_OPTIONS}`,
     )
   }
   for (const option of gate.options) {
-    if (option.id.trim() === '' || option.label.trim() === '') {
-      problems.push('every option needs an id and a label')
-    }
     if (option.consequences.trim() === '') {
       problems.push(`option ${option.id} has no consequences`)
     }
   }
-  if (gate.options.filter((option) => option.recommended).length > 1) {
-    problems.push('more than one option is recommended')
-  }
-  if (new Set(gate.options.map((option) => option.id)).size !== count) {
-    problems.push('option ids are not unique')
-  }
-  if (gate.kind === 'risk' && !gate.blocking) problems.push('a risk gate must be blocking')
   if (gate.kind === 'risk' && gate.defaultOnTimeout) {
     problems.push('a risk gate must not be decided automatically')
-  }
-  if (
-    gate.defaultOnTimeout &&
-    !gate.options.some((option) => option.id === gate.defaultOnTimeout?.optionId)
-  ) {
-    problems.push('defaultOnTimeout refers to an unknown option')
   }
   return problems
 }

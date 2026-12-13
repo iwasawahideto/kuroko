@@ -328,23 +328,32 @@ describe('intakeGate', () => {
 })
 
 describe('approveDraft', () => {
+  const withConfirmed = () =>
+    draft({
+      assumptions: [
+        ...spec().assumptions,
+        {
+          id: 'A2',
+          statement: 's',
+          source: 'stated_by_customer',
+          riskIfWrong: 'low',
+          needsConfirmation: false,
+        },
+      ],
+    })
+
   it('marks every assumption that needed confirmation as confirmed by a stakeholder', () => {
-    const approved = approveDraft(
-      draft({
-        assumptions: [
-          ...spec().assumptions,
-          {
-            id: 'A2',
-            statement: 's',
-            source: 'stated_by_customer',
-            riskIfWrong: 'low',
-            needsConfirmation: false,
-          },
-        ],
-      }),
-    )
+    const approved = approveDraft(withConfirmed(), { auto: false })
     expect(approved.assumptions.map((a) => [a.id, a.source, a.needsConfirmation])).toEqual([
       ['A1', 'stated_by_stakeholder', false],
+      ['A2', 'stated_by_customer', false],
+    ])
+  })
+
+  it('keeps the source of an assumption when the approval was automatic', () => {
+    const approved = approveDraft(withConfirmed(), { auto: true })
+    expect(approved.assumptions.map((a) => [a.id, a.source, a.needsConfirmation])).toEqual([
+      ['A1', spec().assumptions[0]?.source, false],
       ['A2', 'stated_by_customer', false],
     ])
   })
@@ -693,6 +702,32 @@ describe('gate deadlines', () => {
     expect(withTimeout(intakeGate([], 'ja'), now, timeout).defaultOnTimeout).toBeUndefined()
   })
 
+  it('goes on with the recommendation of a non-blocking gate when it times out, even unasked', () => {
+    const vague = draft({ goals: [{ id: 'G1', statement: '承認にかかる時間を短くする' }] })
+    const candidate = reviewGate({
+      draft: vague,
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    })
+    if (!candidate) throw new Error('no gate')
+    expect(withTimeout(candidate, now, { afterMs: 1_000 }, vague).defaultOnTimeout).toEqual({
+      optionId: 'approve',
+    })
+  })
+
+  it('does not approve automatically when an inferred assumption still needs a human', () => {
+    const timeout = { afterMs: 1_000, defaultOnTimeout: 'recommended' as const }
+    const withInferred = draft({ assumptions: spec().assumptions })
+    expect(withTimeout(decision(), now, timeout, withInferred).defaultOnTimeout).toBeUndefined()
+    const stated = draft({
+      assumptions: spec().assumptions.map((a) => ({ ...a, source: 'stated_by_customer' as const })),
+    })
+    expect(withTimeout(decision(), now, timeout, stated).defaultOnTimeout).toEqual({
+      optionId: 'approve',
+    })
+  })
+
   it('is past the deadline only after it', () => {
     const gate = { deadlineAt: '2026-12-15T00:00:01.000Z' }
     expect(isPastDeadline(gate, new Date('2026-12-15T00:00:01.000Z'))).toBe(false)
@@ -766,7 +801,7 @@ describe('gate quality (§7.3)', () => {
     }
   })
 
-  it('reports every way a gate can fall short', () => {
+  it('reports every way a gate can fall short that the schema does not catch', () => {
     const option = (id: string, recommended = false) => ({
       id,
       label: id,
@@ -784,41 +819,56 @@ describe('gate quality (§7.3)', () => {
     }
     expect(checkGateQuality(base)).toEqual([])
     expect(
-      checkGateQuality({ ...base, title: '', contextSummary: '1\n2\n3\n4', question: ' ' }),
-    ).toEqual([
-      'title must be 1-80 characters',
-      'contextSummary must be 1-3 lines',
-      'question is empty',
-    ])
-    expect(checkGateQuality({ ...base, options: [option('a')] })).toEqual([
-      'decision gate has 1 options; it needs 2-4',
-    ])
+      checkGateQuality({ ...base, title: ' ', contextSummary: '1\n2\n3\n4', question: ' ' }),
+    ).toEqual(['title is empty', 'question is empty', 'contextSummary must be 1-3 lines'])
     expect(checkGateQuality({ ...base, kind: 'missing_info', options: [option('a')] })).toEqual([
-      'missing_info gate has 1 options; it needs 2-4',
+      'missing_info gate has 1 option; it needs 0 or 2-4',
     ])
     expect(checkGateQuality({ ...base, kind: 'missing_info', options: [] })).toEqual([])
     expect(
       checkGateQuality({
         ...base,
-        options: [option('a', true), { id: 'a', label: '', consequences: ' ', recommended: true }],
+        options: [option('a'), { id: 'b', label: 'b', consequences: ' ', recommended: false }],
       }),
-    ).toEqual([
-      'every option needs an id and a label',
-      'option a has no consequences',
-      'more than one option is recommended',
-      'option ids are not unique',
-    ])
+    ).toEqual(['option b has no consequences'])
     expect(
-      checkGateQuality({
-        ...base,
-        kind: 'risk',
-        blocking: false,
-        defaultOnTimeout: { optionId: 'z' },
-      }),
-    ).toEqual([
-      'a risk gate must be blocking',
-      'a risk gate must not be decided automatically',
-      'defaultOnTimeout refers to an unknown option',
-    ])
+      checkGateQuality({ ...base, kind: 'risk', defaultOnTimeout: { optionId: 'a' } }),
+    ).toEqual(['a risk gate must not be decided automatically'])
+  })
+
+  it('leaves the rest to the HumanGate schema', () => {
+    const gate = {
+      schemaVersion: '1',
+      id: 'g',
+      runId: 'r',
+      kind: 'risk',
+      blocking: false,
+      title: 't',
+      contextSummary: 's',
+      question: 'q',
+      options: [
+        { id: 'a', label: 'a', consequences: 'c', recommended: true },
+        { id: 'a', label: 'b', consequences: 'c', recommended: true },
+      ],
+      defaultOnTimeout: { optionId: 'z' },
+    }
+    const parsed = HumanGate.safeParse(gate)
+    expect(parsed.success).toBe(false)
+    expect(parsed.error?.issues.map((i) => i.message)).toEqual(
+      expect.arrayContaining([
+        'At most one option can be recommended',
+        'defaultOnTimeout refers to unknown option "z"',
+        'A risk gate must be blocking',
+      ]),
+    )
+    expect(
+      HumanGate.safeParse({
+        ...gate,
+        kind: 'decision',
+        blocking: true,
+        options: [gate.options[0]],
+        defaultOnTimeout: undefined,
+      }).success,
+    ).toBe(false)
   })
 })

@@ -1,4 +1,5 @@
 import type { PmDecision } from '../agents/pm/prompts'
+import { SpecBody } from '../agents/pm/schema'
 import {
   type DecisionRecord,
   HumanDecision,
@@ -6,7 +7,6 @@ import {
   HumanGate,
   type RunSnapshot,
   SCHEMA_VERSION,
-  SpecBase,
   SpecDraft,
   type TriageResult,
 } from '../contracts'
@@ -49,7 +49,7 @@ export const parseDecision = (init: HumanDecisionInit, gateId: string): HumanDec
 export const latestRecord = (run: RunSnapshot, gateId: string): DecisionRecord | undefined =>
   run.decisions.filter((record) => record.gateId === gateId).at(-1)
 
-export const gateHistory = (run: RunSnapshot): Map<string, HumanGate> => {
+const gateHistory = (run: RunSnapshot): Map<string, HumanGate> => {
   const gates = new Map<string, HumanGate>()
   for (const event of run.events) {
     if (event.type !== 'gate_opened') continue
@@ -113,14 +113,6 @@ export const decisionTexts = (run: RunSnapshot): string[] => {
   })
 }
 
-const EditedSpec = SpecBase.omit({
-  schemaVersion: true,
-  specId: true,
-  version: true,
-  traceability: true,
-  provenance: true,
-})
-
 const invalidEdit = (gateId: string, detail: string, cause?: unknown) =>
   new KurokoError(
     'invalid_human_decision',
@@ -139,7 +131,7 @@ export const parseEditPatch = (
   } catch (error) {
     throw invalidEdit(gateId, 'patch must be the JSON of the whole spec draft', error)
   }
-  const body = EditedSpec.safeParse(json)
+  const body = SpecBody.safeParse(json)
   if (!body.success) throw invalidEdit(gateId, `\n${formatIssues(body.error.issues)}`, body.error)
   const factIds = [...new Set(body.data.acceptanceCriteria.flatMap((ac) => ac.factIds))]
   const draft = SpecDraft.safeParse({

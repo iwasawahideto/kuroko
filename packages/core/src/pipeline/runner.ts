@@ -2,8 +2,9 @@ import { detectLanguage, type OutputLanguage } from '../agents/boundary'
 import { critiqueSpec } from '../agents/critic'
 import { CRITIC_PROMPT_VERSION } from '../agents/critic/prompts'
 import { runIntake } from '../agents/intake'
-import { draftSpec, type PmOutcome } from '../agents/pm'
+import { draftSpec, type PmInput, type PmOutcome } from '../agents/pm'
 import { PM_PROMPT_VERSION } from '../agents/pm/prompts'
+import { SpecBody } from '../agents/pm/schema'
 import type { DraftIssue } from '../agents/pm/verify'
 import {
   type CritiqueFinding,
@@ -19,7 +20,7 @@ import {
   type RunResult,
   type RunSnapshot,
   SCHEMA_VERSION,
-  type SpecDraft,
+  SpecDraft,
   type TriageResult,
 } from '../contracts'
 import { KurokoError } from '../errors'
@@ -68,8 +69,6 @@ import {
   resultOf,
   TERMINAL_EVENT_ATTEMPTS,
 } from './recorder'
-
-export { resultOf } from './recorder'
 
 export const MAX_CRITIC_ROUNDS = 2
 
@@ -126,14 +125,18 @@ type DraftState = {
   pmModelId: string
 }
 
-type ReviewState = DraftState & { output: unknown; issues: DraftIssue[] }
+type PmPrevious = NonNullable<PmInput['revision']>['previous']
+
+type ReviewState = DraftState & { output: PmPrevious; issues: DraftIssue[] }
+
+type DraftedPlan = { base: SpecDraft; triage: TriageResult }
 
 type Plan =
   | { type: 'reject'; reason: string }
-  | { type: 'approve' }
-  | { type: 'intake' }
-  | { type: 'edit'; draft: SpecDraft }
-  | { type: 'revise' }
+  | { type: 'intake'; feedback: FeedbackInput }
+  | ({ type: 'approve' } & DraftedPlan)
+  | ({ type: 'edit'; draft: SpecDraft } & DraftedPlan)
+  | ({ type: 'revise' } & DraftedPlan)
 
 const ANSWER_HEADINGS: Record<OutputLanguage, string> = {
   ja: '追加情報（人間ゲートでの回答）:',
@@ -146,13 +149,10 @@ const issueCodes = (issues: readonly DraftIssue[]): string =>
 const quoteText = (triage: TriageResult | undefined): string =>
   (triage?.facts ?? []).flatMap((fact) => fact.evidence.map((e) => e.quote)).join('\n')
 
-const draftBody = ({
-  schemaVersion: _schemaVersion,
-  specId: _specId,
-  version: _version,
-  traceability: _traceability,
-  ...body
-}: SpecDraft) => body
+const draftBody = (draft: SpecDraft): SpecBody => SpecBody.parse(draft)
+
+const isIdentifierKey = (key: string | undefined): boolean =>
+  key !== undefined && (key === 'id' || key === 'schemaVersion' || /Ids?$/.test(key))
 
 const lastPmEvent = (run: RunSnapshot): RunEvent | undefined =>
   run.events.findLast(
@@ -162,7 +162,7 @@ const lastPmEvent = (run: RunSnapshot): RunEvent | undefined =>
         (event.type === 'stage_completed' && event.payload.stage === 'pm')),
   )
 
-const previousOutput = (run: RunSnapshot, draft: SpecDraft) => {
+const previousOutput = (run: RunSnapshot, draft: SpecDraft): PmPrevious => {
   const decisions = lastPmEvent(run)?.payload.requestedSolutionDecisions
   return {
     ...draftBody(draft),
@@ -178,6 +178,7 @@ const openedNonBlockingGate = (run: RunSnapshot): boolean =>
 
 export function createRunner(deps: RunnerDeps) {
   const { store, clock, idGenerator, logger } = deps
+  const handedOff = new WeakSet<RunRecorder>()
 
   const recorder = (run: RunSnapshot) =>
     new RunRecorder(
@@ -201,6 +202,19 @@ export function createRunner(deps: RunnerDeps) {
 
   const redact = async (text: string): Promise<string> =>
     deps.redactor ? deps.redactor.redact(text) : text
+
+  const redactStrings = async (value: unknown, key?: string): Promise<unknown> => {
+    if (typeof value === 'string') return isIdentifierKey(key) ? value : redact(value)
+    if (Array.isArray(value)) return Promise.all(value.map((item) => redactStrings(item, key)))
+    if (value === null || typeof value !== 'object') return value
+    const entries = await Promise.all(
+      Object.entries(value).map(async ([k, v]) => [k, await redactStrings(v, k)] as const),
+    )
+    return Object.fromEntries(entries)
+  }
+
+  const redactDraft = async (draft: SpecDraft): Promise<SpecDraft> =>
+    deps.redactor ? SpecDraft.parse(await redactStrings(draft)) : draft
 
   const redactDecision = async (decision: HumanDecision): Promise<HumanDecision> => {
     if (decision.type === 'answer') return { ...decision, text: await redact(decision.text) }
@@ -302,7 +316,7 @@ export function createRunner(deps: RunnerDeps) {
         decidedAt: rec.now(),
         auto: true,
       }
-      return applyDecision(rec, ctx, record, true)
+      return applyDecision(rec, ctx, record)
     }
     logger?.warn('human gate timed out', { runId: gate.runId, gateId: gate.id })
     return rec.fail('gate_timeout', `gate "${gate.id}" passed its deadline ${gate.deadlineAt}`, {
@@ -327,7 +341,7 @@ export function createRunner(deps: RunnerDeps) {
       schemaVersion: SCHEMA_VERSION,
       id: idGenerator.next(),
       runId: rec.snapshot.id,
-      ...withTimeout(candidate, clock.now(), deps.gateTimeout),
+      ...withTimeout(candidate, clock.now(), deps.gateTimeout, state?.draft),
     })
     const problems = checkGateQuality(gate)
     if (problems.length > 0) throw new Error(`gate does not meet §7.3: ${problems.join('; ')}`)
@@ -339,25 +353,20 @@ export function createRunner(deps: RunnerDeps) {
       gate,
     })
     logger?.info('human gate opened', { runId: gate.runId, gateId: gate.id, kind: gate.kind })
+    handedOff.add(rec)
 
     const outcome = await dispatchHumanGate(deps.onHumanGate, structuredClone(gate), {
       runId: gate.runId,
       ...(ctx.signal && { signal: ctx.signal }),
     })
     if (outcome.type === 'failed') return rec.fail(outcome.reason)
-    if (outcome.type === 'deferred') {
-      const stored = await store.load(gate.runId)
-      return resultOf(stored && stored.version !== rec.snapshot.version ? stored : rec.snapshot)
+    if (outcome.type === 'decided') {
+      return resumeWith({ runId: gate.runId, gateId: gate.id, decision: outcome.decision, ctx })
     }
-    if (isPastDeadline(gate, clock.now())) return expireGate(rec, ctx)
-    const record: DecisionRecord = {
-      gateId: gate.id,
-      gateKind: gate.kind,
-      decision: outcome.decision,
-      decidedAt: rec.now(),
-      auto: false,
-    }
-    return applyDecision(rec, ctx, record, true)
+    const stored = await loadRun(gate.runId)
+    if (stored.version === rec.snapshot.version) return resultOf(rec.snapshot)
+    if (isSettled(stored)) return resultOf(stored)
+    throw stillApplying(stored, gate.id)
   }
 
   const review = async (rec: RunRecorder, ctx: RunContext, start: ReviewState) => {
@@ -370,7 +379,13 @@ export function createRunner(deps: RunnerDeps) {
       await rec.update({ attempts: { ...attempts(), critic: attempts().critic + 1 } }, 'critiquing')
       await rec.event('stage_started', { stage: 'critic', round })
       const reviewed = await critiqueSpec(
-        { draft, triage, hints: issues, language: ctx.language, inputHash: rec.snapshot.inputHash },
+        {
+          draft: await redactDraft(draft),
+          triage,
+          hints: issues,
+          language: ctx.language,
+          inputHash: rec.snapshot.inputHash,
+        },
         agentDeps(deps.criticModel, ctx.signal),
       )
       if (reviewed.kind === 'failed') return rec.fail(reviewed.reason, reviewed.detail)
@@ -518,9 +533,14 @@ export function createRunner(deps: RunnerDeps) {
     })
   }
 
-  const planFor = (run: RunSnapshot, gate: HumanGate, decision: HumanDecision, ctx: RunContext) => {
+  const planFor = (
+    run: RunSnapshot,
+    gate: HumanGate,
+    decision: HumanDecision,
+    ctx: RunContext,
+  ): Plan => {
     assertOptionExists(gate, decision)
-    if (decision.type === 'reject') return { type: 'reject', reason: decision.reason } as const
+    if (decision.type === 'reject') return { type: 'reject', reason: decision.reason }
     if (run.status === 'needs_input') {
       if (decision.type !== 'answer') {
         throw new KurokoError(
@@ -534,30 +554,27 @@ export function createRunner(deps: RunnerDeps) {
           `gate "${gate.id}" re-runs intake with the answer, so resume() needs the original feedback, which the run does not store`,
         )
       }
-      return { type: 'intake' } as const
+      return { type: 'intake', feedback: ctx.feedback }
     }
-    if (!run.specDraft || !run.triage) {
+    const base = run.specDraft
+    const triage = run.triage
+    if (!base || !triage) {
       throw new Error(`run "${run.id}" waits at gate "${gate.id}" without a draft`)
     }
     if (decision.type === 'edit') {
-      const draft = parseEditPatch(decision.patch, {
-        gateId: gate.id,
-        base: run.specDraft,
-        triage: run.triage,
-      })
-      return { type: 'edit', draft } as const
+      const draft = parseEditPatch(decision.patch, { gateId: gate.id, base, triage })
+      return { type: 'edit', draft, base, triage }
     }
     if (decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID) {
-      return { type: 'approve' } as const
+      return { type: 'approve', base, triage }
     }
-    return { type: 'revise' } as const
+    return { type: 'revise', base, triage }
   }
 
   const applyDecision = async (
     rec: RunRecorder,
     ctx: RunContext,
     record: DecisionRecord,
-    append: boolean,
   ): Promise<RunResult> => {
     const run = rec.snapshot
     assertDecisionAllowed(run.status)
@@ -565,10 +582,10 @@ export function createRunner(deps: RunnerDeps) {
     if (!gate || gate.id !== record.gateId) {
       throw new Error(`run "${run.id}" is not waiting at gate "${record.gateId}"`)
     }
-    const plan: Plan = planFor(run, gate, record.decision, ctx)
-    const decisions = append ? [...run.decisions, record] : run.decisions
+    const plan = planFor(run, gate, record.decision, ctx)
+    const decisions = [...run.decisions, record]
     const attempts = run.attempts
-    const recordEvent = () => (append ? rec.event('gate_decided', record) : Promise.resolve())
+    const recordEvent = () => rec.event('gate_decided', record)
     const applied = { runId: run.id, gateId: gate.id, plan: plan.type, auto: record.auto }
 
     if (plan.type === 'reject') {
@@ -592,21 +609,24 @@ export function createRunner(deps: RunnerDeps) {
       )
       await recordEvent()
       logger?.info('human decision applied', applied)
-      const feedback = ctx.feedback as FeedbackInput
       const answers = effectiveDecisions(rec.snapshot).flatMap(({ decision }) =>
         decision.type === 'answer' ? [decision.text] : [],
       )
-      const text = `${feedback.text}\n\n${ANSWER_HEADINGS[ctx.language]}\n${answers.join('\n')}`
+      const text = `${plan.feedback.text}\n\n${ANSWER_HEADINGS[ctx.language]}\n${answers.join('\n')}`
       ctx.sourceText = text
-      return intakeAndDraft(rec, ctx, { ...feedback, text })
+      return intakeAndDraft(rec, ctx, {
+        ...plan.feedback,
+        source: run.input.source,
+        attachments: run.input.attachments,
+        text,
+      })
     }
 
-    const triage = run.triage as TriageResult
-    const base = run.specDraft as SpecDraft
+    const { triage, base } = plan
     const pmModelId = lastPmEvent(run)?.modelId ?? 'unknown'
 
     if (plan.type === 'approve') {
-      const draft = approveDraft(base)
+      const draft = approveDraft(base, { auto: record.auto })
       ctx.signal?.throwIfAborted()
       await rec.update({ decisions, specDraft: draft }, 'finalizing', { clearGate: true })
       await recordEvent()
@@ -626,7 +646,7 @@ export function createRunner(deps: RunnerDeps) {
       return review(rec, ctx, {
         triage,
         draft: plan.draft,
-        output: draftBody(plan.draft),
+        output: draftBody(await redactDraft(plan.draft)),
         issues: [],
         pmModelId,
       })
@@ -650,7 +670,10 @@ export function createRunner(deps: RunnerDeps) {
       await draftSpec(
         {
           ...(await pmInput(rec, ctx, resolved.triage, base.version + 1)),
-          revision: { previous: previousOutput(run, base), findings: openFindings(run.critique) },
+          revision: {
+            previous: previousOutput(run, await redactDraft(base)),
+            findings: openFindings(run.critique),
+          },
         },
         agentDeps(deps.model, ctx.signal),
       ),
@@ -685,9 +708,19 @@ export function createRunner(deps: RunnerDeps) {
     return run
   }
 
-  const recoverFromConflict = async (runId: string): Promise<RunResult> => {
+  const stillApplying = (run: RunSnapshot, gateId: string | undefined) =>
+    new KurokoError(
+      'version_conflict',
+      `${gateId === undefined ? 'a decision' : `the decision for gate "${gateId}"`} is still being applied (run is ${run.status}); read it again with getRun(), and if the process applying it is no longer running, clean the run up with cancel()`,
+    )
+
+  const recoverFromConflict = async (runId: string, owner: RunRecorder): Promise<RunResult> => {
     const stored = await loadRun(runId)
     if (isTerminal(stored.status)) return resultOf(stored)
+    if (handedOff.has(owner)) {
+      if (isSettled(stored)) return resultOf(stored)
+      throw stillApplying(stored, owner.snapshot.gate?.id)
+    }
     const rec = recorder(stored)
     try {
       return await rec.fail(
@@ -731,21 +764,18 @@ export function createRunner(deps: RunnerDeps) {
   type Step =
     | { type: 'result'; result: RunResult }
     | { type: 'expire' }
-    | { type: 'apply'; record: DecisionRecord; append: boolean }
+    | { type: 'apply'; record: DecisionRecord }
 
   const classify = (run: RunSnapshot, gateId: string, decision: HumanDecision): Step => {
-    const recorded = latestRecord(run, gateId)
     const gate = run.gate
     if (!gate || gate.id !== gateId || !isWaiting(run.status)) {
       if (!knownGateIds(run).has(gateId)) {
         throw new KurokoError('invalid_input', `run "${run.id}" has no gate "${gateId}"`)
       }
+      const recorded = latestRecord(run, gateId)
       if (recorded && sameDecision(recorded.decision, decision)) {
         if (isSettled(run)) return { type: 'result', result: resultOf(run) }
-        throw new KurokoError(
-          'version_conflict',
-          `the decision for gate "${gateId}" is still being applied (run is ${run.status}); read it again with getRun()`,
-        )
+        throw stillApplying(run, gateId)
       }
       throw new KurokoError(
         'version_conflict',
@@ -753,13 +783,6 @@ export function createRunner(deps: RunnerDeps) {
           ? `gate "${gateId}" was already decided with a different decision; read it again with getRun()`
           : `run "${run.id}" is ${run.status}, so gate "${gateId}" can no longer be decided`,
       )
-    }
-    if (
-      recorded &&
-      sameDecision(recorded.decision, decision) &&
-      !isPastDeadline(gate, new Date(recorded.decidedAt))
-    ) {
-      return { type: 'apply', record: recorded, append: false }
     }
     const now = clock.now()
     if (isPastDeadline(gate, now)) return { type: 'expire' }
@@ -772,7 +795,6 @@ export function createRunner(deps: RunnerDeps) {
         decidedAt: now.toISOString(),
         auto: false,
       },
-      append: true,
     }
   }
 
@@ -790,12 +812,34 @@ export function createRunner(deps: RunnerDeps) {
       } catch (error) {
         if (!isVersionConflict(error)) throw error
         const claimed = step.rec.snapshot.version !== step.run.version
-        if (claimed) return recoverFromConflict(runId)
+        if (claimed) return recoverFromConflict(runId, step.rec)
         if (attempt === 0) continue
         throw error
       }
     }
   }
+
+  const resumeWith = (args: {
+    runId: string
+    gateId: string
+    decision: HumanDecision
+    ctx: RunContext
+  }): Promise<RunResult> =>
+    withRetry(args.runId, async () => {
+      const run = await loadRun(args.runId)
+      args.ctx.signal?.throwIfAborted()
+      const step = classify(run, args.gateId, args.decision)
+      if (step.type === 'result') return step.result
+      const rec = recorder(run)
+      return {
+        rec,
+        run,
+        result: () =>
+          step.type === 'expire'
+            ? expireGate(rec, args.ctx)
+            : applyDecision(rec, args.ctx, step.record),
+      }
+    })
 
   return {
     async start(args: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult> {
@@ -839,7 +883,7 @@ export function createRunner(deps: RunnerDeps) {
         await rec.update({ attempts: { ...snapshot.attempts, intake: 1 } }, 'intaking')
         return await intakeAndDraft(rec, ctx, feedback)
       } catch (error) {
-        if (isVersionConflict(error)) return recoverFromConflict(runId)
+        if (isVersionConflict(error)) return recoverFromConflict(runId, rec)
         throw error
       }
     },
@@ -853,29 +897,15 @@ export function createRunner(deps: RunnerDeps) {
     }): Promise<RunResult> {
       const decision = parseDecision(args.decision, args.gateId)
       const feedback = args.feedback === undefined ? undefined : parseFeedback(args.feedback)
-      const feedbackHash = feedback && (await computeInputHash(feedback.text))
-      return withRetry(args.runId, async () => {
-        const run = await loadRun(args.runId)
-        if (feedbackHash !== undefined && feedbackHash !== run.inputHash) {
-          throw new KurokoError(
-            'invalid_input',
-            `feedback does not match the input of run "${run.id}" (inputHash differs)`,
-          )
-        }
-        args.signal?.throwIfAborted()
-        const step = classify(run, args.gateId, decision)
-        if (step.type === 'result') return step.result
-        const rec = recorder(run)
-        const ctx = contextFor(run, feedback, args.signal)
-        return {
-          rec,
-          run,
-          result: () =>
-            step.type === 'expire'
-              ? expireGate(rec, ctx)
-              : applyDecision(rec, ctx, step.record, step.append),
-        }
-      })
+      const run = await loadRun(args.runId)
+      if (feedback && (await computeInputHash(feedback.text)) !== run.inputHash) {
+        throw new KurokoError(
+          'invalid_input',
+          `feedback does not match the input of run "${run.id}" (inputHash differs)`,
+        )
+      }
+      const ctx = contextFor(run, feedback, args.signal)
+      return resumeWith({ runId: args.runId, gateId: args.gateId, decision, ctx })
     },
 
     async expire(args: { runId: string; signal?: AbortSignal }): Promise<RunResult> {
@@ -889,9 +919,7 @@ export function createRunner(deps: RunnerDeps) {
             `run "${run.id}" is ${run.status}, not waiting at a gate`,
           )
         }
-        const recorded = latestRecord(run, gate.id)
-        const decidedInTime = recorded && !isPastDeadline(gate, new Date(recorded.decidedAt))
-        if (!isPastDeadline(gate, clock.now()) || decidedInTime) return resultOf(run)
+        if (!isPastDeadline(gate, clock.now())) return resultOf(run)
         args.signal?.throwIfAborted()
         const rec = recorder(run)
         const ctx = contextFor(run, undefined, args.signal)

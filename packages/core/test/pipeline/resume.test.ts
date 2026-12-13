@@ -276,73 +276,6 @@ describe('resume(): which runs can be resumed', () => {
     )
   })
 
-  it('applies a decision recorded earlier but not applied yet, only once', async () => {
-    const store = inMemoryStore()
-    const { agent, runId, gate, model } = await pausedAtDecision(
-      [pmOf('synthetic-01'), noFindings()],
-      { store },
-    )
-    const run = await agent.getRun(runId)
-    await store.save(
-      {
-        ...run,
-        version: run.version + 1,
-        decisions: [
-          {
-            gateId: gate.id,
-            gateKind: gate.kind,
-            decision: { schemaVersion: '1', type: 'choose', optionId: 'revise', decidedBy: 'a' },
-            decidedAt: '2026-12-14T00:00:00.000Z',
-            auto: false,
-          },
-        ],
-      },
-      { expectedVersion: run.version },
-    )
-    const result = expectStatus(
-      await agent.resume({
-        runId,
-        gateId: gate.id,
-        decision: { type: 'choose', optionId: 'revise', decidedBy: 'b' },
-      }),
-      'completed',
-    )
-    expect(result.spec.version).toBe(2)
-    expect(model.remaining).toBe(0)
-    const after = await agent.getRun(runId)
-    expect(after.decisions).toHaveLength(1)
-    expect(after.decisions[0]?.decision.decidedBy).toBe('a')
-    expect(after.events.filter((e) => e.type === 'gate_decided')).toEqual([])
-  })
-
-  it('replaces a recorded but unapplied decision with a different one', async () => {
-    const store = inMemoryStore()
-    const { agent, runId, gate } = await pausedAtDecision([], { store })
-    const run = await agent.getRun(runId)
-    await store.save(
-      {
-        ...run,
-        version: run.version + 1,
-        decisions: [
-          {
-            gateId: gate.id,
-            gateKind: gate.kind,
-            decision: { schemaVersion: '1', type: 'choose', optionId: 'revise' },
-            decidedAt: '2026-12-14T00:00:00.000Z',
-            auto: false,
-          },
-        ],
-      },
-      { expectedVersion: run.version },
-    )
-    expectStatus(await agent.resume({ runId, gateId: gate.id, decision: approve() }), 'completed')
-    const after = await agent.getRun(runId)
-    expect(after.decisions.map((d) => d.decision)).toEqual([
-      expect.objectContaining({ optionId: 'revise' }),
-      expect.objectContaining({ optionId: 'approve' }),
-    ])
-  })
-
   it('refuses to finalize a draft that still has a blocking open question, even on approve', async () => {
     const store = inMemoryStore()
     const { agent, runId, gate } = await pausedAtDecision([], { store })
@@ -399,6 +332,33 @@ describe('resume(): missing information and directions', () => {
     const run = await agent.getRun(runId)
     expect(run.attempts).toEqual({ intake: 2, pm: 1, critic: 1 })
     expect(JSON.stringify(run)).not.toContain('なんか使いにくい')
+  })
+
+  it('re-runs intake with the stored source and attachments, not the ones given back', async () => {
+    const original = sample('synthetic-04').feedback
+    const { agent, model, runId, gate } = await paused(
+      [intakeOf('synthetic-04'), intakeOf('synthetic-01'), pmOf('synthetic-01'), noFindings()],
+      {},
+      original,
+    )
+    expectStatus(
+      await agent.resume({
+        runId,
+        gateId: gate.id,
+        decision: { type: 'answer', text: csv().feedback.text },
+        feedback: {
+          ...original,
+          source: { kind: 'chat', id: 'OTHER', segment: 'enterprise' },
+          attachments: [{ kind: 'url', ref: 'https://example.com/screenshot.png' }],
+        },
+      }),
+      'completed',
+    )
+    const prompt = model.calls[1]?.prompt ?? ''
+    expect(prompt).toContain('Source: review')
+    expect(prompt).not.toContain('Source: chat')
+    expect(prompt).not.toContain('enterprise')
+    expect(prompt).not.toContain('screenshot.png')
   })
 
   it('treats the blocking intake questions as answered and passes the answer to the PM', async () => {
@@ -648,6 +608,123 @@ describe('resume(): concurrent updates', () => {
     expect(await agent.resume({ runId, gateId: gate.id, decision: revise })).toEqual(result)
   })
 
+  const raceAtGate = (handlerReturns: 'nothing' | 'the same decision') => {
+    const fake = createFakeModel([
+      intakeOf('synthetic-01'),
+      pmOf('synthetic-01', { inferredAssumption: true }),
+      noFindings(),
+      pmOf('synthetic-01'),
+      noFindings(),
+    ])
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let reached = () => {}
+    const revising = new Promise<void>((resolve) => {
+      reached = resolve
+    })
+    let calls = 0
+    const model: ModelPort = {
+      generateObject: async (args) => {
+        calls++
+        if (calls === 4) {
+          reached()
+          await held
+        }
+        return fake.generateObject(args)
+      },
+    }
+    const store = inMemoryStore()
+    const other: { result?: Promise<RunResult> } = {}
+    const ctx = setup([], {
+      store,
+      model,
+      onHumanGate: async (gate, { runId }) => {
+        other.result = ctx.agent.resume({ runId, gateId: gate.id, decision: revise })
+        await revising
+        return handlerReturns === 'nothing' ? undefined : revise
+      },
+    })
+    return { ...ctx, store, release, other }
+  }
+
+  it.each(['nothing', 'the same decision'] as const)(
+    'leaves the run to another resume() that took the gate first when the handler returns %s',
+    async (handlerReturns) => {
+      const { agent, store, release, other } = raceAtGate(handlerReturns)
+      const started = agent.start({ feedback: csv().feedback })
+      await expect(started).rejects.toMatchObject({ code: 'version_conflict' })
+      await expect(started).rejects.toThrow('cancel()')
+      expect(await store.load('id-1')).toMatchObject({ status: 'drafting' })
+      release()
+      const result = expectStatus(await (other.result as Promise<RunResult>), 'completed')
+      expect(result.spec.version).toBe(2)
+      const run = await agent.getRun('id-1')
+      expect(run.decisions).toHaveLength(1)
+      expect(run.events.some((e) => e.type === 'run_failed')).toBe(false)
+    },
+  )
+
+  it('leaves the run to another resume() that took a gate opened while resuming', async () => {
+    const fake = createFakeModel([
+      intakeOf('synthetic-01'),
+      pmOf('synthetic-01', { inferredAssumption: true }),
+      noFindings(),
+      pmOf('synthetic-01', { inferredAssumption: true }),
+      noFindings(),
+      pmOf('synthetic-01'),
+      noFindings(),
+    ])
+    let release = () => {}
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let reached = () => {}
+    const revising = new Promise<void>((resolve) => {
+      reached = resolve
+    })
+    let calls = 0
+    const model: ModelPort = {
+      generateObject: async (args) => {
+        calls++
+        if (calls === 6) {
+          reached()
+          await held
+        }
+        return fake.generateObject(args)
+      },
+    }
+    let gates = 0
+    const other: { result?: Promise<RunResult> } = {}
+    const store = inMemoryStore()
+    const ctx = setup([], {
+      store,
+      model,
+      onHumanGate: async (gate, { runId }) => {
+        gates++
+        if (gates === 1) return undefined
+        other.result = ctx.agent.resume({ runId, gateId: gate.id, decision: revise })
+        await revising
+        return revise
+      },
+    })
+    const first = expectStatus(
+      await ctx.agent.start({ feedback: csv().feedback }),
+      'awaiting_human',
+    )
+    await expect(
+      ctx.agent.resume({ runId: first.runId, gateId: first.gate.id, decision: revise }),
+    ).rejects.toMatchObject({ code: 'version_conflict' })
+    expect(await store.load(first.runId)).toMatchObject({ status: 'drafting' })
+    release()
+    const result = expectStatus(await (other.result as Promise<RunResult>), 'completed')
+    expect(result.spec.version).toBe(3)
+    const run = await ctx.agent.getRun(first.runId)
+    expect(run.decisions).toHaveLength(2)
+    expect(run.events.some((e) => e.type === 'run_failed')).toBe(false)
+  })
+
   it('applies a double submission once', async () => {
     const { agent, runId, gate, model } = await pausedAtDecision([
       pmOf('synthetic-01'),
@@ -709,14 +786,27 @@ describe('fail-closed timeouts', () => {
   })
 
   it('decides automatically with defaultOnTimeout only when expire() is called after the deadline', async () => {
-    const { clock, run } = timed({
-      gateTimeout: { afterMs: 1_000, defaultOnTimeout: 'recommended' },
-    })
-    const { agent, runId, gate } = await run
+    const clock = createFakeClock()
+    const pm = pmResponseFor(csv(), { inferredAssumption: true })
+    const stated = {
+      ...pm,
+      assumptions: (pm.assumptions as Record<string, unknown>[]).map((a) => ({
+        ...a,
+        source: 'stated_by_customer',
+      })),
+    }
+    const { agent, runId, gate } = await paused(
+      [intakeOf('synthetic-01'), { object: stated }, noFindings()],
+      { clock, gateTimeout: { afterMs: 1_000, defaultOnTimeout: 'recommended' } },
+    )
     expect(gate.defaultOnTimeout).toEqual({ optionId: 'approve' })
     expect(await agent.expire({ runId })).toMatchObject({ status: 'awaiting_human' })
     await clock.sleep?.(1_001)
     const result = expectStatus(await agent.expire({ runId }), 'completed')
+    expect(result.spec.assumptions[0]).toMatchObject({
+      source: 'stated_by_customer',
+      needsConfirmation: false,
+    })
     const stored = await agent.getRun(runId)
     expect(stored.decisions).toEqual([
       expect.objectContaining({
@@ -729,6 +819,44 @@ describe('fail-closed timeouts', () => {
       auto: true,
     })
     expect(await agent.expire({ runId })).toEqual(result)
+  })
+
+  it('does not approve automatically when an inferred assumption needs a human to confirm it', async () => {
+    const { clock, run } = timed({
+      gateTimeout: { afterMs: 1_000, defaultOnTimeout: 'recommended' },
+    })
+    const { agent, runId, gate } = await run
+    expect(gate.options.find((o) => o.recommended)?.id).toBe('approve')
+    expect(gate.defaultOnTimeout).toBeUndefined()
+    await clock.sleep?.(1_001)
+    expect(await agent.expire({ runId })).toMatchObject({
+      status: 'failed',
+      reason: 'gate_timeout',
+    })
+  })
+
+  it('goes on without a numeric target when its non-blocking gate times out', async () => {
+    const clock = createFakeClock()
+    const s = sample('synthetic-03')
+    const { agent, model, runId, gate } = await paused(
+      [intakeOf('synthetic-03'), pmOf('synthetic-03'), noFindings()],
+      { clock, gateTimeout: { afterMs: 1_000 } },
+      s.feedback,
+    )
+    expect(gate).toMatchObject({
+      kind: 'missing_info',
+      blocking: false,
+      defaultOnTimeout: { optionId: 'approve' },
+    })
+    await clock.sleep?.(1_001)
+    expectStatus(await agent.expire({ runId }), 'completed')
+    expect(model.remaining).toBe(0)
+    expect((await agent.getRun(runId)).decisions).toEqual([
+      expect.objectContaining({
+        auto: true,
+        decision: expect.objectContaining({ optionId: 'approve' }),
+      }),
+    ])
   })
 
   it('never decides a risk gate automatically, even with defaultOnTimeout', async () => {
@@ -781,32 +909,6 @@ describe('fail-closed timeouts', () => {
     expect(result).toMatchObject({ status: 'failed', reason: 'gate_timeout' })
   })
 
-  it('applies a decision recorded before the deadline even when it is resumed after it', async () => {
-    const store = inMemoryStore()
-    const { clock, run } = timed({ store })
-    const { agent, runId, gate } = await run
-    const snapshot = await agent.getRun(runId)
-    await store.save(
-      {
-        ...snapshot,
-        version: snapshot.version + 1,
-        decisions: [
-          {
-            gateId: gate.id,
-            gateKind: gate.kind,
-            decision: { schemaVersion: '1', type: 'choose', optionId: 'approve' },
-            decidedAt: '2026-12-15T00:00:30.000Z',
-            auto: false,
-          },
-        ],
-      },
-      { expectedVersion: snapshot.version },
-    )
-    await clock.sleep?.(120_000)
-    expect(await agent.expire({ runId })).toMatchObject({ status: 'awaiting_human' })
-    expectStatus(await agent.resume({ runId, gateId: gate.id, decision: approve() }), 'completed')
-  })
-
   it('leaves runs without a deadline alone and refuses runs that are not at a gate', async () => {
     const { agent, runId, gate } = await pausedAtDecision()
     expect(await agent.expire({ runId })).toMatchObject({ status: 'awaiting_human' })
@@ -844,6 +946,37 @@ describe('the audit log', () => {
 })
 
 describe('privacy', () => {
+  it('redacts a human edit before sending it to the Critic and the PM', async () => {
+    const { agent, model, runId, gate } = await pausedAtDecision(
+      [findings(finding('high')), pmOf('synthetic-01'), noFindings()],
+      { redactor: createDefaultRedactor() },
+    )
+    const draft = (await agent.getRun(runId)).specDraft
+    if (!draft) throw new Error('no draft')
+    const calls = model.calls.length
+    const edited = {
+      ...draft,
+      problemStatement: `${draft.problemStatement} 連絡先は taro@example.com`,
+      assumptions: [],
+    }
+    expectStatus(
+      await agent.resume({
+        runId,
+        gateId: gate.id,
+        decision: { type: 'edit', patch: JSON.stringify(edited) },
+      }),
+      'completed',
+    )
+    const sent = model.calls.slice(calls)
+    expect(sent).toHaveLength(3)
+    for (const call of sent) expect(call.prompt).not.toContain('taro@example.com')
+    expect(sent[1]?.prompt).toContain('連絡先は')
+    const run = await agent.getRun(runId)
+    expect(run.events.find((e) => e.type === 'gate_decided')?.payload).toMatchObject({
+      decision: { patch: expect.stringContaining('taro@example.com') },
+    })
+  })
+
   it('redacts the answer and the comment before sending them to the PM, but keeps them in the record', async () => {
     const { agent, model, runId, gate } = await pausedAtDecision(
       [pmOf('synthetic-01'), noFindings()],

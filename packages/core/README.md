@@ -129,8 +129,8 @@ import { isKurokoError } from '@kuroko/core'
 try {
   await agent.start({ feedback })
 } catch (error) {
-  if (isKurokoError(error) && error.code === 'not_implemented') {
-    // ...
+  if (isKurokoError(error) && error.code === 'model_unavailable') {
+    // error.retryAfterMs を見て再試行する
   }
 }
 ```
@@ -147,7 +147,7 @@ try {
 | `validate(spec)` | `validateSpec(spec)` と同じ |
 | `resume({ runId, gateId, decision, feedback?, signal? })` | ゲートで止まった run に人間の決定を渡して続きを実行する（下記） |
 | `expire({ runId, signal? })` | 回答期限（`deadlineAt`）を過ぎたゲートを処理する。期限前・期限なしなら何もせず現在の結果を返す |
-| `score(...)` | まだ実装されておらず、`KurokoError('not_implemented')` で reject する |
+| `score(spec, input?)` | 決定論チェックの後に LLM でルーブリック採点し、`EvalScore` を返す。採点モデルは `judgeModel`（なければ `model`）、ルーブリックは `rubric`（なければ `default-v1`）。`input`（原文）を渡すと引用・数値の照合と採点に使う（`redactor` があれば適用してから送る）。決定論の error が1件でもあれば、LLM の点に関係なく `passed: false`。詳しくは `@kuroko/core/eval` の `scoreSpec` |
 
 `getRun` / `cancel` / `resume` / `expire` は run がなければ `KurokoError('run_not_found')` を投げます。`getRun` は読むだけで、期限切れの判定もしません。
 
@@ -164,10 +164,11 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 | `{ type: 'choose', optionId: 'approve' }` | 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed` |
 | `{ type: 'choose', optionId }`（`revise`・方針の選択肢など） | 決定（選択肢の `label` と `comment`）を PM に渡して草案を作り直し、Critic にかけ直す。また止まれば `awaiting_human` |
 | `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
-| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける。Spec として不正なら `invalid_human_decision` |
+| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（`redactor` を渡していれば、Critic / PM に送る前に通す）。Spec として不正なら `invalid_human_decision` |
 | `{ type: 'reject', reason }` | `cancelled` |
 
-- **冪等**: 同じ `gateId` に同じ決定（`decidedBy` は比べない）を何度送っても1回だけ適用し、2回目以降は現在の結果を返します。適用済みのゲートに異なる決定を送る・`cancelled` / `failed` の run に送ると `KurokoError('version_conflict')` です（`getRun()` で読み直してください）
+- `getRun()` の `status` が `needs_input` のとき（Intake の段階のゲートに `answer` を返すとき）は `feedback` が必須です。使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使います
+- **冪等**: 同じ `gateId` に同じ決定（`decidedBy` は比べない）を何度送っても1回だけ適用し、2回目以降は現在の結果を返します。適用済みのゲートに異なる決定を送る・`cancelled` / `failed` の run に送る・別の呼び出しが同じゲートの決定を適用している途中に送ると `KurokoError('version_conflict')` です（`getRun()` で読み直してください。適用していたプロセスが落ちて途中の状態に残った run は `cancel()` で片づけます）
 - 新しいゲートが開けば `onHumanGate` をもう一度呼びます。`onHumanGate` を指定していない場合は `failed`（`no_human_gate_handler`）になるので、決定を後から `resume()` で渡す使い方では `onHumanGate: async () => undefined`（常に保留）を指定してください
 - 決定は `RunSnapshot.decisions` と `gate_decided` イベントに「誰が（`decidedBy`）・いつ（`decidedAt`）・どれを（`optionId`）・なぜ（`comment` / `text`）」として残り、ゲートの内容（根拠の事実 ID を含む）は `gate_opened` イベントに残ります
 - プロセスを跨いで再開するには、永続化する `RunStore` を渡してください（`inMemoryStore()` はプロセス内だけです）
@@ -179,10 +180,11 @@ createReqPmAgent({ ..., gateTimeout: { afterMs: 24 * 60 * 60 * 1000 } })
 ```
 
 - `gateTimeout` を指定すると、ゲートに `deadlineAt` が付きます。期限を過ぎたゲートは、`resume()` / `expire()` を呼んだとき（または `onHumanGate` が期限後に決定を返したとき）に `failed`（`gate_timeout`）になり、遅れて届いた決定は適用しません
-- `defaultOnTimeout: 'recommended'` を指定したときだけ、期限切れで推奨の選択肢を自動で選びます（`DecisionRecord.auto: true`）。**`risk` ゲートは自動では選びません**
+- `defaultOnTimeout: 'recommended'` を指定したときだけ、期限切れで推奨の選択肢を自動で選びます（`DecisionRecord.auto: true`）。**`risk` ゲートは自動では選びません**。推測の前提（`inferred`）の確認が要る `approve` も自動では選びません。自動の `approve` は前提を「関係者が確認した」ことにはしません
+- 数値目標がないだけの non-blocking のゲートは、`defaultOnTimeout` を指定しなくても、期限切れで推奨の「目標値なしで確定」を自動で選んで確定します（fail-closed は blocking なゲートだけ）
 - ゲートの数が `maxHumanGates`（既定3）に達した後にもう一度止まる必要があれば、ゲートを開かずに `failed`（`gate_budget_exceeded`）です
 
-Spec Critic は `judgeModel` を指定するとそのモデルで、指定しなければ `model` で実行します。
+Spec Critic と `score()` は `judgeModel` を指定するとそのモデルで、指定しなければ `model` で実行します。
 
 ### ModelPort を自作する場合
 
@@ -223,6 +225,35 @@ const store = inMemoryStore()
 |---|---|
 | `inMemoryStore()` | プロセス内の `Map` に保存する `RunStore`。**永続化しないため、テストとローカル実行専用**です（プロセスを跨いだ再開には使えません）。楽観的ロック（`save` の `expectedVersion` が一致しなければ `KurokoError('version_conflict')`）、`appendEvent` は `seq` が次の連番でなければ `version_conflict` にし版を変えない、`save` は `snapshot.events` を無視してイベント列を上書きしない、という `RunStore` の契約どおりに動きます |
 
+### `@kuroko/core/eval`
+
+ルーブリック採点と Golden Dataset の実行です（docs/architecture.md §9）。ファイルは読まないので、JSONL の読み込みは呼び出し側で行います。
+
+```ts
+import { checkSpec, defaultRubric, parseGoldenDataset, runDataset, scoreSpec } from '@kuroko/core/eval'
+
+const report = checkSpec(spec, { feedback: { text: rawText } })   // モデルを使わない決定論チェック
+const score = await scoreSpec(spec, feedback, { model: judgeModel }) // 決定論チェック + LLM 採点
+
+const { records, errors } = parseGoldenDataset([{ name: 'dev.jsonl', text: jsonl, split: 'dev' }])
+const result = await runDataset({ records, model: judgeModel, generate: async (record) => ({ kind: 'spec', spec: await makeSpec(record), phase: 'finalize' }) })
+```
+
+| シンボル | 説明 |
+|---|---|
+| `defaultRubric` | 既定ルーブリック `default-v1`（7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときはルートの `defineRubric()`（`@kuroko/core` から import）で作る |
+| `checkSpec(spec, options?)` | 決定論チェック（スキーマ・SpecLint・AC の数・traceability・引用の一致・未定義語・`expectations`）。`{ specId, checks: DeterministicChecks, issues, passed }` を返し、例外は投げない。`options.phase: 'draft'` で `SpecDraft` として検査する |
+| `scoreSpec(spec, input, options)` | `checkSpec` の後に `options.model` で採点し、`EvalScore`（`judge.modelId` / `judge.promptVersion`（`judge-v1`）/ `rubricVersion` を含む）を返す。temperature 0、構造化出力が不正なら1回だけ修復する。`input` は `agent.score` と同じ `FeedbackInputInit \| undefined` |
+| `parseGoldenDataset(input)` | JSONL の文字列（または `{ name, text, split? }[]`）を解析し、`{ records, errors }` を返す純粋関数。行番号つきでエラーを返す。行の `split` は省略するとソースの `split` になり、食い違えばエラー |
+| `runDataset(options)` | レコードごとに Spec を用意し（`generate`、未指定なら `idealSpec`）、`model` があれば LLM 採点、なければ決定論チェックだけを行って集計する |
+| `evaluateGate(result, { baseline? })` / `checkRegression(result, baseline)` | CI の合否。決定論 error のあるレコードが1件でもある、holdout の平均が合格基準未満、baseline から 5 ポイント以上の低下、採点エラーのいずれかで fail。ルーブリック・採点プロンプトの版・holdout の件数が baseline と違えば、回帰は比べずに `skipped` |
+| `formatEvalReport(result, gate, options?)` | Markdown レポート（全体・軸別・失敗した Spec と理由・前回との差分・各バージョン） |
+| `createEvalBaseline(result)` / `EvalBaseline` | 回帰ゲートの基準の作成とスキーマ |
+| `GoldenRecord` | Golden Dataset の1行のスキーマ（Zod） |
+| `ScoreSpecOptions`, `CheckSpecOptions`, `DeterministicReport`, `EvalIssue`, `EvalIssueCode`, `RunDatasetOptions`, `GeneratedSpec`, `DatasetResult`, `RecordResult`, `DatasetSummary`, ほか | 上の関数の入出力の型 |
+
+リポジトリでは `npm run eval` で `packages/core/test/golden/` の合成データを採点します（`ANTHROPIC_API_KEY` がなければ決定論チェックのみ）。
+
 ### `@kuroko/core/testing`
 
 モデルを呼ばずにパイプラインを決定的にテストするためのフェイクです。
@@ -261,4 +292,4 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 
 ## 状態
 
-Phase 1（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` / `formatSpecMarkdown` / `formatSpecJson` と、`start` / `resume` / `expire` / `cancel` / `getRun`（Intake・PM・Spec Critic・人間ゲートの中断と再開）は実装済みです。`score`（ルーブリック採点）はまだ実装されておらず、呼ぶと `KurokoError('not_implemented')` で reject します。サブパスのうち `eval` はまだスタブで、呼ぶと `not_implemented` を投げます（`adapters/ai-sdk` / `adapters/memory` / `testing` は実装済み）。
+Phase 1（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` / `formatSpecMarkdown` / `formatSpecJson` と、`start` / `resume` / `expire` / `cancel` / `getRun`（Intake・PM・Spec Critic・人間ゲートの中断と再開）・`score`（ルーブリック採点）は実装済みです。サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）はすべて実装済みです。

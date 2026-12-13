@@ -1,0 +1,157 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`formatEvalReport > renders a deterministic-only run 1`] = `
+"<!-- kuroko-eval-report -->
+
+# kuroko eval レポート
+
+| 項目 | 値 |
+|---|---|
+| モード | 決定論チェックのみ |
+| ルーブリック | default-v1（version 1） |
+| 採点モデル | — |
+| 採点プロンプト | — |
+| 生成モデル | — |
+| 生成プロンプト | — |
+| データセット | test/golden/dev.jsonl, test/golden/holdout.jsonl |
+
+> ANTHROPIC_API_KEY が設定されていないため、決定論チェックだけを行った。
+
+## 判定: PASS
+
+すべてのゲートを通過した。
+
+## 全体スコア
+
+| 分割 | 件数 | 評価済み | 合格 | 平均 |
+|---|---|---|---|---|
+| dev | 8 | 3 | 3 | — |
+| holdout | 5 | 2 | 2 | — |
+| 全体 | 13 | 5 | 5 | — |
+
+決定論チェックのみ: error がなければ pass。idealSpec のないレコードはスキップする。
+
+## 軸別スコア
+
+LLM 採点をしていないため、軸別スコアはない。
+
+## レコード
+
+| ID | 分割 | 状態 | スコア | 判定 | 備考 |
+|---|---|---|---|---|---|
+| gd-001 | dev | 決定論のみ | — | pass |  |
+| gd-002 | dev | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-003 | dev | 決定論のみ | — | pass |  |
+| gd-004 | dev | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-005 | dev | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-006 | dev | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-007 | dev | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-008 | dev | 決定論のみ | — | pass |  |
+| gd-101 | holdout | 決定論のみ | — | pass |  |
+| gd-102 | holdout | 決定論のみ | — | pass |  |
+| gd-103 | holdout | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-104 | holdout | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-105 | holdout | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+
+## 失敗した Spec
+
+なし
+
+## 前回との差分
+
+回帰ゲート: skipped（LLM 採点をしていないため比較しない）
+"
+`;
+
+exports[`formatEvalReport > renders an LLM run with failures and the diff from the baseline 1`] = `
+"<!-- kuroko-eval-report -->
+
+# kuroko eval レポート
+
+| 項目 | 値 |
+|---|---|
+| モード | LLM 採点 |
+| ルーブリック | default-v1（version 1） |
+| 採点モデル | judge-model |
+| 採点プロンプト | judge-v1 |
+| 生成モデル | gen-model |
+| 生成プロンプト | pm-v1 |
+| データセット | test/golden/dev.jsonl, test/golden/holdout.jsonl |
+
+> 生成と採点に同じモデルを使っている。
+
+## 判定: FAIL
+
+- 決定論チェックの error がある: gd-102
+
+- holdout の平均が前回の 0.980 から 0.906 に下がった（-7.4 pt。5 pt 以上の低下で fail）
+
+## 全体スコア
+
+| 分割 | 件数 | 評価済み | 合格 | 平均 |
+|---|---|---|---|---|
+| dev | 2 | 1 | 1 | 0.475 |
+| holdout | 2 | 2 | 0 | 0.906 |
+| 全体 | 4 | 3 | 1 | 0.691 |
+
+合格基準: 重み付きスコア 0.80 以上かつ全軸 2 点以上、決定論チェックの error なし。Spec を作れなかったレコードは 0 点として平均に入れる。
+
+## 軸別スコア
+
+| 軸 | 重み | 平均（0〜4） | 2 点未満 |  |
+|---|---|---|---|---|
+| Grounding（根拠性） | 0.20 | 3.00 | 1 | 最も弱い |
+| Testability（検証可能性） | 0.20 | 3.67 | 0 |  |
+| Boundary clarity（境界） | 0.15 | 3.67 | 0 |  |
+| Ambiguity handling（迷いどころ） | 0.15 | 4.00 | 0 |  |
+| Completeness（充足性） | 0.15 | 4.00 | 0 |  |
+| Scope discipline（スコープ規律） | 0.10 | 4.00 | 0 |  |
+| Actionability（着手可能性） | 0.05 | 4.00 | 0 |  |
+
+## レコード
+
+| ID | 分割 | 状態 | スコア | 判定 | 備考 |
+|---|---|---|---|---|---|
+| gd-001 | dev | 採点済み | 0.950 | pass |  |
+| gd-002 | dev | Spec なし | 0.000 | fail | run は failed (model_unavailable) で止まり、草案もない |
+| gd-101 | holdout | 採点済み | 0.850 | fail |  |
+| gd-102 | holdout | 採点済み | 0.963 | fail |  |
+
+## 失敗した Spec
+
+### gd-002（dev、0.000）
+- run は failed (model_unavailable) で止まり、草案もない
+
+### gd-101（holdout、0.850）
+- Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+
+### gd-102（holdout、0.963）
+- AC_UNVERIFIABLE: AC-1: "then" relies on vague wording without a measurable or quoted outcome
+
+## 前回との差分
+
+回帰ゲート: fail（holdout 平均 0.980 → 0.906、-7.4 pt）
+
+前回: ルーブリック default-v1（version 1）、採点 judge-model / judge-v1、生成 gen-model / pm-v1
+
+| 指標 | 前回 | 今回 | 差分 |
+|---|---|---|---|
+| holdout 平均 | 0.980 | 0.906 | -7.4 pt |
+| dev 平均 | 0.475 | 0.475 | ±0.0 pt |
+| Grounding（根拠性）（0〜4） | 4.00 | 3.00 | -1.00 |
+| Testability（検証可能性）（0〜4） | 3.67 | 3.67 | +0.00 |
+| Boundary clarity（境界）（0〜4） | 4.00 | 3.67 | -0.33 |
+| Ambiguity handling（迷いどころ）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Completeness（充足性）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Scope discipline（スコープ規律）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Actionability（着手可能性）（0〜4） | 4.00 | 4.00 | +0.00 |
+
+## 警告（1 件）
+
+<details><summary>一覧</summary>
+
+- gd-101: EXPECTED_FACT_MISSING: fact "請求書の印刷" is not covered
+
+</details>
+"
+`;

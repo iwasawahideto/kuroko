@@ -11,7 +11,7 @@ import {
   type PmDecision,
   type PmRevision,
 } from './prompts'
-import { PmModelOutput } from './schema'
+import { PmModelOutput, type SpecBody } from './schema'
 import {
   assembleDraft,
   checkDraft,
@@ -35,7 +35,10 @@ export interface PmInput {
   inputHash: string
   ids: DraftIds
   decisions?: readonly PmDecision[]
-  revision?: { previous: unknown; findings: readonly CritiqueFinding[] }
+  revision?: {
+    previous: SpecBody & Partial<Pick<PmModelOutput, 'requestedSolutionDecisions'>>
+    findings: readonly CritiqueFinding[]
+  }
 }
 
 export interface PmMeta {

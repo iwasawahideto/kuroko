@@ -7,3 +7,5 @@ coverage/
 .DS_Store
 *.log
 *.tgz
+eval-report.md
+eval-result.json

@@ -7,7 +7,9 @@ import {
   type RunSnapshot,
   type Spec,
 } from './contracts'
-import { KurokoError, notImplemented } from './errors'
+import { KurokoError } from './errors'
+import { defaultRubric } from './eval/rubric'
+import { scoreSpec } from './eval/score'
 import { type SpecValidationResult, validateSpec } from './lint/validate'
 import type { GateTimeoutConfig } from './pipeline/gates'
 import { createRunner } from './pipeline/runner'
@@ -41,7 +43,7 @@ export interface ReqPmConfig {
   judgeModel?: ModelPort
   /** 1 run あたりに開く人間ゲートの数の上限（既定 3） */
   maxHumanGates?: number
-  /** ゲートの回答期限。未指定なら期限なし。期限切れは failed（gate_timeout）で、defaultOnTimeout: 'recommended' のときだけ推奨を自動で選ぶ（risk ゲートは選ばない） */
+  /** ゲートの回答期限。未指定なら期限なし。blocking なゲートの期限切れは failed（gate_timeout）で、defaultOnTimeout: 'recommended' のときだけ推奨を自動で選ぶ（risk ゲートは選ばない）。non-blocking なゲートは期限切れで推奨を選ぶ */
   gateTimeout?: GateTimeoutConfig
 }
 
@@ -127,10 +129,6 @@ function assertValidConfig(config: unknown): asserts config is ReqPmConfig {
   }
 }
 
-const pending = (method: string) => async (): Promise<never> => {
-  throw notImplemented(`ReqPmAgent.${method}()`)
-}
-
 const defaultClock: Clock = { now: () => new Date() }
 const defaultIdGenerator: IdGenerator = { next: () => globalThis.crypto.randomUUID() }
 
@@ -154,7 +152,14 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     expire: (input) => runner.expire(input),
     cancel: (input) => runner.cancel(input),
     getRun: (runId) => runner.getRun(runId),
-    score: pending('score'),
+    score: (spec, input) =>
+      scoreSpec(spec, input, {
+        model: config.judgeModel ?? config.model,
+        rubric: config.rubric ?? defaultRubric,
+        ...(config.redactor && { redactor: config.redactor }),
+        ...(config.logger && { logger: config.logger }),
+        ...(config.clock && { clock: config.clock }),
+      }),
     validate: (spec) => validateSpec(spec),
   }
 }

@@ -281,14 +281,16 @@ const agent = createReqPmAgent({
   },
 })
 
-const run = await agent.start({ feedback: { source: { kind: 'chat' }, text: 'CSVの文字化けが直らない' } })
+const feedback = { source: { kind: 'chat' }, text: 'CSVの文字化けが直らない' } as const
+const run = await agent.start({ feedback })
 if (run.status === 'completed') console.log(run.spec)
 if (run.status === 'awaiting_human') {
-  // 後で（別プロセスでもよい）人間の決定を渡して続ける
+  // 後で（別プロセスでもよい）人間の決定を渡して続ける。feedback は Intake の段階のゲートへの answer で必須
   const resumed = await agent.resume({
     runId: run.runId,
     gateId: run.gate.id,
     decision: { type: 'answer', text: 'Excel 2016 です', decidedBy: 'pm@example.com' },
+    feedback,
   })
 }
 ```

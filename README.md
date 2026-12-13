@@ -214,7 +214,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 | `@kuroko/core` | コア（型・Zod スキーマ・パイプライン・状態機械・検証・Spec Critic） | `zod` のみ |
 | `@kuroko/core/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateObject` ベース） | peer: `ai`（任意） |
 | `@kuroko/core/adapters/memory` | インメモリの Store / Gate / Exporter | なし |
-| `@kuroko/core/eval` | ルーブリック採点・Golden Dataset ランナー | `zod` |
+| `@kuroko/core/eval` | 既定ルーブリック `default-v1`・決定論チェック + LLM 採点・Golden Dataset の解析と実行・回帰ゲート・Markdown レポート | `zod` |
 | `@kuroko/core/testing` | フェイクモデル・フィクスチャ・スナップショットヘルパ | `zod` |
 
 ### 5.4 Web フレームワーク・DB・CLI にロックインしない

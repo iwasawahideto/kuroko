@@ -1,10 +1,40 @@
-import type { EvalScore, FeedbackInputInit, Spec } from '../contracts'
-import { notImplemented } from '../errors'
-
-export async function scoreSpec(_spec: Spec, _input?: FeedbackInputInit): Promise<EvalScore> {
-  throw notImplemented('scoreSpec')
-}
-
-export async function runDataset(_options: { path: string }): Promise<EvalScore[]> {
-  throw notImplemented('runDataset')
-}
+export {
+  type DatasetResult,
+  type DatasetSummary,
+  type DimensionSummary,
+  type EvalMode,
+  type GeneratedSpec,
+  type RecordResult,
+  type RecordStatus,
+  type RunDatasetOptions,
+  runDataset,
+  type SplitSummary,
+} from './dataset'
+export {
+  type CheckSpecOptions,
+  checkSpec,
+  type DeterministicReport,
+  type EvalIssue,
+  type EvalIssueCode,
+} from './deterministic'
+export {
+  type GoldenExpectationsInit,
+  type GoldenParseError,
+  type GoldenParseResult,
+  GoldenRecord,
+  type GoldenRecordInit,
+  type GoldenSource,
+  parseGoldenDataset,
+} from './golden'
+export {
+  checkRegression,
+  createEvalBaseline,
+  EvalBaseline,
+  type EvalGateResult,
+  type EvalReportOptions,
+  evaluateGate,
+  formatEvalReport,
+  type RegressionResult,
+} from './report'
+export { defaultRubric } from './rubric'
+export { type ScoreSpecOptions, scoreSpec } from './score'

@@ -89,13 +89,6 @@ describe('createReqPmAgent', () => {
     expectConfigError({ model, store, rubric: { ...rubricInit(), dimensions: [] } })
   })
 
-  it('rejects score() with not_implemented without calling the model', async () => {
-    const generateObject = vi.spyOn(model, 'generateObject')
-    const agent = createReqPmAgent({ model, store })
-    await expectKurokoError(agent.score(spec()), 'not_implemented')
-    expect(generateObject).not.toHaveBeenCalled()
-  })
-
   it('validate() returns SpecIssue[] for an invalid spec', () => {
     const agent = createReqPmAgent({ model, store })
     expect(agent.validate(spec())).toEqual({ ok: true, spec: spec() })

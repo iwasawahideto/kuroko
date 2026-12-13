@@ -1,0 +1,104 @@
+name: Eval
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Fetch the baseline of the base branch
+        id: base
+        shell: bash
+        run: |
+          if ! git fetch --no-tags --depth=1 origin "$GITHUB_BASE_REF"; then
+            echo "::warning::Could not fetch $GITHUB_BASE_REF; the baseline change is not checked."
+            exit 0
+          fi
+          path="$RUNNER_TEMP/base-baseline.json"
+          git show FETCH_HEAD:packages/core/test/golden/baseline.json > "$path" 2> /dev/null || rm -f "$path"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+      - name: Run eval
+        id: eval
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          BASE_BASELINE: ${{ steps.base.outputs.path }}
+        run: |
+          set +e
+          args=(--out "$GITHUB_WORKSPACE/eval-report.md" --json "$GITHUB_WORKSPACE/eval-result.json")
+          if [ -n "$BASE_BASELINE" ]; then
+            args+=(--base-baseline "$BASE_BASELINE")
+          fi
+          npm run eval -- "${args[@]}"
+          code=$?
+          echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+          if [ -f "$GITHUB_WORKSPACE/eval-report.md" ]; then
+            cat "$GITHUB_WORKSPACE/eval-report.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: eval-report
+          path: |
+            eval-report.md
+            eval-result.json
+          if-no-files-found: ignore
+      - name: Fail when the eval gate failed
+        if: steps.eval.outputs.exit-code != '0'
+        env:
+          EXIT_CODE: ${{ steps.eval.outputs.exit-code }}
+        run: |
+          echo "::error::The eval gate failed (exit code ${EXIT_CODE}). See the report in the job summary."
+          exit 1
+
+  comment:
+    needs: eval
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          name: eval-report
+          path: eval-report
+      - name: Comment the report on the pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          report="$GITHUB_WORKSPACE/eval-report/eval-report.md"
+          if [ ! -f "$report" ]; then
+            echo "No eval report was produced."
+            exit 0
+          fi
+          comment_id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- kuroko-eval-report -->"))) | .id' | tail -n 1)
+          if [ -n "$comment_id" ]; then
+            gh api --method PATCH "repos/$REPO/issues/comments/$comment_id" -F "body=@$report" > /dev/null
+          else
+            gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" -F "body=@$report" > /dev/null
+          fi

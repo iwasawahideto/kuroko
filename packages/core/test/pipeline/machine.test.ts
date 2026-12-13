@@ -153,12 +153,12 @@ describe('finalizing invariants (§4.2)', () => {
 
 describe('attempt limits', () => {
   it('allows one pass per gate plus the first one', () => {
-    expect(attemptLimits(3, 2)).toEqual({ intake: 4, pm: 12, critic: 8 })
+    expect(attemptLimits(3, 2)).toEqual({ intake: 4, pm: 8, critic: 8 })
   })
 
   it('throws once a stage runs more often than the limit', () => {
     const limits = attemptLimits(1, 2)
-    expect(() => assertWithinAttemptLimits({ intake: 2, pm: 6, critic: 4 }, limits)).not.toThrow()
+    expect(() => assertWithinAttemptLimits({ intake: 2, pm: 4, critic: 4 }, limits)).not.toThrow()
     expect(() => assertWithinAttemptLimits({ intake: 1, pm: 1, critic: 5 }, limits)).toThrow(
       'critic ran 5 times, more than the limit 4',
     )
