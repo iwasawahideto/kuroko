@@ -1,0 +1,125 @@
+import type { ZodType } from 'zod'
+import { isKurokoError } from '../errors'
+import type { Clock, GenerateObjectResult, LogFields, Logger, ModelPort } from '../ports'
+
+export const MAX_REPAIR_ATTEMPTS = 1
+export const MAX_TRANSIENT_RETRIES = 3
+export const BACKOFF_BASE_MS = 1_000
+const MAX_REPORTED_ISSUES = 20
+
+export type ModelFailureReason = 'invalid_model_output' | 'model_unavailable'
+
+export type GenerateStructuredResult<T> =
+  | {
+      ok: true
+      object: T
+      modelId: string
+      calls: number
+      usage?: { inputTokens: number; outputTokens: number }
+    }
+  | { ok: false; reason: ModelFailureReason; detail: string; calls: number }
+
+export interface GenerateStructuredOptions<T> {
+  model: ModelPort
+  schema: ZodType<T>
+  system: string
+  prompt: string
+  repairPrompt: (prompt: string, problems: string) => string
+  temperature?: number
+  maxOutputTokens?: number
+  clock?: Clock
+  logger?: Logger
+  logFields?: LogFields
+}
+
+export const formatIssues = (
+  issues: readonly { path: readonly PropertyKey[]; message: string }[],
+): string => {
+  const lines = issues
+    .slice(0, MAX_REPORTED_ISSUES)
+    .map((issue) => `- ${issue.path.map(String).join('.') || '(root)'}: ${issue.message}`)
+  if (issues.length > MAX_REPORTED_ISSUES) {
+    lines.push(`- ... and ${issues.length - MAX_REPORTED_ISSUES} more`)
+  }
+  return lines.join('\n')
+}
+
+const defaultSleep = (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+
+type CallOutcome<T> =
+  | { kind: 'ok'; result: GenerateObjectResult<T> }
+  | { kind: 'invalid'; problems: string }
+  | { kind: 'unavailable'; detail: string }
+
+export async function generateStructured<T>(
+  options: GenerateStructuredOptions<T>,
+): Promise<GenerateStructuredResult<T>> {
+  const { model, schema, system, logger, logFields } = options
+  const sleep = options.clock?.sleep?.bind(options.clock) ?? defaultSleep
+  let calls = 0
+
+  const callWithBackoff = async (prompt: string): Promise<CallOutcome<T>> => {
+    for (let retry = 0; ; retry++) {
+      calls++
+      try {
+        const result = await model.generateObject({
+          schema,
+          system,
+          prompt,
+          ...(options.temperature !== undefined && { temperature: options.temperature }),
+          ...(options.maxOutputTokens !== undefined && {
+            maxOutputTokens: options.maxOutputTokens,
+          }),
+        })
+        return { kind: 'ok', result }
+      } catch (error) {
+        if (!isKurokoError(error)) throw error
+        if (error.code === 'invalid_model_output')
+          return { kind: 'invalid', problems: error.message }
+        if (error.code !== 'model_unavailable') throw error
+        if (retry >= MAX_TRANSIENT_RETRIES) return { kind: 'unavailable', detail: error.message }
+        const delayMs = BACKOFF_BASE_MS * 2 ** retry
+        logger?.warn('model call failed transiently; retrying', {
+          ...logFields,
+          retry: retry + 1,
+          delayMs,
+        })
+        await sleep(delayMs)
+      }
+    }
+  }
+
+  let prompt = options.prompt
+  let problems = ''
+  for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt++) {
+    const outcome = await callWithBackoff(prompt)
+    if (outcome.kind === 'unavailable') {
+      return { ok: false, reason: 'model_unavailable', detail: outcome.detail, calls }
+    }
+    if (outcome.kind === 'ok') {
+      const parsed = schema.safeParse(outcome.result.object)
+      if (parsed.success) {
+        return {
+          ok: true,
+          object: parsed.data,
+          modelId: outcome.result.modelId,
+          calls,
+          ...(outcome.result.usage && { usage: outcome.result.usage }),
+        }
+      }
+      problems = formatIssues(parsed.error.issues)
+    } else {
+      problems = outcome.problems
+    }
+    logger?.warn('model output failed validation', {
+      ...logFields,
+      attempt: attempt + 1,
+      willRepair: attempt < MAX_REPAIR_ATTEMPTS,
+    })
+    prompt = options.repairPrompt(options.prompt, problems)
+  }
+  return { ok: false, reason: 'invalid_model_output', detail: problems, calls }
+}
