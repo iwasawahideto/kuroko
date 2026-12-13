@@ -30,6 +30,7 @@ const USAGE = `Usage: npm run eval -- [options] [dataset...]
   --rubric <id|path>      default-v1（既定）か、defineRubric() に渡せる JSON ファイル
   --deterministic-only    LLM を呼ばず、idealSpec の決定論チェックだけを行う
   --baseline <path>       回帰ゲートの基準（既定 test/golden/baseline.json）
+  --base-baseline <path>  base ブランチの baseline。--baseline と違えばレポートの冒頭に書く（ファイルがなければ「なし」）
   --update-baseline       LLM 採点の結果で baseline を書き換える（ゲートが pass で error のレコードがないときだけ）
   --out <path>            Markdown レポートの出力先（標準出力にも出す）
   --json <path>           結果の JSON の出力先
@@ -50,6 +51,7 @@ const parseCommandLine = () => {
         rubric: { type: 'string', default: 'default-v1' },
         'deterministic-only': { type: 'boolean', default: false },
         baseline: { type: 'string', default: 'test/golden/baseline.json' },
+        'base-baseline': { type: 'string' },
         'update-baseline': { type: 'boolean', default: false },
         out: { type: 'string' },
         json: { type: 'string' },
@@ -129,6 +131,23 @@ const loadBaseline = (path: string): EvalBaseline | undefined => {
   return parsed.data
 }
 
+const describeBaseline = (baseline: EvalBaseline | undefined): string =>
+  baseline
+    ? `holdout ${baseline.holdout.average.toFixed(3)}（${baseline.holdout.count} 件、${baseline.rubric.id}@${baseline.rubric.version}、${baseline.judge.promptVersion}）`
+    : 'なし'
+
+const baselineChange = (path: string, current: EvalBaseline | undefined): string | undefined => {
+  let base: EvalBaseline | undefined
+  try {
+    base = loadBaseline(path)
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error
+    return `base ブランチの baseline（${display(path)}）を読めないため、baseline の変更を確かめていない。`
+  }
+  if (JSON.stringify(base) === JSON.stringify(current)) return undefined
+  return `この PR は baseline を「${describeBaseline(base)}」から「${describeBaseline(current)}」に変更している。`
+}
+
 const anthropicModel = (apiKey: string, modelId: string): ModelPort =>
   createAiSdkModel({
     model: createAnthropic({ apiKey })(modelId),
@@ -190,6 +209,8 @@ async function main(): Promise<number> {
   const baseline = loadBaseline(baselinePath)
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   const notes: string[] = []
+  const change = args['base-baseline'] && baselineChange(resolve(args['base-baseline']), baseline)
+  if (change) notes.push(change)
   const deterministicOnly = args['deterministic-only'] || !apiKey
   if (deterministicOnly) {
     notes.push(

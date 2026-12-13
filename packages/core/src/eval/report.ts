@@ -51,7 +51,22 @@ export function createEvalBaseline(result: DatasetResult): EvalBaseline | undefi
   }
 }
 
-/** holdout の平均が baseline から 5 ポイント（0.05）以上下がったら fail */
+const mismatchWith = (result: DatasetResult, baseline: EvalBaseline): string | undefined => {
+  const rubric = `${result.rubric.id}@${result.rubric.version}`
+  const baseRubric = `${baseline.rubric.id}@${baseline.rubric.version}`
+  if (rubric !== baseRubric) return `ルーブリックが baseline と違う（${baseRubric} → ${rubric}）`
+  const prompt = result.judge?.promptVersion
+  if (prompt !== baseline.judge.promptVersion) {
+    return `採点プロンプトの版が baseline と違う（${baseline.judge.promptVersion} → ${prompt ?? 'なし'}）`
+  }
+  const count = result.summary.splits.holdout.count
+  if (count !== baseline.holdout.count) {
+    return `holdout の件数が baseline と違う（${baseline.holdout.count} → ${count}）`
+  }
+  return undefined
+}
+
+/** holdout の平均が baseline から 5 ポイント（0.05）以上下がったら fail。ルーブリック・採点プロンプトの版・holdout の件数が baseline と違えば比べない（skipped） */
 export function checkRegression(
   result: DatasetResult,
   baseline: EvalBaseline | undefined,
@@ -62,6 +77,8 @@ export function checkRegression(
   if (!baseline) return { status: 'skipped', reason: 'baseline がない' }
   const current = result.summary.splits.holdout.average
   if (current === undefined) return { status: 'skipped', reason: 'holdout の平均がない' }
+  const mismatch = mismatchWith(result, baseline)
+  if (mismatch) return { status: 'skipped', reason: mismatch }
   const delta = round(current - baseline.holdout.average)
   return {
     status: delta <= -REGRESSION_MAX_DROP ? 'fail' : 'pass',

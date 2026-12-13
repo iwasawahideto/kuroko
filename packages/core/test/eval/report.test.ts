@@ -103,6 +103,30 @@ describe('checkRegression', () => {
       reason: 'holdout の平均がない',
     })
   })
+  it('skips when the rubric, the judge prompt or the holdout size differs from the baseline', async () => {
+    const result = await llmResult([{ grounding: 0 }, { grounding: 0 }])
+    const baseline = baselineOf(result, 1)
+    expect(
+      checkRegression(result, { ...baseline, rubric: { id: 'default-v1', version: '0' } }),
+    ).toEqual({
+      status: 'skipped',
+      reason: 'ルーブリックが baseline と違う（default-v1@0 → default-v1@1）',
+    })
+    expect(
+      checkRegression(result, {
+        ...baseline,
+        judge: { ...baseline.judge, promptVersion: 'judge-v0' },
+      }),
+    ).toEqual({
+      status: 'skipped',
+      reason: '採点プロンプトの版が baseline と違う（judge-v0 → judge-v1）',
+    })
+    expect(checkRegression(result, { ...baseline, holdout: { average: 1, count: 3 } })).toEqual({
+      status: 'skipped',
+      reason: 'holdout の件数が baseline と違う（3 → 2）',
+    })
+    expect(checkRegression(result, baseline)).toMatchObject({ status: 'fail' })
+  })
 })
 
 describe('evaluateGate', () => {

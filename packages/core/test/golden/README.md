@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `dev.jsonl` | dev | 8 | プロンプト・ルーブリックの調整に使ってよい |
 | `holdout.jsonl` | holdout | 4 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
-| `baseline.json` | — | — | 回帰ゲートの基準。`npm run eval -- --update-baseline` で作る（まだない） |
+| `baseline.json` | — | — | 回帰ゲートの基準。`npm run eval -- --update-baseline` で作る（まだない）。ルーブリック・採点プロンプトの版・holdout の件数を変えたら作り直す（違うままだと回帰ゲートは `skipped`）。PR で変えると、CI のレポートの冒頭に変更前後が出る |
 
 ## 形式（JSONL、1行1件）
 
