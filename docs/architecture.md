@@ -56,12 +56,14 @@ kuroko/
     │   │   ├── pipeline/         # 状態機械とオーケストレーション
     │   │   │   ├── generate.ts   # モデル呼び出し（修復リトライ・指数バックオフ。§11）
     │   │   │   ├── machine.ts    # 遷移表（純粋関数）
-    │   │   │   ├── runner.ts     # start / resume / cancel
-    │   │   │   └── gates.ts      # 停止条件の判定
+    │   │   │   ├── runner.ts     # start / cancel / getRun（resume は #5）。§4.5
+    │   │   │   └── gates.ts      # 停止条件の判定とゲートの文面（§7.1）
     │   │   ├── agents/
+    │   │   │   ├── boundary.ts   # データ境界のタグ・エスケープ・出力言語の判定（全エージェント共通）
     │   │   │   ├── intake/       # runIntake（index.ts）・prompts.ts・schema.ts・verify.ts（引用検証）
-    │   │   │   ├── pm/           # Spec 生成
-    │   │   │   └── critic/       # Spec レビュー（矛盾・抜け・検証不能）
+    │   │   │   ├── pm/           # draftSpec（index.ts）・prompts.ts・schema.ts・verify.ts（事後検証）。§3.2.1
+    │   │   │   └── critic/       # critiqueSpec（index.ts）・prompts.ts・schema.ts。§3.3.1
+    │   │   ├── format/           # formatSpecMarkdown / formatSpecJson（CLI などの整形はこれを使う）
     │   │   ├── eval/
     │   │   │   ├── rubric.ts     # ルーブリック定義・重み・閾値
     │   │   │   ├── scorer.ts     # 決定論チェック + LLM 採点
@@ -135,7 +137,7 @@ cli   ←  adapters/*   （原則なし。必要になったら ADR）
 
 #### 3.1.1 実装（`agents/intake`）
 
-Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?; logger?; clock? })` として実装する（公開 API ではない。`start()` からの呼び出しは #4 で繋ぐ）。処理順:
+Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?; logger?; clock?; abortSignal? })` として実装する（公開 API ではない。`start()` から呼ぶ。§4.5）。処理順:
 
 1. `inputHash` を原文（Redactor 適用前）から算出する（§5.1）
 2. `redactor` があれば原文に適用する。以降、モデルに渡すのも引用を照合するのも **redact 後の文字列**（モデルが実際に見た文字列）
@@ -144,7 +146,7 @@ Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?
 5. 引用を検証する。正規化は「NFKC → 英数字に挟まれた空白の連続は半角スペース1つに縮め、それ以外の空白（改行を含む）は除去」で、正規化後の引用が正規化後の原文の部分文字列なら一致（英単語を連結して照合しないため、`notable` は `not able` に一致しない）。正規化後の引用が短すぎるもの（仮名・漢字を含めば5文字未満、それ以外は10文字未満）は、どこにでも現れる断片（「です」など）で根拠を偽れるため不一致として扱う。fact の引用が1つでも一致しなければ fact ごと捨て、捨てた fact を参照する `factIds` / `evidenceIds` を取り除き、参照が空になった problem / expectedOutcome / requestedSolution も捨てる。捨てた fact は non-blocking の `unknowns` 1件に「モデルが原文に根拠なく書いた記述。採用していない」として件数と fact ID だけを記録する（statement の本文は攻撃文そのものでありうるため、人間のゲートや顧客への質問に載せない）。ログにも件数と fact ID だけを出す。1件でも捨てたら `confidence` を `min(confidence, 0.59)` に下げ、§7.1 #6 のゲートが必ず開くようにする（引用を偽るモデル出力は、summary や confidence も信用できないため）。一致した引用は、正規化前の原文（redact 後）の該当範囲 `slice(start, end)` に置き換え、`offset` を必ず付ける（正規化での一致でも原文の位置へ対応づける）
 6. `facts` / `problems` / `expectedOutcomes` のどれかが空なら失敗にせず、blocking の質問を `unknowns` に足して「情報不足」として返す（課題が分からない → 何に困っているか、期待する結果がない → どうなれば解決か）
 
-結果は `{ kind: 'triaged'; triage: TriageResult }`・`{ kind: 'insufficient'; triage }`（`TriageResult` の `min(1)` を満たさない形。blocking の質問を必ず含む）・`{ kind: 'failed'; reason: 'invalid_model_output' | 'model_unavailable'; detail }` のいずれかで、どれも `meta`（`inputHash` / `promptVersion` / `modelCalls` / `discardedFactIds`、成功時は `modelId`）を持つ。`triaged` でも blocking な `unknowns` があれば `needs_input` に進むかどうかはパイプライン（#4 / #5）が決める。パイプラインが足す質問の言語は `source.locale`（`ja*` なら日本語、それ以外は英語）、`locale` がなければ本文に仮名・漢字があるかで決める。プロンプトは英語で書き、出力の言語は原文に合わせるよう指示する（言語を決め打ちしない）。`summary` / `confidence` / `unknowns` / `sentiment` はモデルの記述であり、引用検証の対象ではない（根拠を持つのは `facts` とそれを参照する項目だけ）。#4 は confidence・summary・unknowns をモデルが書いたデータとして扱い、根拠には facts だけを使う。したがってインジェクションに従ったモデルの応答は、`facts` とそれを参照する `problems` / `expectedOutcomes` / `requestedSolutions`、パイプラインが足す `unknowns` には残らないが、`summary`・モデルが書いた `unknowns`・`sentiment` にはそのまま残りうる。その場合も捨てた fact があれば confidence の上限で人間のゲートに回る
+結果は `{ kind: 'triaged'; triage: TriageResult }`・`{ kind: 'insufficient'; triage }`（`TriageResult` の `min(1)` を満たさない形。blocking の質問を必ず含む）・`{ kind: 'failed'; reason: 'invalid_model_output' | 'model_unavailable'; detail }` のいずれかで、どれも `meta`（`inputHash` / `promptVersion` / `modelCalls` / `discardedFactIds`、成功時は `modelId`）を持つ。`triaged` なら blocking な `unknowns` があっても `needs_input` には進まず草案を作り、草案のレビュー後のゲートで `missing_info` として聞く（§4.5。人間が草案と一緒に質問を見られるようにするため）。`needs_input` に進むのは `insufficient` のときだけ。パイプラインが足す質問の言語は `source.locale`（`ja*` なら日本語、それ以外は英語）、`locale` がなければ本文に仮名・漢字があるかで決める。プロンプトは英語で書き、出力の言語は原文に合わせるよう指示する（言語を決め打ちしない）。`summary` / `confidence` / `unknowns` / `sentiment` はモデルの記述であり、引用検証の対象ではない（根拠を持つのは `facts` とそれを参照する項目だけ）。#4 は confidence・summary・unknowns をモデルが書いたデータとして扱い、根拠には facts だけを使う。したがってインジェクションに従ったモデルの応答は、`facts` とそれを参照する `problems` / `expectedOutcomes` / `requestedSolutions`、パイプラインが足す `unknowns` には残らないが、`summary`・モデルが書いた `unknowns`・`sentiment` にはそのまま残りうる。その場合も捨てた fact があれば confidence の上限で人間のゲートに回る
 
 ### 3.2 PM の出力ルール
 
@@ -154,6 +156,16 @@ Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?
 - `assumptions` は `source: 'inferred'` の場合、`needsConfirmation: true` を必須にする
 - 数値目標を勝手に作らない。顧客が言っていない目標値は `openQuestions` に落とす
 - 長文の説明文を書かない。`problemStatement` は400字以内、各フィールドは箇条書き相当の短文
+
+#### 3.2.1 実装（`agents/pm`）
+
+PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal? })` として実装する。入力は `TriageResult`・出力言語・`inputHash`・パイプラインが決める ID（`specId` / `version` / `feedbackIds`）・原文（`METRIC_UNSOURCED` の照合だけに使い、プロンプトには入れない）、任意で人間の決定（`DecisionRecord[]`）と修正依頼（前回の出力と Critic の指摘）。
+
+- プロンプトに渡すのは Triage の `facts`（`statement` と引用）・`problems`・`expectedOutcomes`・`requestedSolutions`・`outOfScopeHints`・`affectedSegments` と、`unknowns` の問い（`question` / `blocking` だけ）。`summary`・`confidence`・`sentiment`・`offset` は渡さない（§3.1.1 のとおり、モデルが書いた記述を根拠に使わないため）。データは Intake と同じ方式のデータ境界（`triage_` / `spec_draft_` / `critique_` / `draft_issues_` / `human_decisions_` に `inputHash` の先頭12桁を付けたタグ）で囲み、どのブロックでも全種類のタグに見える文字列を `＜` に置き換える。出力言語は `detectLanguage(source.locale, 原文)` で決め、プロンプトに明示する
+- モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` に `requestedSolutionDecisions: { solutionId; adopted; rationaleId }[]` を足し、ID の一意性と `testPlan` の参照の superRefine を掛け直したもの。`schemaVersion` / `specId` / `version` / `traceability` / `provenance` はモデルに書かせない。`traceability.factIds` は AC の `factIds` の和集合（出現順・重複なし）、`feedbackIds` は `[source.id ?? runId]`
+- 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED`（SpecLint では warning）、`priorityRules` が3件未満（`PRIORITY_RULES_TOO_FEW`）、`title` / `problemStatement` 以外の文字列フィールドが200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返し、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。ブロッキングでない warning / info は Critic に渡す
+- 顧客提案（`requestedSolutions`）は、すべてについて `requestedSolutionDecisions` に採否を1件ずつ書かせる。採用しないなら `rationaleId` は理由を書いた `outOfScope` の ID、採用するなら `priorityRules` か `outOfScope` の ID。採否は Spec の契約に含めず、`stage_completed`（PM）/ `spec_revised` イベントの `payload.requestedSolutionDecisions` に残す
+- 文章量（`problemStatement` 400字・`title` 120字）はスキーマで検査し、違反はスキーマの修復リトライ（§11）に回す
 
 ### 3.3 Spec Critic の観点（別モデルまたは別プロンプトで実行）
 
@@ -167,6 +179,10 @@ Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?
 | 用語 | 未定義の専門用語・社内用語 | low |
 
 Critic は**指摘を返すだけ**で、修正は PM が行う。指摘ゼロなら finalize 可。
+
+#### 3.3.1 実装（`agents/critic`）
+
+Critic は内部関数 `critiqueSpec(input, deps)` として、PM とは別のプロンプトで実行する。モデルは `ReqPmConfig.judgeModel`（未指定なら `model`）を使う。入力は草案（`schemaVersion` / `specId` / `version` を除く）・Triage（PM と同じ形）・PM の事後検証で残った warning / info（ヒントとして渡し、草案と照らして確かめてから指摘するよう指示する）。モデル出力用のスキーマは `CritiqueReport.omit({ schemaVersion })` で、指摘の `id` はパイプラインが `CR1` から振り直す。Spec を返させるフィールドはスキーマに存在せず、モデルが余計なキーを返しても捨てる。
 
 ---
 
@@ -186,6 +202,8 @@ Critic は**指摘を返すだけ**で、修正は PM が行う。指摘ゼロ�
 | `completed` | 完了（`spec` と `score` を保持） | — |
 | `failed` | 回復不能な失敗（理由コード付き） | —（再実行は新規 run） |
 | `cancelled` | 人間が却下 | — |
+
+表の「次の状態」に加え、終了状態（`completed` / `failed` / `cancelled`）以外のどの状態からも `failed`（モデル不能・出力不正・ハンドラ未設定など）と `cancelled`（`cancel()`）に移れる。遷移は `pipeline/machine.ts` の `canTransition()` で検査する。
 
 ```mermaid
 stateDiagram-v2
@@ -261,6 +279,48 @@ type RunSnapshot = {
 Zod 定義は §5.6。
 
 `RunStore` は楽観的ロック（`version`）を持ち（責務の詳細は §6.2）、`resume()` は同一 `gateId` に対して冪等。同じ決定を2回送っても Spec が二重適用されない。
+
+### 4.5 実装（`pipeline/runner.ts`。Phase 1 の範囲）
+
+`start()` の流れ:
+
+1. `FeedbackInput` を検証する（不正なら `KurokoError('invalid_input')` を投げ、run は作らない）。`runId` は `IdGenerator`、時刻は `Clock` から取る（既定は `crypto.randomUUID()` と `new Date()`）。`status: 'created'` の snapshot を `create` する。保存する入力は `StoredFeedbackInput`（`source` と `attachments`。原文と `meta` は保存しない）と `inputHash`
+2. `intaking` で `runIntake` を呼ぶ。`insufficient` なら `missing_info` ゲート（blocking の質問を並べたもの）を開いて `needs_input` で止まる。このとき不完全な Triage は `RunSnapshot.triage`（`TriageResult` 型）に入らないため保存しない
+3. `drafting` で `draftSpec`（§3.2.1）。`critiquing` で `critiqueSpec`（§3.3.1）。指摘が1件でもあれば PM が指摘を受けて草案を作り直し（`version` を +1、`spec_revised`）、もう一度 Critic にかける。Critic は最大2周（`MAX_CRITIC_ROUNDS`）。2周目の後に残った medium / low は確定を止めない（`snapshot.critique` に残る）
+4. 停止条件（§7.1）を判定する。当たらなければ `finalizing` → `completed`。確定時に `provenance`（`runId`・`intakeVersion = attempts.intake`・最後に草案を書いた PM のモデル ID・`promptVersion = PM_PROMPT_VERSION`・`createdAt`）を埋め、`validateSpec(spec, { triage, feedback })` を通す
+5. 当たればゲートを1つ作り（`id` は `IdGenerator`）、`awaiting_human` を保存してから `onHumanGate` を呼ぶ
+
+ゲートの作り方（`pipeline/gates.ts`）:
+
+| 条件 | kind | 選択肢 |
+|---|---|---|
+| blocking な `openQuestions`、または Triage の blocking な `unknowns` がある（§7.1 #2、§4.2 不変条件1） | `missing_info` | なし（自由回答）。他の条件が重なってもこの kind にし、確定の選択肢は出さない |
+| 課金・認証・個人情報・不可逆操作に関わる語を、草案（`title` / `problemStatement` / `goals` / AC / `constraints` / `affectedAreas`）か Triage の事実に含む（§7.1 #5。語の一覧は内部定数） | `risk` | `approve` / `revise` |
+| Critic の high が2周後も残り、その中に `contradiction` がある（#3, #8） | `conflict` | `approve` / `revise`（`revise` を推奨） |
+| Critic の high が2周後も残る（#8）、Intake の confidence < 0.6（#6）、`needsConfirmation: true` の仮定がある（§4.2 不変条件1） | `decision` | `approve` / `revise`（high か低 confidence があれば `revise`、仮定だけなら `approve` を推奨） |
+
+#1（方針の分岐）と #4（触ってはいけない範囲）の専用の検出器は持たず、PM の blocking な `openQuestions` と Critic の指摘で拾う。#7（数値目標が必要だが原文にない、non-blocking）はゲートを開かず、PM が non-blocking の `openQuestions` に書く（non-blocking のゲートをまとめて扱う `gateMode: 'batch'` は Phase 2 の検討項目）。文面は出力言語（日本語 / 英語）で、`contextSummary` に開いた理由、`evidence` に `traceability.factIds` を入れる。
+
+`onHumanGate` の扱い（Phase 1 の仮実装。本格的な suspend / resume は #5）:
+
+| ハンドラの結果 | Phase 1 の扱い |
+|---|---|
+| 未設定 | `failed`（`no_human_gate_handler`）。ゲートは snapshot に残す |
+| `undefined`（保留） | 決定を記録せず、`awaiting_human`（`needs_input` のときも結果は `awaiting_human`）を返す |
+| 決定 | `DecisionRecord`（`auto: false`）を `decisions` に追記し、同じ内容を `gate_decided` に残してから反映する |
+| ↳ `reject` | `cancelled`（`cancelReason` に理由） |
+| ↳ `choose` の `approve` | `needsConfirmation: true` の仮定を `source: 'stated_by_stakeholder'`・`needsConfirmation: false` に替え（人間がゲートで確認したため）、`finalizing` → `completed` |
+| ↳ それ以外（`choose` の `revise`・`answer`・`edit`） | 記録だけして `awaiting_human` / `needs_input` のまま返す。草案の作り直し・再 Intake・パッチの適用は #5 の `resume()` で行う |
+
+`choose` の `optionId` がゲートにない、または `HumanDecision` として不正なら `KurokoError('invalid_human_decision')` を投げる（run はゲートを開いたチェックポイントのまま残る）。Phase 1 の1回の `start()` で開くゲートは最大1つなので、ゲート予算（`maxHumanGates`、既定3）は「これまでの決定の数が上限に達していたら `gate_budget_exceeded`」として判定だけ実装している（2つ目以降のゲートが開くのは #5 から）。
+
+その他:
+
+- 状態が変わるたびに `save(expectedVersion)` し、イベントは `appendEvent` で追記する（`run_started` / `stage_started` / `stage_completed` / `critique_recorded` / `spec_revised` / `gate_opened` / `gate_decided` / `run_failed` / `run_cancelled` / `run_completed`）。各イベントに `inputHash`、モデルを呼んだ段階では `promptVersion` と `modelId` を付ける
+- `start({ feedback, signal })` の `signal` は Intake・PM・Critic のモデル呼び出しと待機、ゲートのハンドラ（`ctx.signal`）まで渡す。中断されたら中断理由（`signal.reason`）を投げ、run は最後のチェックポイントの状態のまま残る（`failed` にも `cancelled` にもしない。再開は #5）
+- `start()` の途中で `version_conflict` が起きたら（`cancel()` が割り込んだなど）、store から読み直し、終了状態ならその結果を返し、そうでなければ `failed`（`concurrent_update`）にする
+- `cancel({ runId, reason? })` は終了状態でなければ `cancelled` にして `run_cancelled` を追記する（競合したら1回だけ読み直して再試行）。終了状態ならその結果をそのまま返す。`getRun(runId)` は `store.load` の結果を返す。どちらも run がなければ `KurokoError('run_not_found')`
+- `resume()` と `score()` は `not_implemented` のまま（#5 / #6）。`SpecExporter` は人間の承認後にだけ呼ぶ前提のため、Phase 1 では呼ばない
 
 ---
 
@@ -474,7 +534,7 @@ const SpecDraft = SpecBase.omit({ provenance: true }).superRefine(/* Spec と同
 
 パイプラインが埋めるフィールドの決め方:
 
-- `traceability.factIds`: `acceptanceCriteria[].factIds` などが参照する factId の和集合。LLM には書かせない（モデル出力用のスキーマは `SpecBase.omit({ provenance: true, traceability: true })` から作る）
+- `traceability.factIds`: `acceptanceCriteria[].factIds` の和集合（出現順・重複なし）。LLM には書かせない（モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` から作る。§3.2.1）
 - `traceability.feedbackIds`: `FeedbackInput.source.id`。`source.id` が無ければ `runId` を入れる
 - `provenance.intakeVersion`: その Spec の元になった Intake の試行回数（`RunSnapshot.attempts.intake` の値）
 
@@ -653,7 +713,7 @@ const RunResult = z.discriminatedUnion('status', [
 export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent
 
 interface ReqPmAgent {
-  start(input: { feedback: FeedbackInputInit }): Promise<RunResult>
+  start(input: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult>
   resume(input: { runId: string; gateId: string; decision: HumanDecisionInit }): Promise<RunResult>
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
@@ -672,6 +732,8 @@ type RunResult =   // Zod 定義は §5.6。各バリアントに schemaVersion:
 export function defineRubric(input: RubricInit): Rubric          // 不正なら KurokoError('invalid_rubric')
 export function validateSpec(input: unknown, options?: Omit<SpecLintOptions, 'phase'>): SpecValidationResult  // 常に finalize で検査
 export function specLint(spec: Spec | SpecDraft, options?: SpecLintOptions): SpecIssue[]
+export function formatSpecMarkdown(spec: Spec, options?: { language?: 'ja' | 'en' }): string  // 見出しの言語。本文は翻訳しない
+export function formatSpecJson(spec: Spec): string   // キーは Spec のスキーマ定義の順（スキーマにないキーは末尾に辞書順）
 
 type SpecValidationResult = { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
 
@@ -697,11 +759,13 @@ core は ESM と CJS の両方を配布するため、両方が読み込まれ�
 |---|---|
 | `invalid_config` | `createReqPmAgent()`。`model` / `store` の欠落、ポートのメソッド欠落、`maxHumanGates` が正の整数でない、`rubric` が不正 |
 | `invalid_rubric` | `defineRubric()`。重みの合計が 1.0 ± 0.001 でないなど |
-| `invalid_human_decision` | `onHumanGate` が `HumanDecision` として不正な値を返した |
+| `invalid_human_decision` | `onHumanGate` が `HumanDecision` として不正な値、またはゲートにない `optionId` を返した |
+| `invalid_input` | `start()` に渡した `feedback` が `FeedbackInput` として不正（run は作らない） |
 | `invalid_model_output` | `ModelPort` の実装（アダプタ）が、構造化出力がスキーマを満たさないことを伝える。コアは §11 の修復リトライに使い、利用者へは `RunFailureReason` として返す |
 | `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。プロバイダが再試行までの時間を指定した場合は `retryAfterMs` に入れる（任意）。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す |
-| `version_conflict` | `RunStore.save()` で `expectedVersion` が一致しない（アダプタが投げる） |
-| `not_implemented` | Phase 0 の `start` / `resume` / `cancel` / `getRun` / `score` と、サブパス（`adapters/memory` / `eval`）のスタブ（Phase 1 以降で実装） |
+| `version_conflict` | `RunStore.create()` で同じ `id` がある、`RunStore.save()` で `expectedVersion` が一致しない（アダプタが投げる） |
+| `run_not_found` | `getRun()` / `cancel()` に存在しない `runId` を渡した。`RunStore.appendEvent()` で run がない（`inMemoryStore`） |
+| `not_implemented` | `resume`（#5）/ `score`（#6）と、サブパス `eval` のスタブ |
 
 ### 6.2 ポート定義
 
@@ -726,7 +790,8 @@ interface RunStore {
   list(filter?: { status?: RunStatus; since?: string }): Promise<RunSnapshot[]>
 }
 
-type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; signal?: AbortSignal }) => Promise<HumanDecisionInit>
+type HumanGateHandler = (gate: HumanGate, ctx: { runId: string; signal?: AbortSignal }) => Promise<HumanDecisionInit | undefined>
+// 決定を返すとその場で反映する。undefined を返すと決定を保留し、start() は awaiting_human を返す（§4.5）
 
 interface SpecExporter {
   export(spec: Spec, ctx: { runId: string; source: FeedbackSource; inputHash?: string }): Promise<{ refs: string[] }>
@@ -765,17 +830,18 @@ interface ReqPmConfig {
   logger?: Logger                // 未指定なら何も出さない（コアは console を使わない）
   clock?: Clock
   idGenerator?: IdGenerator
-  judgeModel?: ModelPort         // §9.2 採点用の別モデル。未指定なら model
+  judgeModel?: ModelPort         // Spec Critic（§3.3.1）と §9.2 の採点に使う別モデル。未指定なら model
   maxHumanGates?: number         // §4.2 不変条件5。既定 3（DEFAULT_MAX_HUMAN_GATES）
 }
 ```
 
-`onHumanGate` 未指定時の既定は「即座に `failed`（`reason: 'no_human_gate_handler'`）」— **暗黙の自動承認はしない**。ゲートの呼び出しは内部の `dispatchHumanGate()` に集約し、その結果は `{ type: 'decided'; decision } | { type: 'failed'; reason: 'no_human_gate_handler' }` のどちらかで、自動承認のバリアントは型として存在しない。`ReqPmConfig.redaction`（§10）の形は未定（Redactor の適用範囲を決める Issue で定義する）。
+`onHumanGate` 未指定時の既定は「即座に `failed`（`reason: 'no_human_gate_handler'`）」— **暗黙の自動承認はしない**。ゲートの呼び出しは内部の `dispatchHumanGate()`（`pipeline/runner.ts`）に集約し、その結果は `{ type: 'decided'; decision } | { type: 'deferred' } | { type: 'failed'; reason: 'no_human_gate_handler' }` のいずれかで、自動承認のバリアントは型として存在しない（`deferred` はハンドラが `undefined` を返して決定を保留した場合）。`ReqPmConfig.redaction`（§10）の形は未定（Redactor の適用範囲を決める Issue で定義する）。
 
 ### 6.3 アダプタ
 
 - `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateObject` を `ModelPort` に適合。`ai` は optional peer（`^5.0.0`。6 系以降は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@5 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError` を `invalid_model_output`、`isRetryable === true` を持つ `Error`（`APICallError` の 429・5xx、ゲートウェイの `GatewayError` など。クラスではなく構造で判定する）と `TimeoutError` を `model_unavailable` に変換する。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateObject` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateObject` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）。429 などの応答ヘッダに `retry-after-ms` または `retry-after`（秒数か HTTP 日付）があれば、ミリ秒に直して `KurokoError` の `retryAfterMs` に入れる。公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion: 'v2'` のモデル、またはゲートウェイのモデル ID 文字列）で受ける
-- `adapters/memory`（core 同梱・サブパス公開）: テスト・ローカル実行用。永続化しないことを README に明記
+- `adapters/memory`（core 同梱・サブパス公開）: `inMemoryStore()`。テスト・ローカル実行用で、プロセス内の `Map` に保存し永続化しない（README に明記）。上の `RunStore` の責務どおりに動く（`create` の重複・`save` の版の不一致と `snapshot.version !== expectedVersion + 1` は `version_conflict`、`appendEvent` は版を変えず、`save` は `events` を無視する）。出し入れのたびに `structuredClone` で複製し、呼び出し側とオブジェクトを共有しない。`list({ since })` は `updatedAt` が `since` 以降の run を返す
+- `testing`（core 同梱・サブパス公開）: `createFakeModel()` と、Phase 1 の仮のゲートハンドラ `autoApprove()`。`autoApprove()` は推奨の選択肢を `choose` する（`decidedBy: 'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info` など）は選ばずに `undefined` を返す（§7.1 の「`risk` は自動選択しない」）
 - `packages/cli`（別パッケージ）: 対話ゲートとファイル入出力。§6.4
 - 将来 `packages/adapters/*`: Slack 承認、GitHub Issue 起票、Redis/Postgres の Store。**コアのポートを実装するだけ**で追加でき、コア側の変更を必要としない
 
@@ -903,7 +969,7 @@ $ kuroko spec --in feedback.md
 | `METRIC_UNSOURCED` | 原文にない数値目標 | warning |
 | `TERM_UNDEFINED` | 社内用語辞書（任意設定）にない略語 | info |
 
-`error` が1件でもあれば `finalize` しない。`warning` は Critic に回す。
+`error` が1件でもあれば `finalize` しない。`warning` は Critic に回す。ただし PM の事後検証（§3.2.1）では、原文にない数値を Spec に残さないため `METRIC_UNSOURCED` もブロッキングとして扱い、再生成の対象にする。
 
 ### 8.1 判定の詳細
 
@@ -1010,9 +1076,10 @@ type SpecLintOptions = {
 | 失敗 | 扱い |
 |---|---|
 | モデルがスキーマ不正の JSON を返す | 1回だけ修復リトライ（元のプロンプトに Zod の issue（パスとメッセージ）を添えて再生成）。2回目で `failed`（`invalid_model_output`） |
+| PM の草案が SpecLint の error・事後検証に通らない | 指摘を添えて1回だけ再生成（§3.2.1）。2回目も通らなければ `failed`（`invalid_model_output`、`detail` にルール ID） |
 | 引用が原文に存在しない・短すぎる | 該当 fact を捨て、`unknowns` に「モデルが原文に根拠なく書いた記述。採用していない」として件数と fact ID だけを記録し、`confidence` を 0.59 以下に下げる。ログにも件数と fact ID だけを出す（§3.1.1） |
 | レート制限・タイムアウト | 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ（初回を含め4回呼ぶ）。それでも失敗したら `failed`（`model_unavailable`）。待つ時間はバックオフと `KurokoError.retryAfterMs`（プロバイダの `Retry-After`）の長い方。待機は `Clock.sleep` 経由で、リトライ回数は1回のモデル呼び出しごとに数える。`generateStructured` に `abortSignal` を渡すと、モデル呼び出しにも待機にも伝え、中断されたら次の呼び出しも待機もせずに中断理由（`signal.reason`）を投げる。`Clock.sleep` が signal を無視する実装でも待機を打ち切る |
-| Store の競合 | `expectedVersion` 不一致は `resume` を1回だけ再読込して再適用。改善しなければ `failed`（`concurrent_update`） |
+| Store の競合 | `expectedVersion` 不一致は `resume` を1回だけ再読込して再適用。改善しなければ `failed`（`concurrent_update`）。`start()` の途中の競合は読み直して、終了状態ならその結果を返し、そうでなければ `failed`（`concurrent_update`）。`cancel()` は1回だけ読み直して再試行する（§4.5） |
 | Critic が収束しない | 2周で打ち切り、残った high 指摘をゲートに載せる（人間が判断） |
 
 モデル呼び出しのリトライは `pipeline/generate.ts` の `generateStructured()` に集約し、Intake・PM・Critic で共有する。
