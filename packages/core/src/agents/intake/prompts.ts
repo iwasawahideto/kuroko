@@ -1,4 +1,7 @@
 import type { FeedbackSource } from '../../contracts'
+import { boundaryTag, type OutputLanguage, tagLike, VALIDATION_TAG } from '../boundary'
+
+export { detectLanguage } from '../boundary'
 
 export const INTAKE_PROMPT_VERSION = 'intake-v1'
 export const INTAKE_TEMPERATURE = 0
@@ -22,11 +25,6 @@ Rules:
 
 Use the ids F1, F2, ... for facts, P1, ... for problems, E1, ... for expectedOutcomes, S1, ... for requestedSolutions and U1, ... for unknowns.`
 
-const VALIDATION_TAG = 'validation_errors'
-
-const tagLike = (tag: string): RegExp =>
-  new RegExp(`<(?=[\\s\\p{Cf}]*/?[\\s\\p{Cf}]*${[...tag].join('\\p{Cf}*')})`, 'giu')
-
 const FEEDBACK_TAG_LIKE = tagLike(FEEDBACK_TAG)
 const VALIDATION_TAG_LIKE = tagLike(VALIDATION_TAG)
 
@@ -35,8 +33,7 @@ export const escapeFeedback = (text: string): string => text.replace(FEEDBACK_TA
 const escapeValidationErrors = (text: string): string =>
   escapeFeedback(text).replace(VALIDATION_TAG_LIKE, '＜')
 
-export const feedbackTagFor = (inputHash: string): string =>
-  `${FEEDBACK_TAG}_${inputHash.replace(/^sha256:/, '').slice(0, 12)}`
+export const feedbackTagFor = (inputHash: string): string => boundaryTag(FEEDBACK_TAG, inputHash)
 
 const sanitizeMeta = (value: string): string => value.replace(/[\r\n<>]+/g, ' ').trim()
 
@@ -70,12 +67,7 @@ Your previous response did not pass validation. Fix every problem below and retu
 ${escapeValidationErrors(problems)}
 </${VALIDATION_TAG}>`
 
-export type IntakeLanguage = 'ja' | 'en'
-
-export const detectLanguage = (locale: string | undefined, text: string): IntakeLanguage => {
-  if (locale) return locale.toLowerCase().startsWith('ja') ? 'ja' : 'en'
-  return /[\u3040-\u30ff\u3400-\u9fff]/.test(text) ? 'ja' : 'en'
-}
+export type IntakeLanguage = OutputLanguage
 
 type GeneratedUnknown = { question: string; whyItMatters: string }
 
