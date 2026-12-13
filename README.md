@@ -195,13 +195,16 @@ if (run.status === 'awaiting_human') {
 ### 5.2 CLI（別パッケージ）
 
 ```bash
-# ファイルから
-npx kuroko spec --in feedback.md --out spec.json --format both
+# モデルは --model <provider:model> か環境変数 KUROKO_MODEL で指定する
+export KUROKO_MODEL=anthropic:claude-haiku-5-5
 
-# 標準入力から（パイプ）
-cat feedback.txt | npx kuroko spec --interactive --format markdown
+# ファイルから（spec.json と spec.md を書き出す）
+npx kuroko spec --in feedback.md --format both
 
-# 非対話（CI・自動化向け）: 推奨選択肢で進み、判断はログに残す
+# 標準入力から（パイプ。Markdown を標準出力へ）
+cat feedback.txt | npx kuroko spec --in - --format markdown
+
+# 非対話（CI・自動化向け）: 推奨選択肢で進み、判断はログに残す。risk ゲートが開けば exit 3
 npx kuroko spec --in feedback.md --non-interactive --yes-recommended
 ```
 
