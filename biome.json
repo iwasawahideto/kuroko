@@ -22,15 +22,7 @@
     }
   },
   "files": {
-    "includes": [
-      "**",
-      "!**/dist",
-      "!**/node_modules",
-      "!**/coverage",
-      "!**/test/golden/**/*.jsonl",
-      "!**/*.md",
-      "!tests/fixtures"
-    ]
+    "includes": ["**", "!**/test/golden/**/*.jsonl", "!**/*.md", "!tests/fixtures"]
   },
   "overrides": [
     {
