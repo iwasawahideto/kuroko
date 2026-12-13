@@ -303,11 +303,13 @@ kuroko validate --spec spec.json
 
 | ジョブ | 内容 | トリガ |
 |---|---|---|
-| `ci` | `npm ci` → `lint` → `typecheck` → `test` → `build` → `npm pack --dry-run`（core / cli） | PR / main |
-| `boundaries` | 依存方向の検査（core が他パッケージを import しない、cli が内部パスを import しない） | PR / main |
-| `package-smoke` | core の tarball を作り、別ディレクトリの ESM/CJS サンプルから import して実行。CLI の tarball を `npx` 相当で実行 | PR / main |
+| `ci` | `npm ci` → `lint` → `typecheck` → `test` → `build` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
+| `boundaries` | 依存方向の検査（`npm run boundaries`: dependency-cruiser + コア純度チェック）と、違反フィクスチャで fail することのテスト（`tests/boundaries.test.ts`）。Node 24 | PR / main |
+| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 20 / 22 / 24 のマトリクス | PR / main |
 | `eval` | Golden Dataset で採点し、main との差分を PR コメント。閾値割れで fail | PR（Phase 2 以降） |
 | `release` | changesets のリリース PR を main にマージしたら publish（A/B の範囲、core → cli） | main |
+
+開発ツール（dependency-cruiser など）は Node 22 以上を要求するため、`ci` / `boundaries` は Node 24（`mise.toml` と同じ）で回し、利用者側の動作範囲（`engines.node >= 20`）は `package-smoke` のマトリクスで確認する。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
 
 `package-smoke` は「ビルドは通ったが配布物が壊れている」を防ぐため必須（`exports` の typo、d.ts の欠落、CJS での `require` 失敗、CLI の bin 欠落を検出）。
 
