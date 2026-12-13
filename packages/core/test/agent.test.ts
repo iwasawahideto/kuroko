@@ -8,7 +8,7 @@ import {
   type ReqPmConfig,
   type RunStore,
 } from '../src'
-import { dispatchHumanGate, type HumanGateOutcome } from '../src/agent'
+import { dispatchHumanGate, type HumanGateOutcome } from '../src/pipeline/runner'
 import { humanGate, rubricInit, spec } from './fixtures'
 
 const model: ModelPort = {
@@ -85,19 +85,13 @@ describe('createReqPmAgent', () => {
     expectConfigError({ model, store, rubric: { ...rubricInit(), dimensions: [] } })
   })
 
-  it('rejects pipeline methods with not_implemented without calling the model', async () => {
+  it('rejects resume() and score() with not_implemented without calling the model', async () => {
     const generateObject = vi.spyOn(model, 'generateObject')
     const agent = createReqPmAgent({ model, store })
-    await expectKurokoError(
-      agent.start({ feedback: { source: { kind: 'chat' }, text: 'CSVが文字化けする' } }),
-      'not_implemented',
-    )
     await expectKurokoError(
       agent.resume({ runId: 'r', gateId: 'g', decision: { type: 'choose', optionId: 'A' } }),
       'not_implemented',
     )
-    await expectKurokoError(agent.cancel({ runId: 'r' }), 'not_implemented')
-    await expectKurokoError(agent.getRun('r'), 'not_implemented')
     await expectKurokoError(agent.score(spec()), 'not_implemented')
     expect(generateObject).not.toHaveBeenCalled()
   })
@@ -127,7 +121,7 @@ describe('human gate without onHumanGate', () => {
   })
 
   it('has no auto-approved outcome at the type level', () => {
-    expectTypeOf<HumanGateOutcome['type']>().toEqualTypeOf<'decided' | 'failed'>()
+    expectTypeOf<HumanGateOutcome['type']>().toEqualTypeOf<'decided' | 'deferred' | 'failed'>()
     expectTypeOf<
       Extract<HumanGateOutcome, { type: 'failed' }>['reason']
     >().toEqualTypeOf<'no_human_gate_handler'>()
@@ -145,6 +139,17 @@ describe('human gate without onHumanGate', () => {
   it('rejects an invalid decision from the handler', async () => {
     const handler = async () => ({ type: 'approve' }) as never
     await expectKurokoError(dispatchHumanGate(handler, humanGate(), ctx), 'invalid_human_decision')
+  })
+
+  it('rejects a choice of an option the gate does not have', async () => {
+    const handler = async () => ({ type: 'choose', optionId: 'Z' }) as const
+    await expectKurokoError(dispatchHumanGate(handler, humanGate(), ctx), 'invalid_human_decision')
+  })
+
+  it('defers when the handler returns undefined', async () => {
+    await expect(dispatchHumanGate(async () => undefined, humanGate(), ctx)).resolves.toEqual({
+      type: 'deferred',
+    })
   })
 })
 

@@ -1,20 +1,17 @@
 import {
   type EvalScore,
   type FeedbackInputInit,
-  HumanDecision,
   type HumanDecisionInit,
-  type HumanGate,
   Rubric,
-  type RunFailureReason,
   type RunResult,
   type RunSnapshot,
   type Spec,
 } from './contracts'
 import { KurokoError, notImplemented } from './errors'
 import { type SpecValidationResult, validateSpec } from './lint/validate'
+import { createRunner } from './pipeline/runner'
 import type {
   Clock,
-  HumanGateContext,
   HumanGateHandler,
   IdGenerator,
   Logger,
@@ -39,40 +36,20 @@ export interface ReqPmConfig {
   logger?: Logger
   clock?: Clock
   idGenerator?: IdGenerator
-  /** 採点用のモデル。未指定なら model を使う */
+  /** Spec Critic と採点に使う別モデル。未指定なら model を使う */
   judgeModel?: ModelPort
   /** 1 run あたりの人間ゲートの上限（既定 3） */
   maxHumanGates?: number
 }
 
 export interface ReqPmAgent {
-  start(input: { feedback: FeedbackInputInit }): Promise<RunResult>
+  /** signal で中断すると、モデル呼び出しと待機を止めて中断理由を投げる。run は最後のチェックポイントのまま残る */
+  start(input: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult>
   resume(input: { runId: string; gateId: string; decision: HumanDecisionInit }): Promise<RunResult>
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
   score(spec: Spec, input?: FeedbackInputInit): Promise<EvalScore>
   validate(spec: unknown): SpecValidationResult
-}
-
-export type HumanGateOutcome =
-  | { type: 'decided'; decision: HumanDecision }
-  | { type: 'failed'; reason: Extract<RunFailureReason, 'no_human_gate_handler'> }
-
-export async function dispatchHumanGate(
-  handler: HumanGateHandler | undefined,
-  gate: HumanGate,
-  ctx: HumanGateContext,
-): Promise<HumanGateOutcome> {
-  if (!handler) return { type: 'failed', reason: 'no_human_gate_handler' }
-  const parsed = HumanDecision.safeParse(await handler(gate, ctx))
-  if (!parsed.success) {
-    throw new KurokoError(
-      'invalid_human_decision',
-      `onHumanGate returned an invalid decision for gate "${gate.id}"`,
-      { cause: parsed.error },
-    )
-  }
-  return { type: 'decided', decision: parsed.data }
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -125,13 +102,27 @@ const pending = (method: string) => async (): Promise<never> => {
   throw notImplemented(`ReqPmAgent.${method}()`)
 }
 
+const defaultClock: Clock = { now: () => new Date() }
+const defaultIdGenerator: IdGenerator = { next: () => globalThis.crypto.randomUUID() }
+
 export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
   assertValidConfig(config)
+  const runner = createRunner({
+    model: config.model,
+    criticModel: config.judgeModel ?? config.model,
+    store: config.store,
+    clock: config.clock ?? defaultClock,
+    idGenerator: config.idGenerator ?? defaultIdGenerator,
+    maxHumanGates: config.maxHumanGates ?? DEFAULT_MAX_HUMAN_GATES,
+    ...(config.onHumanGate && { onHumanGate: config.onHumanGate }),
+    ...(config.redactor && { redactor: config.redactor }),
+    ...(config.logger && { logger: config.logger }),
+  })
   return {
-    start: pending('start'),
+    start: (input) => runner.start(input),
     resume: pending('resume'),
-    cancel: pending('cancel'),
-    getRun: pending('getRun'),
+    cancel: (input) => runner.cancel(input),
+    getRun: (runId) => runner.getRun(runId),
     score: pending('score'),
     validate: (spec) => validateSpec(spec),
   }

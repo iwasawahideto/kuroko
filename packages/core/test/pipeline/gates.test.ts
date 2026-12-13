@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest'
+import { type CritiqueReport, HumanGate, type SpecDraft, type TriageResult } from '../../src'
+import {
+  approveDraft,
+  detectRiskTerms,
+  intakeGate,
+  isGateBudgetExceeded,
+  reviewGate,
+} from '../../src/pipeline/gates'
+import { canTransition, isTerminal } from '../../src/pipeline/machine'
+import { spec, triageResult } from '../fixtures'
+
+const draft = (patch: Partial<SpecDraft> = {}): SpecDraft => {
+  const { provenance: _provenance, ...rest } = spec()
+  return { ...rest, assumptions: [], openQuestions: [], ...patch }
+}
+
+const triage = (patch: Partial<TriageResult> = {}): TriageResult => ({
+  ...triageResult(),
+  ...patch,
+})
+
+const critique = (...severities: ('high' | 'medium' | 'low')[]): CritiqueReport => ({
+  schemaVersion: '1',
+  findings: severities.map((severity, i) => ({
+    id: `CR${i + 1}`,
+    aspect: i === 0 ? 'unverifiable' : 'contradiction',
+    severity,
+    message: `指摘${i + 1}`,
+    targetIds: [],
+  })),
+})
+
+const gate = (candidate: ReturnType<typeof reviewGate>) =>
+  HumanGate.parse({ schemaVersion: '1', id: 'g', runId: 'r', ...candidate })
+
+describe('reviewGate', () => {
+  it('returns null when the draft can be finalized as it is', () => {
+    expect(
+      reviewGate({
+        draft: draft(),
+        triage: triage(),
+        critique: critique('medium', 'low'),
+        language: 'ja',
+      }),
+    ).toBeNull()
+  })
+
+  it('asks to confirm inferred assumptions and recommends approving', () => {
+    const candidate = reviewGate({
+      draft: draft({ assumptions: spec().assumptions }),
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({
+      kind: 'decision',
+      blocking: true,
+      title: 'Spec 草案の確認',
+      contextSummary: '推測の前提（A1）が確認されていない。確定するか差し戻すかを決めてください',
+      question: 'この草案で Spec を確定しますか？',
+      evidence: ['F1', 'F2'],
+      options: [
+        {
+          id: 'approve',
+          label: 'この草案で確定する',
+          consequences: '推測の前提（A1）を関係者が確認したものとして確定する',
+          recommended: true,
+        },
+        expect.objectContaining({ id: 'revise', recommended: false }),
+      ],
+    })
+  })
+
+  it('opens a conflict gate that recommends revising when a contradiction remains', () => {
+    const candidate = reviewGate({
+      draft: draft(),
+      triage: triage(),
+      critique: critique('high', 'high'),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({
+      kind: 'conflict',
+      question: 'この草案で Spec を確定しますか？\n- CR1: 指摘1\n- CR2: 指摘2',
+      options: [
+        expect.objectContaining({
+          id: 'approve',
+          recommended: false,
+          consequences: expect.stringContaining('重大な指摘は解消しないまま残る'),
+        }),
+        expect.objectContaining({ id: 'revise', recommended: true }),
+      ],
+    })
+  })
+
+  it('opens a decision gate for a remaining high finding that is not a contradiction', () => {
+    expect(
+      reviewGate({ draft: draft(), triage: triage(), critique: critique('high'), language: 'ja' })
+        ?.kind,
+    ).toBe('decision')
+  })
+
+  it('opens a missing_info gate without options for blocking questions, whatever else is wrong', () => {
+    const candidate = reviewGate({
+      draft: draft({ openQuestions: [{ id: 'Q1', question: '対象ブラウザは？', blocking: true }] }),
+      triage: triage({
+        confidence: 0.2,
+        unknowns: [
+          {
+            id: 'U9',
+            question: '誰が使う？',
+            whyItMatters: 'w',
+            blocking: true,
+            suggestedOptions: [],
+          },
+        ],
+      }),
+      critique: critique('high'),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({
+      kind: 'missing_info',
+      blocking: true,
+      options: [],
+      question: '次の点を教えてください。\n- Q1: 対象ブラウザは？\n- 誰が使う？',
+    })
+    expect(candidate?.contextSummary).toContain('未確定事項（Q1）')
+    expect(candidate?.contextSummary).toContain('Intake で確認が必要な点が 1 件ある')
+  })
+
+  it('opens a risk gate when the change touches billing, auth or personal data', () => {
+    const candidate = reviewGate({
+      draft: draft({ title: 'パスワード再設定メールが届かない' }),
+      triage: triage(),
+      critique: critique('high'),
+      language: 'ja',
+    })
+    expect(gate(candidate)).toMatchObject({ kind: 'risk', blocking: true })
+    expect(candidate?.contextSummary).toContain('パスワード')
+  })
+
+  it('writes English gates for English feedback', () => {
+    const candidate = reviewGate({
+      draft: draft({ assumptions: spec().assumptions }),
+      triage: triage({ confidence: 0.4 }),
+      critique: critique(),
+      language: 'en',
+    })
+    expect(gate(candidate)).toMatchObject({
+      title: 'Review the draft spec',
+      contextSummary:
+        'Intake confidence is low (0.4), inferred assumptions A1 are not confirmed. Decide whether to finalize or send it back',
+      question: 'Finalize the spec with this draft?',
+      options: [
+        expect.objectContaining({ label: 'Finalize this draft', recommended: false }),
+        expect.objectContaining({ label: 'Send it back for revision', recommended: true }),
+      ],
+    })
+  })
+})
+
+describe('detectRiskTerms', () => {
+  it('matches Japanese terms by substring and English terms by word', () => {
+    expect(detectRiskTerms(draft({ title: '退会時のデータ削除' }), triage())).toEqual([
+      '削除',
+      '退会',
+    ])
+    expect(detectRiskTerms(draft({ title: 'Add Okta SSO' }), triage())).toEqual(['sso'])
+    expect(
+      detectRiskTerms(draft({ title: 'We do not need social logins or deleted rows' }), triage()),
+    ).toEqual([])
+  })
+
+  it('looks at the facts as well as the draft', () => {
+    const facts = [{ id: 'F1', statement: '請求', evidence: [{ quote: '二重で課金されている' }] }]
+    expect(detectRiskTerms(draft(), triage({ facts }))).toEqual(['課金'])
+  })
+
+  it('ignores the out-of-scope list', () => {
+    expect(
+      detectRiskTerms(
+        draft({ outOfScope: [{ id: 'OOS-1', statement: '決済画面', reason: '対象外' }] }),
+        triage(),
+      ),
+    ).toEqual([])
+  })
+})
+
+describe('intakeGate', () => {
+  it('asks the blocking questions as a missing_info gate', () => {
+    const candidate = intakeGate(
+      [
+        {
+          id: 'U1',
+          question: 'どの画面ですか？',
+          whyItMatters: 'w',
+          blocking: true,
+          suggestedOptions: [],
+        },
+        {
+          id: 'U2',
+          question: '頻度は？',
+          whyItMatters: 'w',
+          blocking: false,
+          suggestedOptions: [],
+        },
+      ],
+      'en',
+    )
+    expect(gate(candidate)).toMatchObject({
+      kind: 'missing_info',
+      blocking: true,
+      options: [],
+      title: 'More information is needed to finalize the spec',
+      question: 'Please answer the following.\n- どの画面ですか？',
+      contextSummary:
+        'Intake raised 1 question(s) that must be answered. An answer lets the draft be updated',
+    })
+  })
+})
+
+describe('approveDraft', () => {
+  it('marks every assumption that needed confirmation as confirmed by a stakeholder', () => {
+    const approved = approveDraft(
+      draft({
+        assumptions: [
+          ...spec().assumptions,
+          {
+            id: 'A2',
+            statement: 's',
+            source: 'stated_by_customer',
+            riskIfWrong: 'low',
+            needsConfirmation: false,
+          },
+        ],
+      }),
+    )
+    expect(approved.assumptions.map((a) => [a.id, a.source, a.needsConfirmation])).toEqual([
+      ['A1', 'stated_by_stakeholder', false],
+      ['A2', 'stated_by_customer', false],
+    ])
+  })
+})
+
+describe('gate budget', () => {
+  it('is exceeded once the run has used maxHumanGates gates', () => {
+    expect(isGateBudgetExceeded(2, 3)).toBe(false)
+    expect(isGateBudgetExceeded(3, 3)).toBe(true)
+  })
+})
+
+describe('state machine', () => {
+  it.each([
+    ['created', 'intaking', true],
+    ['intaking', 'drafting', true],
+    ['intaking', 'needs_input', true],
+    ['needs_input', 'intaking', true],
+    ['drafting', 'critiquing', true],
+    ['critiquing', 'drafting', true],
+    ['critiquing', 'awaiting_human', true],
+    ['critiquing', 'finalizing', true],
+    ['awaiting_human', 'finalizing', true],
+    ['awaiting_human', 'drafting', true],
+    ['finalizing', 'completed', true],
+    ['drafting', 'failed', true],
+    ['awaiting_human', 'cancelled', true],
+    ['intaking', 'finalizing', false],
+    ['drafting', 'completed', false],
+    ['needs_input', 'drafting', false],
+    ['completed', 'failed', false],
+    ['cancelled', 'intaking', false],
+    ['failed', 'cancelled', false],
+  ] as const)('%s → %s is %s', (from, to, allowed) => {
+    expect(canTransition(from, to)).toBe(allowed)
+  })
+
+  it('knows the terminal states', () => {
+    expect(['completed', 'failed', 'cancelled'].every((s) => isTerminal(s as never))).toBe(true)
+    expect(isTerminal('awaiting_human')).toBe(false)
+  })
+})

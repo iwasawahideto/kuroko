@@ -89,27 +89,24 @@ function typescriptVersion() {
   return version
 }
 
-const agentConfig = `{
-  model: { generateObject() {} },
-  store: { create() {}, load() {}, save() {}, appendEvent() {}, list() {} },
+const agentConfig = (load) => `{
+  model: { async generateObject() { return { object: {}, modelId: 'smoke' } } },
+  store: (${load('@kuroko/core/adapters/memory')}).inMemoryStore(),
 }`
 
 const runtimeCheck = (load) => `
 const isNotImplemented = (error) => error instanceof Error && error.code === 'not_implemented'
 const core = ${load('@kuroko/core')}
 assert.equal(typeof core.KurokoError, 'function')
-let agent
-try {
-  agent = core.createReqPmAgent(${agentConfig})
-} catch (error) {
-  assert.ok(isNotImplemented(error), \`createReqPmAgent threw \${error}\`)
-}
-if (agent) {
-  await assert.rejects(
-    async () => agent.start({ feedback: { source: { kind: 'chat' }, text: 'smoke' } }),
-    isNotImplemented,
-  )
-}
+const agent = core.createReqPmAgent(${agentConfig(load)})
+const result = await agent.start({ feedback: { source: { kind: 'chat' }, text: 'smoke' } })
+assert.equal(result.status, 'failed')
+assert.equal(result.reason, 'invalid_model_output')
+assert.equal((await agent.getRun(result.runId)).status, 'failed')
+await assert.rejects(
+  async () => agent.resume({ runId: result.runId, gateId: 'g', decision: { type: 'reject', reason: 'r' } }),
+  isNotImplemented,
+)
 assert.equal(${load('@kuroko/core/package.json')}.name, '@kuroko/core')
 const names = {}
 for (const specifier of ${JSON.stringify(specifiers)}) {
