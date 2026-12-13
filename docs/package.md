@@ -256,6 +256,7 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 - C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
 - D の判断の記録と、公開すると何が見えるかは [release.md §7](release.md#7-公開範囲の判断記録)。残りの作業: `@kuroko` スコープ（npm 組織）の取得と Trusted Publisher の登録（所有者。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)）、`repository` などのメタデータと同梱物の CI 検査（#9）。publish のワークフロー（Trusted Publishing + provenance）は #8 で追加済み
 - どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
+- 各配布パッケージには `LICENSE` を同梱する。`packages/*/LICENSE` はルートの `LICENSE` のコピーで、CI（`.github/workflows/license.yml`）で一致を検査する
 
 `.npmrc`（B の場合、リポジトリには置かず利用者側で設定）:
 
@@ -331,6 +332,17 @@ kuroko validate --spec spec.json
 開発ツール（dependency-cruiser など）は Node 22 以上を要求するため、`ci` / `boundaries` は Node 24（`mise.toml` と同じ）で回し、利用者側の動作範囲（`engines.node >= 22`）は `package-smoke` のマトリクスで確認する。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
 
 `package-smoke` は「ビルドは通ったが配布物が壊れている」を防ぐため必須（`exports` の typo、d.ts の欠落、CJS での `require` 失敗、CLI の bin 欠落を検出）。
+
+セキュリティ・ライセンス系のチェックは `ci` と別のワークフローに置く（[#9](https://github.com/iwasawahideto/kuroko/issues/9)）。
+
+| ワークフロー | 内容 | トリガ |
+|---|---|---|
+| `codeql.yml` | CodeQL（`javascript-typescript` / `actions`）。結果は Security タブ | PR / main / 週次 |
+| `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。`npm audit --omit=dev`（レポートのみ、fail しない） | PR / main / 週次 |
+| `dependency-review.yml` | PR で追加・更新される依存の脆弱性とライセンス（許可リスト方式）を検査 | PR |
+| `license.yml` | `packages/*/LICENSE` がルートの `LICENSE` と一致するか | PR / main |
+
+依存の更新は Dependabot（`.github/dependabot.yml`）。npm / GitHub Actions / pre-commit を週次で、cooldown（既定 7 日、npm の major は 30 日）を付けて取り込む。
 
 ---
 
