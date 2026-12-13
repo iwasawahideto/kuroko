@@ -380,3 +380,9 @@ npm に公開されるまでは tarball で配る。GitHub Release の添付フ�
 | 仕様を作り切る前に、まだ意見を反映できる段階で人間に聞く | [@hirokaji_](https://x.com/hirokaji_/status/2131692532077605341)（2026-12-12） |
 | 長文 PRD より、エージェントがそのまま動ける構造化出力・動くデモが仕様になる | [@mushroombiii](https://x.com/mushroombiii/status/2090164312879067552)（2026-08-19） |
 | 仕様書の抜け穴を別の目で潰すレビュー工程が効く | [@kazunori_279](https://x.com/kazunori_279/status/2131957244220858591)（2026-12-13） |
+
+---
+
+## 13. ライセンス
+
+[MIT](LICENSE)。配布パッケージ（`@kuroko/core` / `@kuroko/cli`）にも同じ `LICENSE` を同梱する（`packages/*/LICENSE` はルートのコピー。ルートを変えたら各パッケージへもコピーする。CI で差分を検査する）。

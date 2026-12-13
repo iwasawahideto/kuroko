@@ -164,3 +164,7 @@ tarball（または npm）から入れて `kuroko spec` を動かす手順と、
 
 - 設計の詳細: [docs/architecture.md §6.4](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#64-cli-アダプタ仕様packagescli)
 - 変更履歴: 同梱の `CHANGELOG.md`（https://github.com/iwasawahideto/kuroko/blob/main/packages/cli/CHANGELOG.md）
+
+## ライセンス
+
+[MIT](https://github.com/iwasawahideto/kuroko/blob/main/LICENSE)
