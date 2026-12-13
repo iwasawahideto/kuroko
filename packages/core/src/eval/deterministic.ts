@@ -1,0 +1,279 @@
+import { normalizeForQuote } from '../agents/intake/verify'
+import { type DeterministicChecks, Spec, SpecDraft, type TriageResult } from '../contracts'
+import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../lint'
+import { bigrams } from '../lint/spec-lint'
+import { GoldenExpectations, type GoldenExpectationsInit } from './golden'
+
+export const EXPECTATION_MIN_COVERAGE = 0.6
+
+export type EvalIssueCode =
+  | SpecIssueCode
+  | 'QUOTE_MISMATCH'
+  | 'TRACEABILITY_INCOMPLETE'
+  | 'CLAIM_FORBIDDEN'
+  | 'EXPECTED_FACT_MISSING'
+  | 'EXPECTED_QUESTION_MISSING'
+  | 'EXPECTED_OUT_OF_SCOPE_MISSING'
+
+export interface EvalIssue {
+  code: EvalIssueCode
+  severity: SpecIssueSeverity
+  message: string
+  path: (string | number)[]
+}
+
+export interface CheckSpecOptions {
+  /** 'finalize'（既定）は Spec、'draft' は SpecDraft として検証し、draft では OPEN_BLOCKING を検査しない */
+  phase?: 'finalize' | 'draft'
+  /** 原文。METRIC_UNSOURCED と引用の一致（triage と併用）に使う */
+  feedback?: { text: string }
+  /** 指定すると AC_NO_TRACE・SCOPE_CREEP を triage の facts で照合し、feedback があれば facts の引用を原文と突き合わせる */
+  triage?: TriageResult
+  glossary?: readonly string[]
+  expectations?: GoldenExpectationsInit
+}
+
+export interface DeterministicReport {
+  specId: string
+  checks: DeterministicChecks
+  issues: EvalIssue[]
+  /** error が1件でもあれば false */
+  passed: boolean
+}
+
+type Draft = Spec | SpecDraft
+
+const SKIPPED_KEYS = new Set([
+  'schemaVersion',
+  'specId',
+  'version',
+  'id',
+  'factIds',
+  'criterionId',
+  'traceability',
+  'provenance',
+  'verification',
+  'kind',
+  'source',
+  'riskIfWrong',
+  'likelihood',
+  'impact',
+])
+
+const collectTexts = (value: unknown, out: string[] = []): string[] => {
+  if (typeof value === 'string') out.push(value)
+  else if (Array.isArray(value)) for (const item of value) collectTexts(item, out)
+  else if (typeof value === 'object' && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      if (!SKIPPED_KEYS.has(key)) collectTexts(item, out)
+    }
+  }
+  return out
+}
+
+const compact = (text: string): string =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]/gu, '')
+
+const matchesPhrase = (phrase: string, candidates: readonly string[]): boolean => {
+  const target = compact(phrase)
+  const grams = bigrams(phrase)
+  return candidates.some((candidate) => {
+    if (compact(candidate).includes(target)) return true
+    if (grams.size === 0) return false
+    const own = bigrams(candidate)
+    const covered = [...grams].filter((gram) => own.has(gram)).length
+    return covered / grams.size >= EXPECTATION_MIN_COVERAGE
+  })
+}
+
+const lengthOf = (value: unknown, key: string): number => {
+  if (typeof value !== 'object' || value === null) return 0
+  const list = (value as Record<string, unknown>)[key]
+  return Array.isArray(list) ? list.length : 0
+}
+
+const specIdOf = (value: unknown): string => {
+  const id =
+    typeof value === 'object' && value !== null ? (value as { specId?: unknown }).specId : ''
+  return typeof id === 'string' && id !== '' ? id : '(unknown)'
+}
+
+const checkQuotes = (triage: TriageResult, feedbackText: string): EvalIssue[] => {
+  const source = normalizeForQuote(feedbackText)
+  return triage.facts.flatMap((fact, i) =>
+    fact.evidence.flatMap((evidence, j): EvalIssue[] =>
+      source.includes(normalizeForQuote(evidence.quote))
+        ? []
+        : [
+            {
+              code: 'QUOTE_MISMATCH',
+              severity: 'error',
+              message: `${fact.id}: quote "${evidence.quote}" does not appear in the feedback`,
+              path: ['triage', 'facts', i, 'evidence', j, 'quote'],
+            },
+          ],
+    ),
+  )
+}
+
+const checkTraceability = (spec: Draft): EvalIssue[] => {
+  const declared = new Set(spec.traceability.factIds)
+  const missing = [...new Set(spec.acceptanceCriteria.flatMap((ac) => ac.factIds))].filter(
+    (id) => !declared.has(id),
+  )
+  return missing.length === 0
+    ? []
+    : [
+        {
+          code: 'TRACEABILITY_INCOMPLETE',
+          severity: 'warning',
+          message: `traceability.factIds is missing ${missing.join(', ')} referenced by acceptance criteria`,
+          path: ['traceability', 'factIds'],
+        },
+      ]
+}
+
+const checkExpectations = (
+  spec: Draft,
+  expectations: GoldenExpectations,
+  triage: TriageResult | undefined,
+): EvalIssue[] => {
+  const issues: EvalIssue[] = []
+  const specTexts = collectTexts(spec)
+  const factTexts = [
+    ...specTexts,
+    ...(triage?.facts.flatMap((fact) => [
+      fact.statement,
+      ...fact.evidence.map((evidence) => evidence.quote),
+    ]) ?? []),
+  ]
+  const questionTexts = [
+    ...spec.openQuestions.map((question) => question.question),
+    ...spec.assumptions.filter((a) => a.needsConfirmation).map((a) => a.statement),
+    ...(triage?.unknowns.map((unknown) => unknown.question) ?? []),
+  ]
+  const outOfScopeTexts = spec.outOfScope.flatMap((item) => [item.statement, item.reason])
+  const missing = (
+    code: EvalIssueCode,
+    key: keyof GoldenExpectations,
+    candidates: readonly string[],
+    describe: (phrase: string) => string,
+  ) => {
+    expectations[key].forEach((phrase, i) => {
+      if (!matchesPhrase(phrase, candidates)) {
+        issues.push({
+          code,
+          severity: 'warning',
+          message: describe(phrase),
+          path: ['expectations', key, i],
+        })
+      }
+    })
+  }
+  missing('EXPECTED_FACT_MISSING', 'mustHaveFacts', factTexts, (p) => `fact "${p}" is not covered`)
+  missing('EXPECTED_QUESTION_MISSING', 'mustAsk', questionTexts, (p) => `"${p}" is not asked`)
+  missing(
+    'EXPECTED_OUT_OF_SCOPE_MISSING',
+    'expectedOutOfScope',
+    outOfScopeTexts,
+    (p) => `"${p}" is not listed in outOfScope`,
+  )
+  const compactClaims = collectTexts({
+    title: spec.title,
+    problemStatement: spec.problemStatement,
+    goals: spec.goals,
+    acceptanceCriteria: spec.acceptanceCriteria,
+    constraints: spec.constraints,
+    affectedAreas: spec.affectedAreas,
+    assumptions: spec.assumptions,
+    dependencies: spec.dependencies,
+  }).map(compact)
+  expectations.mustNotClaim.forEach((phrase, i) => {
+    const target = compact(phrase)
+    if (target !== '' && compactClaims.some((text) => text.includes(target))) {
+      issues.push({
+        code: 'CLAIM_FORBIDDEN',
+        severity: 'error',
+        message: `the spec claims "${phrase}", which the dataset forbids`,
+        path: ['expectations', 'mustNotClaim', i],
+      })
+    }
+  })
+  return issues
+}
+
+/** モデルを使わない決定論チェック。スキーマ・SpecLint・AC の数・traceability・引用の一致・未定義語・期待値を検査する */
+export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): DeterministicReport {
+  const phase = options.phase ?? 'finalize'
+  const parsed = (phase === 'finalize' ? Spec : SpecDraft).safeParse(spec)
+  if (!parsed.success) {
+    const issues: EvalIssue[] = parsed.error.issues.map((issue) => ({
+      code: 'SCHEMA_INVALID',
+      severity: 'error',
+      message: issue.message,
+      path: issue.path.map((key) => (typeof key === 'number' ? key : String(key))),
+    }))
+    return {
+      specId: specIdOf(spec),
+      checks: {
+        schemaValid: false,
+        acCount: lengthOf(spec, 'acceptanceCriteria'),
+        hasOutOfScope: lengthOf(spec, 'outOfScope') > 0,
+        hasPriorityRules: lengthOf(spec, 'priorityRules') > 0,
+        untestableAcs: [],
+        unsupportedClaims: [],
+        traceabilityComplete: false,
+      },
+      issues,
+      passed: false,
+    }
+  }
+  const draft: Draft = parsed.data
+  const issues: EvalIssue[] = specLint(draft, {
+    phase,
+    ...(options.triage && { triage: options.triage }),
+    ...(options.feedback && { feedback: options.feedback }),
+    ...(options.glossary && { glossary: options.glossary }),
+  })
+  issues.push(...checkTraceability(draft))
+  if (options.triage && options.feedback) {
+    issues.push(...checkQuotes(options.triage, options.feedback.text))
+  }
+  if (options.expectations) {
+    issues.push(
+      ...checkExpectations(draft, GoldenExpectations.parse(options.expectations), options.triage),
+    )
+  }
+  const acIdAt = (issue: EvalIssue): string =>
+    draft.acceptanceCriteria[issue.path[1] as number]?.id ?? String(issue.path[1])
+  const unsupportedClaims = issues.flatMap((issue) => {
+    switch (issue.code) {
+      case 'AC_NO_TRACE':
+      case 'METRIC_UNSOURCED':
+      case 'QUOTE_MISMATCH':
+      case 'CLAIM_FORBIDDEN':
+        return [issue.message]
+      default:
+        return []
+    }
+  })
+  return {
+    specId: draft.specId,
+    checks: {
+      schemaValid: true,
+      acCount: draft.acceptanceCriteria.length,
+      hasOutOfScope: draft.outOfScope.length > 0,
+      hasPriorityRules: draft.priorityRules.length > 0,
+      untestableAcs: issues.filter((issue) => issue.code === 'AC_UNVERIFIABLE').map(acIdAt),
+      unsupportedClaims,
+      traceabilityComplete: !issues.some(
+        (issue) => issue.code === 'AC_NO_TRACE' || issue.code === 'TRACEABILITY_INCOMPLETE',
+      ),
+    },
+    issues,
+    passed: !issues.some((issue) => issue.severity === 'error'),
+  }
+}

@@ -48,7 +48,7 @@ const isUnverifiableThen = (then: string): boolean => {
   return termMatchers.some((matches) => matches(text)) && !hasMeasurableAnchor(text)
 }
 
-const bigrams = (text: string): Set<string> => {
+export const bigrams = (text: string): Set<string> => {
   const compact = normalize(text).replace(/[\s\p{P}\p{S}]/gu, '')
   const chars = [...compact]
   if (chars.length < 2) return new Set(chars)

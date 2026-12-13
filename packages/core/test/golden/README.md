@@ -1,0 +1,40 @@
+# Golden Dataset（合成データ）
+
+このディレクトリのレコードは**すべて合成データ**です。実在の顧客・企業・個人の要望ではありません。実データがまだないため、匿名化済みの実データを想定して作っています。各レコードの `tags` にも `synthetic` を付けています。個人情報らしき文字列（メールアドレス・電話番号・カード番号・住所）はテスト用のダミーです。
+
+一部のレコードは、Intake のテスト用の合成フィクスチャ（`../agents/intake/fixtures/feedback/`）の原文を流用しています（`notes` に記載）。
+
+## ファイル
+
+| ファイル | 分割 | 件数 | 用途 |
+|---|---|---|---|
+| `dev.jsonl` | dev | 8 | プロンプト・ルーブリックの調整に使ってよい |
+| `holdout.jsonl` | holdout | 4 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
+| `baseline.json` | — | — | 回帰ゲートの基準。`npm run eval -- --update-baseline` で作る（まだない） |
+
+## 形式（JSONL、1行1件）
+
+| フィールド | 必須 | 内容 |
+|---|---|---|
+| `id` | ○ | 一意な ID（`gd-001` など） |
+| `split` | ○ | `dev` / `holdout` |
+| `feedback` | ○ | `FeedbackInputInit`（`start()` にそのまま渡す） |
+| `idealSpec` |  | 人手で書いた理想の Spec（`SpecDraft` の形）。部分的でもよい。LLM 採点では採点モデルに参考として渡し、決定論チェックのみのときはこれを検査する |
+| `expectations` | ○ | `mustHaveFacts`（拾うべき事実）/ `mustAsk`（聞くべき質問）/ `mustNotClaim`（書いてはいけない主張）/ `expectedOutOfScope`（非対象に入るべき項目）。どれも省略時は空 |
+| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii`） |
+| `notes` |  | 作成時のメモ |
+
+`idealSpec` は書かなくても採点できます（`expectations` だけのモード）。`expectations` の照合は決定論チェックで行います。
+
+- `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning
+- `mustNotClaim`: タイトル・課題・ゴール・完了条件・制約・影響範囲・前提・依存に部分一致すれば error（非対象・質問・リスクの文は見ない）。否定文（「対応済みではない」など）にも一致するので、短すぎる語は避ける
+
+## 実行
+
+```bash
+npm run eval                         # ANTHROPIC_API_KEY があれば LLM 採点、なければ決定論チェックのみ
+npm run eval -- --deterministic-only # 決定論チェックのみ（idealSpec を検査）
+npm run eval -- --dataset 'test/golden/*.jsonl' --rubric default-v1 --out report.md
+```
+
+zsh ではグロブをクオートしてください（スクリプト側で展開します）。パスは `packages/core` からの相対パスです。

@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest'
+import type { Spec, SpecDraft } from '../../src'
+import { checkSpec, type EvalIssue } from '../../src/eval'
+import { feedbackText, spec, triageResult } from '../fixtures'
+
+const codes = (issues: readonly EvalIssue[]) => issues.map((issue) => issue.code)
+
+const draft = (): SpecDraft => {
+  const { provenance: _provenance, ...rest } = spec()
+  return rest
+}
+
+const withAc = (patch: Partial<Spec['acceptanceCriteria'][number]>): Spec => {
+  const s = spec()
+  const [first] = s.acceptanceCriteria
+  if (!first) throw new Error('fixture')
+  return { ...s, acceptanceCriteria: [{ ...first, ...patch }] }
+}
+
+describe('checkSpec', () => {
+  it('passes a clean spec and records the counts', () => {
+    const report = checkSpec(spec(), { feedback: { text: feedbackText }, triage: triageResult() })
+    expect(report).toEqual({
+      specId: 'SPEC-1',
+      checks: {
+        schemaValid: true,
+        acCount: 1,
+        hasOutOfScope: true,
+        hasPriorityRules: true,
+        untestableAcs: [],
+        unsupportedClaims: [],
+        traceabilityComplete: true,
+      },
+      issues: [],
+      passed: true,
+    })
+  })
+
+  it('returns SCHEMA_INVALID only, without throwing, for a malformed spec', () => {
+    const { outOfScope: _oos, ...rest } = spec()
+    const report = checkSpec({ ...rest, acceptanceCriteria: [], priorityRules: [{}] })
+    expect(report.passed).toBe(false)
+    expect(new Set(codes(report.issues))).toEqual(new Set(['SCHEMA_INVALID']))
+    expect(report.checks).toEqual({
+      schemaValid: false,
+      acCount: 0,
+      hasOutOfScope: false,
+      hasPriorityRules: true,
+      untestableAcs: [],
+      unsupportedClaims: [],
+      traceabilityComplete: false,
+    })
+    expect(report.specId).toBe('SPEC-1')
+    expect(checkSpec('not a spec').specId).toBe('(unknown)')
+    expect(checkSpec(null).checks.acCount).toBe(0)
+  })
+
+  it('validates drafts as SpecDraft only in the draft phase', () => {
+    expect(checkSpec(draft()).checks.schemaValid).toBe(false)
+    expect(checkSpec(draft(), { phase: 'draft' }).passed).toBe(true)
+  })
+
+  it('flags unverifiable acceptance criteria as untestable', () => {
+    const report = checkSpec(withAc({ then: '画面が使いやすくなる' }))
+    expect(codes(report.issues)).toEqual(['AC_UNVERIFIABLE'])
+    expect(report.checks.untestableAcs).toEqual(['AC-1'])
+    expect(report.passed).toBe(false)
+  })
+
+  it('flags fact references that do not exist as unsupported claims', () => {
+    const report = checkSpec(withAc({ factIds: ['F9'] }))
+    expect(codes(report.issues)).toEqual(['AC_NO_TRACE', 'TRACEABILITY_INCOMPLETE'])
+    expect(report.checks.traceabilityComplete).toBe(false)
+    expect(report.checks.unsupportedClaims).toEqual([
+      'AC-1: fact "F9" does not exist in traceability.factIds',
+    ])
+  })
+
+  it('checks fact references against the triage when it is given', () => {
+    const s = spec()
+    const report = checkSpec(
+      { ...s, traceability: { ...s.traceability, factIds: ['F1', 'F3'] } },
+      { triage: triageResult() },
+    )
+    expect(codes(report.issues)).toEqual([])
+    const missing = withAc({ factIds: ['F1', 'F3'] })
+    const traced = { ...missing, traceability: { ...missing.traceability, factIds: ['F1', 'F3'] } }
+    expect(codes(checkSpec(traced, { triage: triageResult() }).issues)).toEqual(['AC_NO_TRACE'])
+  })
+
+  it('warns when traceability.factIds misses ids referenced by acceptance criteria', () => {
+    const s = withAc({ factIds: ['F1', 'F2'] })
+    const report = checkSpec(
+      { ...s, traceability: { ...s.traceability, factIds: ['F1'] } },
+      { triage: triageResult() },
+    )
+    expect(report.issues).toEqual([
+      expect.objectContaining({ code: 'TRACEABILITY_INCOMPLETE', severity: 'warning' }),
+    ])
+    expect(report.passed).toBe(true)
+    expect(report.checks.traceabilityComplete).toBe(false)
+  })
+
+  it('requires inferred assumptions to need confirmation', () => {
+    const s = spec()
+    const [assumption] = s.assumptions
+    if (!assumption) throw new Error('fixture')
+    const report = checkSpec({
+      ...s,
+      assumptions: [{ ...assumption, riskIfWrong: 'low', needsConfirmation: false }],
+    })
+    expect(codes(report.issues)).toEqual(['ASSUMPTION_UNMARKED'])
+    expect(report.passed).toBe(false)
+  })
+
+  it('rejects blocking open questions at finalize but not in a draft', () => {
+    const blocking = {
+      ...draft(),
+      openQuestions: [{ id: 'Q1', question: '対象は？', blocking: true }],
+    }
+    expect(codes(checkSpec({ ...spec(), openQuestions: blocking.openQuestions }).issues)).toEqual([
+      'OPEN_BLOCKING',
+    ])
+    expect(checkSpec(blocking, { phase: 'draft' }).passed).toBe(true)
+  })
+
+  it('warns about scope creep against the triage', () => {
+    const s = spec()
+    const report = checkSpec(
+      {
+        ...s,
+        goals: [...s.goals, { id: 'G2', statement: 'ダッシュボードに売上予測グラフを追加する' }],
+      },
+      { triage: triageResult() },
+    )
+    expect(report.issues).toEqual([
+      expect.objectContaining({ code: 'SCOPE_CREEP', severity: 'warning' }),
+    ])
+    expect(report.passed).toBe(true)
+  })
+
+  it('warns about metric targets that are not in the feedback', () => {
+    const report = checkSpec(
+      withAc({
+        verification: 'metric',
+        metric: { name: '手作業の回数', target: 0.5, window: '1週間' },
+      }),
+      { feedback: { text: feedbackText } },
+    )
+    expect(report.issues).toEqual([
+      expect.objectContaining({ code: 'METRIC_UNSOURCED', severity: 'warning' }),
+    ])
+    expect(report.checks.unsupportedClaims).toEqual([
+      'AC-1: metric target 0.5 does not appear in the feedback',
+    ])
+  })
+
+  it('reports undefined terms only when a glossary is given', () => {
+    const s = withAc({ then: 'BOM 付きの UTF-8 で「保存しました」と表示される' })
+    expect(codes(checkSpec(s).issues)).toEqual([])
+    const report = checkSpec(s, { glossary: ['UTF', 'CSV'] })
+    expect(report.issues).toEqual([
+      expect.objectContaining({
+        code: 'TERM_UNDEFINED',
+        severity: 'info',
+        message: '"BOM" is not defined in the glossary',
+      }),
+    ])
+    expect(report.passed).toBe(true)
+  })
+
+  it('checks that the triage quotes appear in the feedback', () => {
+    const triage = triageResult()
+    const [fact] = triage.facts
+    if (!fact) throw new Error('fixture')
+    expect(checkSpec(spec(), { triage, feedback: { text: feedbackText } }).passed).toBe(true)
+    const fabricated = {
+      ...triage,
+      facts: [
+        { ...fact, evidence: [{ quote: '毎日10回は手で直しています' }] },
+        ...triage.facts.slice(1),
+      ],
+    }
+    const report = checkSpec(spec(), { triage: fabricated, feedback: { text: feedbackText } })
+    expect(report.issues).toEqual([
+      expect.objectContaining({
+        code: 'QUOTE_MISMATCH',
+        severity: 'error',
+        path: ['triage', 'facts', 0, 'evidence', 0, 'quote'],
+      }),
+    ])
+    expect(report.checks.unsupportedClaims).toHaveLength(1)
+    expect(report.passed).toBe(false)
+    expect(checkSpec(spec(), { triage: fabricated }).passed).toBe(true)
+  })
+
+  it('matches quotes after normalization (width and spacing)', () => {
+    const triage = triageResult()
+    const [fact] = triage.facts
+    if (!fact) throw new Error('fixture')
+    const spaced = {
+      ...triage,
+      facts: [{ ...fact, evidence: [{ quote: 'ＣＳＶをダウンロードして Excel で開くと' }] }],
+    }
+    expect(checkSpec(spec(), { triage: spaced, feedback: { text: feedbackText } }).passed).toBe(
+      true,
+    )
+  })
+
+  describe('expectations', () => {
+    it('passes when facts, questions and out-of-scope items are covered', () => {
+      const report = checkSpec(spec(), {
+        triage: triageResult(),
+        expectations: {
+          mustHaveFacts: ['Excelで開くと文字化け', '週に3回手作業で修正'],
+          mustAsk: ['Excel のバージョン', 'Windows 版 Excel'],
+          mustNotClaim: ['対応済み'],
+          expectedOutOfScope: ['管理画面のデザイン'],
+        },
+      })
+      expect(report.issues).toEqual([])
+    })
+
+    it('warns about missing facts, questions and out-of-scope items', () => {
+      const report = checkSpec(spec(), {
+        expectations: {
+          mustHaveFacts: ['請求書の印刷'],
+          mustAsk: ['対象ブラウザ'],
+          expectedOutOfScope: ['モバイルアプリ'],
+        },
+      })
+      expect(report.issues.map((i) => [i.code, i.severity, i.path])).toEqual([
+        ['EXPECTED_FACT_MISSING', 'warning', ['expectations', 'mustHaveFacts', 0]],
+        ['EXPECTED_QUESTION_MISSING', 'warning', ['expectations', 'mustAsk', 0]],
+        ['EXPECTED_OUT_OF_SCOPE_MISSING', 'warning', ['expectations', 'expectedOutOfScope', 0]],
+      ])
+      expect(report.passed).toBe(true)
+    })
+
+    it('fails on forbidden claims in assertive fields only', () => {
+      const report = checkSpec(spec(), { expectations: { mustNotClaim: ['日本語の列が元データ'] } })
+      expect(report.issues).toEqual([
+        expect.objectContaining({ code: 'CLAIM_FORBIDDEN', severity: 'error' }),
+      ])
+      expect(report.checks.unsupportedClaims).toEqual([
+        'the spec claims "日本語の列が元データ", which the dataset forbids',
+      ])
+      expect(report.passed).toBe(false)
+      const outOfScopeOnly = checkSpec(spec(), {
+        expectations: { mustNotClaim: ['管理画面のデザイン変更', 'BOM 付与'] },
+      })
+      expect(outOfScopeOnly.issues).toEqual([])
+    })
+  })
+})
