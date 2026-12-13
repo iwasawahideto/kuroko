@@ -1,10 +1,7 @@
-const corePublicSubpaths = [
-  'adapters/ai-sdk',
-  'adapters/memory',
-  'eval',
-  'testing',
-  'package\\.json',
-]
+const coreExports = require('./packages/core/package.json').exports
+const corePublicSubpaths = Object.keys(coreExports)
+  .filter((key) => key !== '.')
+  .map((key) => key.replace(/^\.\//, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
 
 module.exports = {
   forbidden: [

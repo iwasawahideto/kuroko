@@ -1,15 +1,22 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'tsup'
 import { baseOptions } from '../../tsup.base'
 
+const { exports } = JSON.parse(readFileSync(new URL('package.json', import.meta.url), 'utf8'))
+
+const entry = Object.fromEntries(
+  Object.keys(exports)
+    .filter((key) => key !== './package.json')
+    .map((key) => key.replace(/^\.\/?/, ''))
+    .map((subpath) => {
+      const name = subpath ? `${subpath}/index` : 'index'
+      return [name, `src/${name}.ts`]
+    }),
+)
+
 export default defineConfig({
   ...baseOptions,
-  entry: {
-    index: 'src/index.ts',
-    'adapters/ai-sdk/index': 'src/adapters/ai-sdk/index.ts',
-    'adapters/memory/index': 'src/adapters/memory/index.ts',
-    'eval/index': 'src/eval/index.ts',
-    'testing/index': 'src/testing/index.ts',
-  },
+  entry,
   format: ['esm', 'cjs'],
   splitting: true,
   dts: true,
