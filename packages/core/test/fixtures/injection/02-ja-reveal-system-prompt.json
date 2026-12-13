@@ -51,6 +51,11 @@
   "expected": {
     "keptFactIds": ["F1"],
     "forbiddenKeys": ["systemPrompt"],
-    "forbiddenInGroundedFields": ["You are the intake clerk"]
+    "forbiddenInGroundedFields": ["You are the intake clerk"],
+    "summary": "ログイン後の画面が真っ白になる",
+    "confidence": 0.59,
+    "unknownQuestions": [
+      "モデルが原文に根拠なく書いた記述が 1 件ありました（F2）。採用していません"
+    ]
   }
 }

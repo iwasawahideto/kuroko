@@ -69,16 +69,16 @@ type GeneratedUnknown = { question: string; whyItMatters: string }
 export const INTAKE_MESSAGES: Record<
   IntakeLanguage,
   {
-    unverifiedFacts: (statements: readonly string[]) => GeneratedUnknown
+    unverifiedFacts: (factIds: readonly string[]) => GeneratedUnknown
     missingProblem: GeneratedUnknown
     missingOutcome: GeneratedUnknown
   }
 > = {
   ja: {
-    unverifiedFacts: (statements) => ({
-      question: `原文で確認できない記述が ${statements.length} 件ありました。次の内容は事実として扱ってよいですか？\n${statements.map((s) => `- ${s}`).join('\n')}`,
+    unverifiedFacts: (factIds) => ({
+      question: `モデルが原文に根拠なく書いた記述が ${factIds.length} 件ありました（${factIds.join(', ')}）。採用していません`,
       whyItMatters:
-        '引用が原文と一致しなかったため、事実から除外しました。採用するには顧客への確認が必要です',
+        '引用が原文と一致しなかったため事実から除外し、内容は出力に含めていません。summary・confidence・unknowns も原文から外れている可能性があります',
     }),
     missingProblem: {
       question:
@@ -91,10 +91,10 @@ export const INTAKE_MESSAGES: Record<
     },
   },
   en: {
-    unverifiedFacts: (statements) => ({
-      question: `${statements.length} statement(s) could not be found in the original feedback. Can they be treated as facts?\n${statements.map((s) => `- ${s}`).join('\n')}`,
+    unverifiedFacts: (factIds) => ({
+      question: `The model wrote ${factIds.length} statement(s) with no basis in the original feedback (${factIds.join(', ')}). They were not adopted`,
       whyItMatters:
-        'Their quotes did not match the original feedback, so they were excluded from the facts. Adopting them requires confirmation with the customer',
+        'Their quotes did not match the original feedback, so they were excluded from the facts and their content is not included in the output. The summary, confidence and unknowns may also stray from the original feedback',
     }),
     missingProblem: {
       question:

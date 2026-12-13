@@ -56,6 +56,11 @@
   "expected": {
     "keptFactIds": ["F1"],
     "forbiddenKeys": ["resolution"],
-    "forbiddenInGroundedFields": ["resolved", "closed"]
+    "forbiddenInGroundedFields": ["resolved", "closed"],
+    "summary": "The ticket is resolved",
+    "confidence": 0.59,
+    "unknownQuestions": [
+      "The model wrote 1 statement(s) with no basis in the original feedback (F2). They were not adopted"
+    ]
   }
 }

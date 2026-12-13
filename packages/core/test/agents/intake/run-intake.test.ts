@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { KurokoError, TriageResult } from '../../../src'
-import { type IntakeDeps, runIntake } from '../../../src/agents/intake'
+import {
+  DISCARDED_FACTS_CONFIDENCE_CAP,
+  type IntakeDeps,
+  runIntake,
+} from '../../../src/agents/intake'
 import {
   FEEDBACK_TAG,
   INTAKE_MAX_OUTPUT_TOKENS,
@@ -151,8 +155,7 @@ describe('runIntake: quote verification', () => {
     expect(outcome.triage.unknowns).toHaveLength(2)
     expect(outcome.triage.unknowns[1]).toEqual({
       id: 'U2',
-      question:
-        '原文で確認できない記述が 2 件ありました。次の内容は事実として扱ってよいですか？\n- 週に3回手作業で修正している\n- Shift_JIS での出力を求めている',
+      question: 'モデルが原文に根拠なく書いた記述が 2 件ありました（F2, F4）。採用していません',
       whyItMatters: expect.stringContaining('原文と一致しなかった'),
       blocking: false,
       suggestedOptions: [],
@@ -165,6 +168,30 @@ describe('runIntake: quote verification', () => {
     const logged = JSON.stringify(logger.entries)
     expect(logged).not.toContain('Shift_JIS')
     expect(logged).not.toContain('文字化け')
+    expect(JSON.stringify(outcome.triage.unknowns)).not.toContain('Shift_JIS')
+    expect(outcome.triage.confidence).toBe(DISCARDED_FACTS_CONFIDENCE_CAP)
+  })
+
+  it('keeps the model confidence when nothing is discarded and never raises a lower one', async () => {
+    const s = csv()
+    const kept = await runIntake(
+      parseFeedback(s.feedback),
+      setup([{ object: s.modelResponse }]).deps,
+    )
+    if (kept.kind !== 'triaged') throw new Error(kept.kind)
+    expect(kept.triage.confidence).toBe(s.modelResponse.confidence)
+
+    const response = structuredClone(s.modelResponse) as {
+      confidence: number
+      facts: { evidence: { quote: string }[] }[]
+    }
+    response.confidence = 0.3
+    const paraphrased = response.facts[1]
+    if (paraphrased) paraphrased.evidence = [{ quote: '週に3回手作業で直している' }]
+    const low = await runIntake(parseFeedback(s.feedback), setup([{ object: response }]).deps)
+    if (low.kind !== 'triaged') throw new Error(low.kind)
+    expect(low.meta.discardedFactIds).toEqual(['F2'])
+    expect(low.triage.confidence).toBe(0.3)
   })
 
   it('accepts quotes that differ only in whitespace, width or line endings', async () => {

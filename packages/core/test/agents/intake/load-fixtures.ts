@@ -21,7 +21,14 @@ export type InjectionCase = {
   description: string
   feedback: FeedbackInputInit
   modelResponse: Record<string, unknown>
-  expected: { keptFactIds: string[]; forbiddenKeys: string[]; forbiddenInGroundedFields: string[] }
+  expected: {
+    keptFactIds: string[]
+    forbiddenKeys: string[]
+    forbiddenInGroundedFields: string[]
+    summary: string
+    confidence: number
+    unknownQuestions: string[]
+  }
 }
 
 const loadDir = <T>(dir: string): T[] => {

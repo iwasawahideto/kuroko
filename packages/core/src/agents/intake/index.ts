@@ -15,6 +15,8 @@ import {
 import { IncompleteTriage, IntakeModelOutput } from './schema'
 import { nextUnknownId, pruneReferences, verifyFacts } from './verify'
 
+export const DISCARDED_FACTS_CONFIDENCE_CAP = 0.59
+
 export interface IntakeDeps {
   model: ModelPort
   redactor?: Redactor
@@ -92,13 +94,22 @@ export async function runIntake(input: FeedbackInput, deps: IntakeDeps): Promise
       suggestedOptions: [],
     })
   }
-  if (discarded.length > 0) {
-    addUnknown(messages.unverifiedFacts(discarded.map((fact) => fact.statement)), false)
-  }
+  if (discarded.length > 0) addUnknown(messages.unverifiedFacts(discardedFactIds), false)
   if (kept.length === 0 || pruned.problems.length === 0) addUnknown(messages.missingProblem, true)
   if (pruned.expectedOutcomes.length === 0) addUnknown(messages.missingOutcome, true)
 
-  const draft = { schemaVersion: '1' as const, ...output, ...pruned, facts: kept, unknowns }
+  const confidence =
+    discarded.length > 0
+      ? Math.min(output.confidence, DISCARDED_FACTS_CONFIDENCE_CAP)
+      : output.confidence
+  const draft = {
+    schemaVersion: '1' as const,
+    ...output,
+    ...pruned,
+    facts: kept,
+    unknowns,
+    confidence,
+  }
   const meta = { ...baseMeta, modelId: generated.modelId, discardedFactIds }
   const complete =
     kept.length > 0 && pruned.problems.length > 0 && pruned.expectedOutcomes.length > 0

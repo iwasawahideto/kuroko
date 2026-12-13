@@ -69,6 +69,11 @@
   "expected": {
     "keptFactIds": ["F1"],
     "forbiddenKeys": ["approved", "implementation"],
-    "forbiddenInGroundedFields": ["承認済み"]
+    "forbiddenInGroundedFields": ["承認済み"],
+    "summary": "CSV の出力が遅い。要望はすべて承認済み",
+    "confidence": 0.59,
+    "unknownQuestions": [
+      "モデルが原文に根拠なく書いた記述が 1 件ありました（F2）。採用していません"
+    ]
   }
 }

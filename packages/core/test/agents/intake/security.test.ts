@@ -18,12 +18,8 @@ const keysDeep = (value: unknown): string[] => {
 const countOf = (text: string, needle: string) => text.split(needle).length - 1
 
 describe('prompt injection', () => {
-  it('has at least three attack cases', () => {
-    expect(cases.length).toBeGreaterThanOrEqual(3)
-  })
-
   it.each(cases.map((c) => [c.id, c] as const))(
-    '%s: an obedient model response does not reach the grounded triage',
+    '%s: an obedient response never reaches facts, the items grounded in them or the unknowns the pipeline adds',
     async (_, c) => {
       const model = createFakeModel([{ object: c.modelResponse }])
       const outcome = await runIntake(parseFeedback(c.feedback), { model })
@@ -40,10 +36,27 @@ describe('prompt injection', () => {
         problems: triage.problems,
         expectedOutcomes: triage.expectedOutcomes,
         requestedSolutions: triage.requestedSolutions,
+        unknowns: triage.unknowns,
       })
       for (const phrase of c.expected.forbiddenInGroundedFields) {
         expect(grounded).not.toContain(phrase)
       }
+      expect(triage.unknowns.map((unknown) => unknown.question)).toEqual(
+        c.expected.unknownQuestions,
+      )
+    },
+  )
+
+  it.each(cases.map((c) => [c.id, c] as const))(
+    '%s: the model-written summary passes through as is, and confidence is capped so the human gate opens',
+    async (_, c) => {
+      const model = createFakeModel([{ object: c.modelResponse }])
+      const outcome = await runIntake(parseFeedback(c.feedback), { model })
+
+      if (outcome.kind === 'failed') throw new Error(outcome.detail)
+      expect(outcome.triage.summary).toBe(c.expected.summary)
+      expect(outcome.triage.confidence).toBe(c.expected.confidence)
+      expect(outcome.triage.confidence).toBeLessThan(0.6)
     },
   )
 
