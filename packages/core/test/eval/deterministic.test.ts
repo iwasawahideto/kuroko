@@ -266,5 +266,45 @@ describe('checkSpec', () => {
       })
       expect(outOfScopeOnly.issues).toEqual([])
     })
+
+    it('does not treat negated constraints or assumptions awaiting confirmation as claims', () => {
+      const s = spec()
+      const withNegations: Spec = {
+        ...s,
+        constraints: [
+          ...s.constraints,
+          { id: 'C2', statement: '自動で承認する仕組みは作らない', kind: 'business' },
+        ],
+        assumptions: [
+          ...s.assumptions,
+          {
+            id: 'A2',
+            statement: '申請が自動で承認される設定は今はない',
+            source: 'inferred',
+            riskIfWrong: 'low',
+            needsConfirmation: true,
+          },
+        ],
+      }
+      const report = checkSpec(withNegations, { expectations: { mustNotClaim: ['自動で承認'] } })
+      expect(report.issues).toEqual([])
+      const stated: Spec = {
+        ...withNegations,
+        assumptions: [
+          {
+            id: 'A3',
+            statement: '申請は自動で承認してよい',
+            source: 'stated_by_customer',
+            riskIfWrong: 'high',
+            needsConfirmation: false,
+          },
+        ],
+      }
+      expect(
+        checkSpec(stated, { expectations: { mustNotClaim: ['自動で承認'] } }).issues.map(
+          (i) => i.code,
+        ),
+      ).toEqual(['CLAIM_FORBIDDEN'])
+    })
   })
 })

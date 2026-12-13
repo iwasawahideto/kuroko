@@ -186,9 +186,8 @@ const checkExpectations = (
     problemStatement: spec.problemStatement,
     goals: spec.goals,
     acceptanceCriteria: spec.acceptanceCriteria,
-    constraints: spec.constraints,
     affectedAreas: spec.affectedAreas,
-    assumptions: spec.assumptions,
+    assumptions: spec.assumptions.filter((assumption) => !assumption.needsConfirmation),
     dependencies: spec.dependencies,
   }).map(compact)
   expectations.mustNotClaim.forEach((phrase, i) => {
