@@ -6,6 +6,7 @@ import type {
   RunSnapshot,
   Spec,
 } from './contracts'
+import type { SpecValidationResult } from './lint'
 import type {
   Clock,
   HumanGateHandler,
@@ -32,7 +33,5 @@ export interface ReqPmAgent {
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
   score(spec: Spec, input?: FeedbackInputInit): Promise<EvalScore>
-  validate(
-    spec: unknown,
-  ): { ok: true; spec: Spec } | { ok: false; issues: { code: string; message: string }[] }
+  validate(spec: unknown): SpecValidationResult
 }
