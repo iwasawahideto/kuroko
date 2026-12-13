@@ -24,13 +24,13 @@ import {
 } from '../src/eval'
 import { autoApprove } from '../src/testing'
 
-const USAGE = `Usage: npm run eval -- [options]
+const USAGE = `Usage: npm run eval -- [options] [dataset...]
 
-  --dataset <glob>        Golden Dataset の JSONL（複数可。既定 test/golden/*.jsonl）
+  --dataset <glob>        Golden Dataset の JSONL（複数可。位置引数でも渡せる。既定 test/golden/*.jsonl）
   --rubric <id|path>      default-v1（既定）か、defineRubric() に渡せる JSON ファイル
   --deterministic-only    LLM を呼ばず、idealSpec の決定論チェックだけを行う
   --baseline <path>       回帰ゲートの基準（既定 test/golden/baseline.json）
-  --update-baseline       LLM 採点の結果で baseline を書き換える
+  --update-baseline       LLM 採点の結果で baseline を書き換える（ゲートが pass で error のレコードがないときだけ）
   --out <path>            Markdown レポートの出力先（標準出力にも出す）
   --json <path>           結果の JSON の出力先
   --model <id>            生成モデル（既定 KUROKO_EVAL_MODEL か claude-haiku-5-5）
@@ -41,20 +41,37 @@ ANTHROPIC_API_KEY がなければ --deterministic-only として動く。
 
 class UsageError extends Error {}
 
-const { values: args } = parseArgs({
-  options: {
-    dataset: { type: 'string', multiple: true },
-    rubric: { type: 'string', default: 'default-v1' },
-    'deterministic-only': { type: 'boolean', default: false },
-    baseline: { type: 'string', default: 'test/golden/baseline.json' },
-    'update-baseline': { type: 'boolean', default: false },
-    out: { type: 'string' },
-    json: { type: 'string' },
-    model: { type: 'string' },
-    'judge-model': { type: 'string' },
-    help: { type: 'boolean', default: false },
-  },
-})
+const parseCommandLine = () => {
+  try {
+    return parseArgs({
+      allowPositionals: true,
+      options: {
+        dataset: { type: 'string', multiple: true },
+        rubric: { type: 'string', default: 'default-v1' },
+        'deterministic-only': { type: 'boolean', default: false },
+        baseline: { type: 'string', default: 'test/golden/baseline.json' },
+        'update-baseline': { type: 'boolean', default: false },
+        out: { type: 'string' },
+        json: { type: 'string' },
+        model: { type: 'string' },
+        'judge-model': { type: 'string' },
+        help: { type: 'boolean', default: false },
+      },
+    })
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error))
+  }
+}
+
+const parseJson = (text: string, label: string): unknown => {
+  try {
+    return JSON.parse(text)
+  } catch (error) {
+    throw new UsageError(
+      `${label} is not valid JSON: ${error instanceof Error ? error.message : error}`,
+    )
+  }
+}
 
 const display = (path: string) => relative(process.cwd(), path) || path
 
@@ -100,7 +117,7 @@ const loadBaseline = (path: string): EvalBaseline | undefined => {
   } catch {
     return undefined
   }
-  const parsed = EvalBaseline.safeParse(JSON.parse(text))
+  const parsed = EvalBaseline.safeParse(parseJson(text, `baseline ${display(path)}`))
   if (!parsed.success) throw new UsageError(`invalid baseline ${display(path)}`)
   return parsed.data
 }
@@ -146,15 +163,20 @@ const generator =
         note: `run は ${status} で止まったため草案を採点した`,
       }
     }
+    if (result.status === 'failed' && result.reason === 'model_unavailable') {
+      throw new Error(`model unavailable while generating the spec (run ${result.runId})`)
+    }
     return { kind: 'none', reason: `run は ${status} で止まり、草案もない` }
   }
 
 async function main(): Promise<number> {
+  const { values: args, positionals } = parseCommandLine()
   if (args.help) {
     process.stdout.write(`${USAGE}\n`)
     return 0
   }
-  const files = resolveDatasets(args.dataset ?? ['test/golden/*.jsonl'])
+  const patterns = [...(args.dataset ?? []), ...positionals]
+  const files = resolveDatasets(patterns.length > 0 ? patterns : ['test/golden/*.jsonl'])
   const records = loadRecords(files)
   const rubric = loadRubric(args.rubric)
   const baselinePath = resolve(args.baseline)
@@ -203,6 +225,11 @@ async function main(): Promise<number> {
   if (args.out) writeFileSync(resolve(args.out), report)
   if (args.json) writeFileSync(resolve(args.json), `${JSON.stringify(result, null, 2)}\n`)
   if (args['update-baseline']) {
+    if (!gate.passed || result.summary.errored > 0) {
+      throw new UsageError(
+        'baseline can only be updated from a run that passes the gate without errored records',
+      )
+    }
     const next = createEvalBaseline(result)
     if (!next)
       throw new UsageError(

@@ -37,4 +37,4 @@ npm run eval -- --deterministic-only # 決定論チェックのみ（idealSpec �
 npm run eval -- --dataset 'test/golden/*.jsonl' --rubric default-v1 --out report.md
 ```
 
-zsh ではグロブをクオートしてください（スクリプト側で展開します）。パスは `packages/core` からの相対パスです。
+グロブはクオートしてください（スクリプト側で展開します）。データセットは位置引数でも渡せます。パスは `packages/core` からの相対パスです。`--update-baseline` は、ゲートが pass で `error`（生成や採点の例外。モデルの一時的な障害を含む）のレコードがない実行でだけ baseline を書き換えます。

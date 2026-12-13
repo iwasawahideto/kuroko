@@ -1136,14 +1136,14 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 
 ### 9.4 CI 統合
 
-- `npm run eval -- --dataset test/golden/*.jsonl --rubric default-v1` で Markdown レポートを生成
+- `npm run eval -- --dataset 'test/golden/*.jsonl' --rubric default-v1` で Markdown レポートを生成
 - PR では前回 main のスコアとの差分をコメント。閾値割れは fail
 - モデル・プロンプト・ルーブリックの変更は、必ず eval の差分を伴う PR にする（レビューで見る）
 
 実装:
 
-- `npm run eval`（ルート）→ `npm run eval -w @kuroko/core` → `tsx scripts/eval.mts`。オプションは `--dataset <glob>`（複数可。既定 `test/golden/*.jsonl`。グロブはスクリプトが `packages/core` を基準に展開する）、`--rubric <default-v1 | JSON ファイル>`、`--deterministic-only`、`--baseline <path>`（既定 `test/golden/baseline.json`）、`--update-baseline`、`--out <path>`、`--json <path>`、`--model <id>` / `--judge-model <id>`（既定は `KUROKO_EVAL_MODEL` / `KUROKO_EVAL_JUDGE_MODEL`、なければ `claude-haiku-5-5`。採点モデルの既定は生成モデルと同じ）。終了コードは 0 = pass、1 = ゲートで fail、2 = 引数・データセット・baseline の不備
-- `ANTHROPIC_API_KEY` があれば、レコードごとに `createReqPmAgent`（ai-sdk アダプタ・Anthropic・thinking 無効・`createDefaultRedactor()`・`autoApprove()`）で `start()` を通して Spec を作り、採点する。`completed` なら `spec` を、ゲートで止まったら `snapshot.specDraft` を `phase: 'draft'` で採点し、草案もなければ `no_spec`。キーがなければ `--deterministic-only` と同じく `idealSpec` の決定論チェックだけを行い、その旨をレポートの冒頭に書く
+- `npm run eval`（ルート）→ `npm run eval -w @kuroko/core` → `tsx scripts/eval.mts`。オプションは `--dataset <glob>`（複数可。位置引数も同じく扱う。既定 `test/golden/*.jsonl`。グロブはスクリプトが `packages/core` を基準に展開するので、シェルに展開させないようクオートする）、`--rubric <default-v1 | JSON ファイル>`、`--deterministic-only`、`--baseline <path>`（既定 `test/golden/baseline.json`）、`--update-baseline`（ゲートが pass で `error` のレコードがないときだけ書き込む。それ以外は終了コード 2）、`--out <path>`、`--json <path>`、`--model <id>` / `--judge-model <id>`（既定は `KUROKO_EVAL_MODEL` / `KUROKO_EVAL_JUDGE_MODEL`、なければ `claude-haiku-5-5`。採点モデルの既定は生成モデルと同じ）。終了コードは 0 = pass、1 = ゲートで fail、2 = 引数（未知のオプションを含む）・データセット・ルーブリックや baseline の JSON の不備、baseline を更新できない
+- `ANTHROPIC_API_KEY` があれば、レコードごとに `createReqPmAgent`（ai-sdk アダプタ・Anthropic・thinking 無効・`createDefaultRedactor()`・`autoApprove()`）で `start()` を通して Spec を作り、採点する。`completed` なら `spec` を、ゲートで止まったら `snapshot.specDraft` を `phase: 'draft'` で採点し、草案もなければ `no_spec`。ただし `model_unavailable` で失敗して草案もないときは、一時的な障害を品質 0 点として数えないよう例外にし、レコードを `error` にする（ゲートは fail）。キーがなければ `--deterministic-only` と同じく `idealSpec` の決定論チェックだけを行い、その旨をレポートの冒頭に書く
 - レポート（`formatEvalReport`）: モード・ルーブリック（id / version）・採点モデルと `judge-v1`・生成モデルとプロンプトのバージョン、ゲートの判定、分割（dev / holdout / 全体）ごとの件数・合格数・平均、軸別の平均と最低点未満の件数（最も弱い軸に印）、レコード一覧、失敗した Spec と理由（決定論の error・最低点未満の軸と rationale・閾値未満・生成の失敗）、前回との差分（holdout / dev の平均と軸別の平均）、warning の一覧
 - ゲート（`evaluateGate`）: 次のいずれかで fail。`error` のレコードがある、決定論チェックの error（`CLAIM_FORBIDDEN` / `QUOTE_MISMATCH` / `AC_UNVERIFIABLE` など）を持つレコードが1件でもある（LLM が満点を付けていても。決定論のみのモードと同じ扱い）、LLM 採点のときに holdout の平均が `passThreshold` 未満、回帰ゲートが fail
 - **回帰ゲート**（`checkRegression`）: holdout の平均が baseline から 0.05（5 ポイント）以上下がったら fail（差は小数第4位に丸めてから比べる。ちょうど -0.05 は fail）。LLM 採点でない・baseline がない・holdout の平均がないときは `skipped`
