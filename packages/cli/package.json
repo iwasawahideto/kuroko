@@ -2,14 +2,15 @@
   "name": "@kuroko/cli",
   "version": "0.0.0",
   "description": "Thin CLI adapter for @kuroko/core: run the intake → spec → human gate flow from a file or stdin",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "kuroko": "./dist/index.js"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=20"
