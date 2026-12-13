@@ -429,15 +429,16 @@ const Spec = z.object({
     criterionId: z.string(), approach: z.string(),
   })).default([]),
 
+  // LLM に書かせず、パイプラインが埋める（provenance と同じ扱い）
   traceability: z.object({
-    feedbackIds: z.array(z.string()).min(1),
-    factIds: z.array(z.string()).min(1),
+    feedbackIds: z.array(z.string()).min(1),   // source.id。無ければ runId
+    factIds: z.array(z.string()).min(1),       // AC などが参照する factIds の和集合
   }),
 
   // LLM に書かせず、パイプラインが埋める
   provenance: z.object({
     runId: z.string(),
-    intakeVersion: z.number().int(),
+    intakeVersion: z.number().int(),           // RunSnapshot.attempts.intake の値
     modelId: z.string(),
     promptVersion: z.string(),
     createdAt: z.string().datetime(),
@@ -453,6 +454,12 @@ const Spec = z.object({
 // 未確定事項は assumptions / openQuestions に入る
 const SpecDraft = SpecBase.omit({ provenance: true }).superRefine(/* Spec と同じ */)
 ```
+
+パイプラインが埋めるフィールドの決め方:
+
+- `traceability.factIds`: `acceptanceCriteria[].factIds` などが参照する factId の和集合。LLM には書かせない（モデル出力用のスキーマは `SpecBase.omit({ provenance: true, traceability: true })` から作る）
+- `traceability.feedbackIds`: `FeedbackInput.source.id`。`source.id` が無ければ `runId` を入れる
+- `provenance.intakeVersion`: その Spec の元になった Intake の試行回数（`RunSnapshot.attempts.intake` の値）
 
 `Assumption` の superRefine はスキーマとしての最低線（`inferred` かつ `riskIfWrong: 'high'` なら `needsConfirmation: true`）。§3.2 の「`inferred` は常に `needsConfirmation: true`」は SpecLint の `ASSUMPTION_UNMARKED`（error）で強制する。`priorityRules` の「3件以上」（§3.2）は PM プロンプトの指針であり、スキーマは1件以上。
 
@@ -880,7 +887,7 @@ $ kuroko spec --in feedback.md
 ```ts
 type SpecLintOptions = {
   phase?: 'draft' | 'finalize'     // 既定 'finalize'
-  triage?: TriageResult            // SCOPE_CREEP と traceability.factIds の実在検査に使う
+  triage?: TriageResult            // SCOPE_CREEP と、AC_NO_TRACE の照合先（AC.factIds が triage の facts に実在するか）に使う
   feedback?: { text: string }      // METRIC_UNSOURCED に使う原文
   glossary?: readonly string[]     // TERM_UNDEFINED に使う社内用語辞書
 }
@@ -889,8 +896,8 @@ type SpecLintOptions = {
 | ルール ID | 判定 | 必要な入力 |
 |---|---|---|
 | `AC_EMPTY` / `OOS_EMPTY` / `PRIORITY_EMPTY` | 配列が空。スキーマでも `min(1)` で落ちるため、主にスキーマを通さない草案（TS 型だけのオブジェクト）に効く | — |
-| `AC_UNVERIFIABLE` | `then` を NFKC 正規化・小文字化したうえで、判定語（`UNVERIFIABLE_TERMS`）を1つ以上含み、かつ**計測可能な手がかり**（数字、または「」『』"" で囲んだ文言）を含まない。英語の判定語は単語境界で照合する | — |
-| `AC_NO_TRACE` | AC の `factIds` が空／AC の `factIds` が `traceability.factIds` にない／（`triage` 指定時）`traceability.factIds` が `triage.facts` に存在しない。fact が AC から参照されていないことは問題にしない | `triage`（任意） |
+| `AC_UNVERIFIABLE` | `then` を NFKC 正規化・小文字化したうえで、判定語（`UNVERIFIABLE_TERMS`）を1つ以上含み、かつ**計測可能な手がかり**を含まない。手がかりは (1) 単位付きの数値（秒 / ミリ秒 / 分 / 時間 / 日 / % / ％ / 件 / 回 / px / 円 / ms / s / sec / seconds / minutes / hours / days）、(2) 「」『』"" “” ‘’ で囲んだ文言、(3) HTTP ステータス（`status 200` / `HTTP 404` / `ステータス 200` のようにキーワードが前にあるか、`200 を返す` / `201 が返る` / `200 OK` のように応答の語が後ろにある 100〜599 の3桁）。単位のない数字（「ステップ1」「v2」「Step 2」）は手がかりにしない。英語の判定語は単語境界で照合する | — |
+| `AC_NO_TRACE` | AC の `factIds` が空、または AC の `factId` が実在しない。照合先は、`triage` 指定時は `triage.facts`、未指定時は `traceability.factIds`（Spec が宣言する事実の一覧を代わりに使う）。`traceability.factIds` 自体と triage や AC との帳簿の不一致（余分な ID・参照されていない fact）は error にしない | `triage`（任意） |
 | `ASSUMPTION_UNMARKED` | `source: 'inferred'` で `needsConfirmation: false`（risk を問わない） | — |
 | `OPEN_BLOCKING` | `blocking: true` の `openQuestions` が残っている。`phase: 'finalize'` のときだけ検査する | — |
 | `SCOPE_CREEP` | 各 goal の文字 bigram のうち、Triage の `expectedOutcomes` / `requestedSolutions` / `problems[].what` に現れるものの割合が `SCOPE_CREEP_MIN_COVERAGE`（0.3）未満。warning なので誤検知は Critic で吸収する | `triage` |

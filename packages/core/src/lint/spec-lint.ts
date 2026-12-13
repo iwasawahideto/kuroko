@@ -10,7 +10,7 @@ import {
 export interface SpecLintOptions {
   /** 'finalize'（既定）のときだけ OPEN_BLOCKING を検査する */
   phase?: 'draft' | 'finalize'
-  /** 指定すると SCOPE_CREEP と、traceability.factIds の実在を検査する */
+  /** 指定すると SCOPE_CREEP を検査し、AC_NO_TRACE の照合先を traceability.factIds から triage の facts に替える */
   triage?: TriageResult
   /** 指定すると原文と照合して METRIC_UNSOURCED を検査する */
   feedback?: { text: string }
@@ -34,11 +34,18 @@ const termMatchers: ((text: string) => boolean)[] = UNVERIFIABLE_TERMS.map((term
   return (text) => text.includes(normalized)
 })
 
-const MEASURABLE_ANCHOR = /\d|「[^」]+」|『[^』]+』|"[^"]+"/
+const QUOTED = /「[^」]+」|『[^』]+』|"[^"]+"|“[^”]+”|‘[^’]+’/
+const NUMBER_WITH_UNIT =
+  /\d+(?:\.\d+)?\s*(?:ミリ秒|秒|分|時間|日|%|件|回|px|円|ms\b|s\b|sec\b|seconds?\b|minutes?\b|hours?\b|days?\b)/
+const HTTP_STATUS =
+  /(?:http|status|ステータス|レスポンス|応答)\s*(?:code|コード)?\s*[:：]?\s*[1-5]\d{2}(?!\d)|(?<!\d)[1-5]\d{2}\s*(?:を返|が返|で返|で応答|を応答|ok\b|created\b|no content\b|not found\b)/
+
+const hasMeasurableAnchor = (text: string): boolean =>
+  QUOTED.test(text) || NUMBER_WITH_UNIT.test(text) || HTTP_STATUS.test(text)
 
 const isUnverifiableThen = (then: string): boolean => {
   const text = normalize(then)
-  return termMatchers.some((matches) => matches(text)) && !MEASURABLE_ANCHOR.test(text)
+  return termMatchers.some((matches) => matches(text)) && !hasMeasurableAnchor(text)
 }
 
 const bigrams = (text: string): Set<string> => {
@@ -97,7 +104,10 @@ export function specLint(spec: Spec | SpecDraft, options: SpecLintOptions = {}):
     report('AC_EMPTY', 'acceptanceCriteria must not be empty', ['acceptanceCriteria'])
   }
 
-  const tracedFactIds = new Set(spec.traceability.factIds)
+  const knownFactIds = new Set(
+    options.triage ? options.triage.facts.map((fact) => fact.id) : spec.traceability.factIds,
+  )
+  const factSource = options.triage ? 'the triage result' : 'traceability.factIds'
   spec.acceptanceCriteria.forEach((ac, i) => {
     if (isUnverifiableThen(ac.then)) {
       report(
@@ -114,8 +124,8 @@ export function specLint(spec: Spec | SpecDraft, options: SpecLintOptions = {}):
       ])
     }
     ac.factIds.forEach((factId, j) => {
-      if (!tracedFactIds.has(factId)) {
-        report('AC_NO_TRACE', `${ac.id}: fact "${factId}" is not listed in traceability.factIds`, [
+      if (!knownFactIds.has(factId)) {
+        report('AC_NO_TRACE', `${ac.id}: fact "${factId}" does not exist in ${factSource}`, [
           'acceptanceCriteria',
           i,
           'factIds',
@@ -124,19 +134,6 @@ export function specLint(spec: Spec | SpecDraft, options: SpecLintOptions = {}):
       }
     })
   })
-
-  if (options.triage) {
-    const knownFactIds = new Set(options.triage.facts.map((fact) => fact.id))
-    spec.traceability.factIds.forEach((factId, i) => {
-      if (!knownFactIds.has(factId)) {
-        report('AC_NO_TRACE', `fact "${factId}" does not exist in the triage result`, [
-          'traceability',
-          'factIds',
-          i,
-        ])
-      }
-    })
-  }
 
   if (spec.outOfScope.length === 0) {
     report('OOS_EMPTY', 'outOfScope must not be empty', ['outOfScope'])

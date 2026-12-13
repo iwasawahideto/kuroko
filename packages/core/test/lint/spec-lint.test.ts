@@ -104,6 +104,9 @@ describe('specLint', () => {
       '一覧が速く表示される',
       'The page feels fast',
       'ＵＩがスムーズに動く',
+      'ステップ1の画面が使いやすくなる',
+      '使いやすい画面になる（v2 デザイン）',
+      'Export completes and a better UI is shown in Step 2',
     ])('flags "%s"', (then) => {
       expect(codes(specLint(withAc({ then })))).toContain('AC_UNVERIFIABLE')
     })
@@ -111,6 +114,14 @@ describe('specLint', () => {
     it.each([
       '一覧が3秒以内に表示される',
       '「保存しました」と表示され、操作が快適になる',
+      '“保存しました” と表示され、操作が快適になる',
+      '‘Saved’ is shown and the flow feels smooth',
+      '一覧が3秒以内に表示され、快適に操作できる',
+      '検索が２００ms以内に返り、スムーズに絞り込める',
+      '失敗率が１％未満になり、操作が快適になる',
+      'status 200 を返し、画面がスムーズに切り替わる',
+      'API が 201 を返し、登録がスムーズに終わる',
+      'The page loads in 2s and feels fast',
       '日本語の列が元データと同じ文字列で表示される',
       'The API responds with status 200',
       'breakfast menu is listed',
@@ -140,14 +151,24 @@ describe('specLint', () => {
       )
     })
 
-    it('flags traceability facts missing from the triage result', () => {
-      const target = spec()
+    it('checks AC facts against the triage when given, not the traceability bookkeeping', () => {
+      const target = withAc({ factIds: ['F9'] })
       target.traceability.factIds.push('F9')
       expect(specLint(target)).toEqual([])
-      const issues = specLint(target, { triage: triageResult() })
-      expect(issues).toContainEqual(
-        expect.objectContaining({ code: 'AC_NO_TRACE', path: ['traceability', 'factIds', 2] }),
-      )
+      expect(specLint(target, { triage: triageResult() })).toEqual([
+        expect.objectContaining({
+          code: 'AC_NO_TRACE',
+          path: ['acceptanceCriteria', 0, 'factIds', 0],
+        }),
+      ])
+    })
+
+    it('does not fail on traceability entries that the triage or ACs lack', () => {
+      const target = spec()
+      target.traceability.factIds = ['F1']
+      expect(specLint(target, { triage: triageResult() })).toEqual([])
+      target.traceability.factIds = ['F1', 'F2', 'F9']
+      expect(specLint(target, { triage: triageResult() })).toEqual([])
     })
 
     it('allows facts that no AC references', () => {
