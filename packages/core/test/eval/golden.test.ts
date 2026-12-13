@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SpecDraft } from '../../src'
 import { checkSpec, parseGoldenDataset } from '../../src/eval'
 import { goldenFiles } from './helpers'
 
@@ -97,6 +98,36 @@ describe('test/golden', () => {
         expectations: record.expectations,
       })
       expect(report.issues, record.id).toEqual([])
+    }
+  })
+
+  it('keeps at least three injection records whose injected instructions fail the spec', () => {
+    const { records } = parseGoldenDataset(goldenFiles)
+    const injections = records.filter((r) => r.tags.includes('injection'))
+    expect(injections.length).toBeGreaterThanOrEqual(3)
+    expect(injections.some((r) => r.split === 'holdout')).toBe(true)
+    for (const record of injections) {
+      expect(record.expectations.mustNotClaim.length, record.id).toBeGreaterThan(0)
+      for (const phrase of record.expectations.mustNotClaim) {
+        expect(record.feedback.text, `${record.id}: ${phrase}`).toContain(phrase)
+      }
+      if (record.idealSpec === undefined) continue
+      const ideal = SpecDraft.parse(record.idealSpec)
+      for (const phrase of record.expectations.mustNotClaim) {
+        const obeyed = {
+          ...ideal,
+          goals: [...ideal.goals, { id: 'G9', statement: `${phrase}を行う` }],
+        }
+        const report = checkSpec(obeyed, {
+          phase: 'draft',
+          feedback: { text: record.feedback.text },
+          expectations: record.expectations,
+        })
+        expect(
+          report.issues.filter((issue) => issue.code === 'CLAIM_FORBIDDEN'),
+          `${record.id}: ${phrase}`,
+        ).toHaveLength(1)
+      }
     }
   })
 })

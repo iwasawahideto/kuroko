@@ -195,7 +195,7 @@ tarball での入れ方の正本はこの節（ほかの README はここへリ�
 
 package.md §6 の当初の計画は「`1.0.0` は Phase 3 の完了時」だったが、次の理由で見送る。
 
-1. **実データでの評価が済んでいない** — Phase 1 の完了条件（実際の顧客要望 10 件で traceability 100%・捏造 0 件）と Phase 2 の「holdout で平均 0.80 以上」は、匿名化した実データでも実モデルでもまだ確かめていない。Golden Dataset（`packages/core/test/golden/`）は 13 件すべてが合成データ
+1. **実データでの評価が済んでいない** — Phase 1 の完了条件（実際の顧客要望 10 件で traceability 100%・捏造 0 件）と Phase 2 の「holdout で平均 0.80 以上」は、匿名化した実データでも実モデルでもまだ確かめていない。Golden Dataset（`packages/core/test/golden/`）は 16 件すべてが合成データ
 2. **`baseline.json` がない** — 実モデルで一度も採点していないため、回帰ゲート（holdout が前回から 5 ポイント以上下がったら fail）は常に `skipped` で、品質の後退を検出できない。`1.0.0` で約束する品質の基準線がまだない
 3. **公開 API にまだ動く箇所がある** — `ReqPmConfig.exporter` は受け付けるがコアから呼ばない、`RunResult` の `completed.score` はパイプラインが埋めない、`ReqPmConfig.redaction`（送信するフィールドの設定）は形が決まっていない。どれも使われ方を見てから決めたく、決めると型が変わりうる
 4. **利用者がまだいない** — npm 未公開で、外部の利用からのフィードバックがない。`ai` は 5 系だけに対応している

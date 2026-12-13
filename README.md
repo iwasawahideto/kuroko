@@ -355,7 +355,7 @@ kuroko/
 | `@kuroko/cli` | 実装済み: `kuroko spec` / `resume` / `score` / `validate`、対話ゲート、ファイルの `RunStore` による別プロセスからの再開 |
 | `packages/adapters/*` | 追加ガイドと参照実装（`stdout`。非公開）だけ。Slack / GitHub / 永続 Store は未実装 |
 | examples | `ai-sdk-auto` / `ai-sdk-human` / `cli`。CI（`examples-smoke`）で tarball から入れて動くことを確かめている |
-| 評価 | Golden Dataset は合成データ 13 件。実データ・実モデルでの評価と `baseline.json` はまだ |
+| 評価 | Golden Dataset は合成データ 16 件（うちプロンプトインジェクションの攻撃ケース 4 件）。実データ・実モデルでの評価と `baseline.json` はまだ |
 
 ### 公開範囲
 
