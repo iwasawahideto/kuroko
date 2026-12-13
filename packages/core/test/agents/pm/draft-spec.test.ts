@@ -219,6 +219,41 @@ describe('draftSpec: checks after generation', () => {
     expect(outcome.kind).toBe('drafted')
   })
 
+  it('regenerates when "then" has a number with a unit that the feedback does not contain', async () => {
+    const invented = respond({
+      acceptanceCriteria: [{ ...ac, then: '日本語の列が2秒以内に表示される' }],
+    })
+    const { model, outcome } = await run([invented, respond()])
+    expect(model.calls[1]?.prompt).toContain('NUMBER_UNSOURCED at acceptanceCriteria.0.then')
+    expect(outcome).toMatchObject({ kind: 'drafted', meta: { regenerated: true } })
+  })
+
+  it('rejects numbers that stay unsourced in goals, constraints and the AC steps', async () => {
+    const invented = respond({
+      acceptanceCriteria: [{ ...ac, given: '1,000件のデータがある', when: '10 seconds 待つ' }],
+      goals: [{ id: 'G1', statement: '毎月50件の修正をなくす' }],
+      constraints: [{ id: 'C1', kind: 'technical', statement: '応答は500ms以内' }],
+    })
+    const { outcome } = await run([invented, invented])
+    if (outcome.kind !== 'rejected') throw new Error(outcome.kind)
+    expect(outcome.issues.filter((i) => i.code === 'NUMBER_UNSOURCED').map((i) => i.path)).toEqual([
+      ['acceptanceCriteria', 0, 'given'],
+      ['acceptanceCriteria', 0, 'when'],
+      ['goals', 0, 'statement'],
+      ['constraints', 0, 'statement'],
+    ])
+  })
+
+  it('accepts numbers with a unit that appear in the feedback and numbers without a unit', async () => {
+    const { model, outcome } = await run([
+      respond({
+        acceptanceCriteria: [{ ...ac, then: '週3回の手作業がなくなり、AC 2 の列も表示される' }],
+      }),
+    ])
+    expect(model.calls).toHaveLength(1)
+    expect(outcome.kind).toBe('drafted')
+  })
+
   it('rejects a draft whose AC references a fact that does not exist', async () => {
     const ghost = respond({ acceptanceCriteria: [{ ...ac, factIds: ['F9'] }] })
     const { outcome } = await run([ghost, ghost])

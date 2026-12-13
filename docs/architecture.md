@@ -159,12 +159,12 @@ Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?
 
 #### 3.2.1 実装（`agents/pm`）
 
-PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal? })` として実装する。入力は `TriageResult`・出力言語・`inputHash`・パイプラインが決める ID（`specId` / `version` / `feedbackIds`）・原文（`METRIC_UNSOURCED` の照合だけに使い、プロンプトには入れない）、任意で人間の決定（`DecisionRecord[]`）と修正依頼（前回の出力と Critic の指摘）。
+PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal? })` として実装する。入力は `TriageResult`・出力言語・`inputHash`・パイプラインが決める ID（`specId` / `version` / `feedbackIds`）・原文（`METRIC_UNSOURCED` / `NUMBER_UNSOURCED` の照合だけに使い、プロンプトには入れない）、任意で人間の決定（`DecisionRecord[]`）と修正依頼（前回の出力と Critic の指摘）。
 
 - プロンプトに渡すのは Triage の `facts`（`statement` と引用）・`problems`・`expectedOutcomes`・`requestedSolutions`・`outOfScopeHints`・`affectedSegments` と、`unknowns` の問い（`question` / `blocking` だけ）。`summary`・`confidence`・`sentiment`・`offset` は渡さない（§3.1.1 のとおり、モデルが書いた記述を根拠に使わないため）。データは Intake と同じ方式のデータ境界（`triage_` / `spec_draft_` / `critique_` / `draft_issues_` / `human_decisions_` に `inputHash` の先頭12桁を付けたタグ）で囲み、どのブロックでも全種類のタグに見える文字列を `＜` に置き換える。出力言語は `detectLanguage(source.locale, 原文)` で決め、プロンプトに明示する
 - モデルが書いた文面（Intake の `unknowns` の問い、Critic の指摘）は指示の経路になりうるため、そのまま従わせない。Intake の問いは facts から必要と確かめられるものだけを自分の言葉で問い直させ（そのまま写させない）、Critic の指摘は facts に照らして妥当なものだけ解消させ、facts にない機能の追加を求める指摘には従わせない
 - モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` に `requestedSolutionDecisions: { solutionId; adopted; rationaleId }[]` を足し、ID の一意性と `testPlan` の参照の superRefine を掛け直したもの。`schemaVersion` / `specId` / `version` / `traceability` / `provenance` はモデルに書かせない。`traceability.factIds` は AC の `factIds` の和集合（出現順・重複なし）、`feedbackIds` は `[source.id ?? runId]`
-- 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED`（SpecLint では warning）、`priorityRules` が3件未満（`PRIORITY_RULES_TOO_FEW`）、`title` / `problemStatement` 以外の文字列フィールドが200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返す。最初の草案なら、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。Critic の指摘を受けた作り直しなら、直前の草案のままゲートに回す（§4.5）。ブロッキングでない warning / info は Critic に渡す
+- 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED`（SpecLint では warning）、AC の `given` / `when` / `then`・`goals`・`constraints` に原文にない単位付きの数値がある（`NUMBER_UNSOURCED`。SpecLint の `NUMBER_WITH_UNIT` と同じ正規表現で `3秒`・`500ms`・`10 seconds` などを抜き出し、原文の数値（`extractNumbers`。NFKC 正規化・桁区切り除去後）にないものを指摘する。単位のない数値は見ない。SpecLint のルールには足さない）、`priorityRules` が3件未満（`PRIORITY_RULES_TOO_FEW`）、`title` / `problemStatement` 以外の文字列フィールドが200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返す。最初の草案なら、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。Critic の指摘を受けた作り直しなら、直前の草案のままゲートに回す（§4.5）。ブロッキングでない warning / info は Critic に渡す
 - 顧客提案（`requestedSolutions`）は、すべてについて `requestedSolutionDecisions` に採否を1件ずつ書かせる。採用しないなら `rationaleId` は理由を書いた `outOfScope` の ID、採用するなら `priorityRules` か `outOfScope` の ID。採否は Spec の契約に含めず、`stage_completed`（PM）/ `spec_revised` イベントの `payload.requestedSolutionDecisions` に残す
 - 文章量（`problemStatement` 400字・`title` 120字）はスキーマで検査し、違反はスキーマの修復リトライ（§11）に回す
 
@@ -986,7 +986,7 @@ $ kuroko spec --in feedback.md
 | `METRIC_UNSOURCED` | 原文にない数値目標 | warning |
 | `TERM_UNDEFINED` | 社内用語辞書（任意設定）にない略語 | info |
 
-`error` が1件でもあれば `finalize` しない。`warning` は Critic に回す。ただし PM の事後検証（§3.2.1）では、原文にない数値を Spec に残さないため `METRIC_UNSOURCED` もブロッキングとして扱い、再生成の対象にする。
+`error` が1件でもあれば `finalize` しない。`warning` は Critic に回す。ただし PM の事後検証（§3.2.1）では、原文にない数値を Spec に残さないため `METRIC_UNSOURCED` もブロッキングとして扱い、AC・ゴール・制約の本文中の単位付きの数値も `NUMBER_UNSOURCED` として照合して、再生成の対象にする（PM 専用の検査で、SpecLint のルール表には含めない）。
 
 ### 8.1 判定の詳細
 

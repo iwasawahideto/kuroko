@@ -1,11 +1,13 @@
 import { SCHEMA_VERSION, SpecDraft, type TriageResult } from '../../contracts'
 import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../../lint'
+import { extractNumbers, NUMBER_WITH_UNIT } from '../../lint/spec-lint'
 import { PM_MAX_SHORT_TEXT_LENGTH, PM_MIN_PRIORITY_RULES } from './prompts'
 import type { PmModelOutput, RequestedSolutionDecision } from './schema'
 
 export type DraftCheckCode =
   | SpecIssueCode
   | 'PRIORITY_RULES_TOO_FEW'
+  | 'NUMBER_UNSOURCED'
   | 'TEXT_TOO_LONG'
   | 'SOLUTION_DECISION_MISSING'
   | 'SOLUTION_DECISION_INVALID'
@@ -82,6 +84,43 @@ const shortTexts = (draft: SpecDraft): [string, Path][] => [
   ...draft.dependencies.map((d, i): [string, Path] => [d, ['dependencies', i]]),
   ...draft.testPlan.map((t, i): [string, Path] => [t.approach, ['testPlan', i, 'approach']]),
 ]
+
+const NUMBERS_WITH_UNIT = new RegExp(NUMBER_WITH_UNIT.source, 'g')
+
+const numberedTexts = (draft: SpecDraft): [string, Path][] => [
+  ...draft.acceptanceCriteria.flatMap((ac, i): [string, Path][] => [
+    [ac.given, ['acceptanceCriteria', i, 'given']],
+    [ac.when, ['acceptanceCriteria', i, 'when']],
+    [ac.then, ['acceptanceCriteria', i, 'then']],
+  ]),
+  ...draft.goals.map((g, i): [string, Path] => [g.statement, ['goals', i, 'statement']]),
+  ...draft.constraints.map((c, i): [string, Path] => [
+    c.statement,
+    ['constraints', i, 'statement'],
+  ]),
+]
+
+const checkNumbers = (draft: SpecDraft, feedbackText: string): DraftIssue[] => {
+  const sourceNumbers = extractNumbers(feedbackText)
+  return numberedTexts(draft).flatMap(([text, path]) =>
+    [
+      ...text
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/(\d),(?=\d{3})/g, '$1')
+        .matchAll(NUMBERS_WITH_UNIT),
+    ]
+      .filter((match) => !sourceNumbers.has(Number.parseFloat(match[0])))
+      .map(
+        (match): DraftIssue => ({
+          code: 'NUMBER_UNSOURCED',
+          severity: 'error',
+          message: `"${match[0].trim()}" does not appear in the feedback; ask for the number in openQuestions instead`,
+          path,
+        }),
+      ),
+  )
+}
 
 const checkSolutionDecisions = (
   draft: SpecDraft,
@@ -161,6 +200,7 @@ export const checkDraft = (
       })
     }
   }
+  issues.push(...checkNumbers(draft, context.feedbackText))
   issues.push(...checkSolutionDecisions(draft, decisions, context.triage))
   return issues
 }
