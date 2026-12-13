@@ -15,26 +15,26 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
-const { values: options } = parseArgs({
-  options: {
-    tarballs: { type: 'string' },
-    keep: { type: 'boolean', default: false },
-  },
-})
+const { values: options } = parseArgs({ options: { tarballs: { type: 'string' } } })
 
-const entries = ['', '/adapters/ai-sdk', '/adapters/memory', '/eval', '/testing']
+const coreExports = JSON.parse(
+  readFileSync(join(repoRoot, 'packages/core/package.json'), 'utf8'),
+).exports
+const specifiers = Object.keys(coreExports)
+  .filter((key) => key !== './package.json')
+  .map((key) => key.replace(/^\.\/?/, ''))
+  .map((subpath) => (subpath ? `@kuroko/core/${subpath}` : '@kuroko/core'))
 const allowedInTarball = /^(dist\/.+|README\.md|LICENSE|package\.json)$/
 
 function step(message) {
   process.stdout.write(`\n▶ ${message}\n`)
 }
 
-function run(command, args, { cwd, allowFailure = false } = {}) {
+function run(command, args, { cwd, env, allowFailure = false } = {}) {
   const result = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
-    shell: process.platform === 'win32',
-    env: { ...process.env, npm_config_allow_file: 'root' },
+    env: { ...process.env, ...env },
   })
   if (result.error) throw result.error
   if (!allowFailure && result.status !== 0) {
@@ -89,110 +89,77 @@ function typescriptVersion() {
   return version
 }
 
-const esmCheck = `
-import assert from 'node:assert/strict'
-import { createRequire } from 'node:module'
-import { createReqPmAgent, KurokoError } from '@kuroko/core'
-import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
-import { runDataset, scoreSpec } from '@kuroko/core/eval'
-import { createFakeModel } from '@kuroko/core/testing'
+const agentConfig = `{
+  model: { generateObject() {} },
+  store: { create() {}, load() {}, save() {}, appendEvent() {}, list() {} },
+}`
 
-const isNotImplemented = (error) => error instanceof KurokoError && error.code === 'not_implemented'
-assert.throws(() => createReqPmAgent({ model: {}, store: {} }), isNotImplemented)
-assert.throws(() => createAiSdkModel({ model: null }), isNotImplemented)
-assert.throws(() => inMemoryStore(), isNotImplemented)
-assert.throws(() => createFakeModel(), isNotImplemented)
-await assert.rejects(scoreSpec({}), isNotImplemented)
-await assert.rejects(runDataset({ path: 'x' }), isNotImplemented)
-
-const pkg = createRequire(import.meta.url)('@kuroko/core/package.json')
-assert.equal(pkg.name, '@kuroko/core')
-
+const runtimeCheck = (load) => `
+const isNotImplemented = (error) => error instanceof Error && error.code === 'not_implemented'
+const core = ${load('@kuroko/core')}
+assert.equal(typeof core.KurokoError, 'function')
+let agent
+try {
+  agent = core.createReqPmAgent(${agentConfig})
+} catch (error) {
+  assert.ok(isNotImplemented(error), \`createReqPmAgent threw \${error}\`)
+}
+if (agent) {
+  await assert.rejects(
+    async () => agent.start({ feedback: { source: { kind: 'chat' }, text: 'smoke' } }),
+    isNotImplemented,
+  )
+}
+assert.equal(${load('@kuroko/core/package.json')}.name, '@kuroko/core')
 const names = {}
-for (const entry of ${JSON.stringify(entries)}) {
-  names[entry] = Object.keys(await import('@kuroko/core' + entry)).sort()
+for (const specifier of ${JSON.stringify(specifiers)}) {
+  names[specifier] = Object.keys(${load('specifier')}).sort()
+  assert.ok(names[specifier].length > 0, \`\${specifier} has no exports\`)
 }
 process.stdout.write(JSON.stringify(names))
 `
 
+const esmCheck = `
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+${runtimeCheck((specifier) => (specifier.endsWith('package.json') ? `require('${specifier}')` : `await import(${specifier === 'specifier' ? specifier : `'${specifier}'`})`))}
+`
+
 const cjsCheck = `
 const assert = require('node:assert/strict')
-const { createReqPmAgent, KurokoError } = require('@kuroko/core')
-const { createAiSdkModel } = require('@kuroko/core/adapters/ai-sdk')
-const { inMemoryStore } = require('@kuroko/core/adapters/memory')
-const { runDataset, scoreSpec } = require('@kuroko/core/eval')
-const { createFakeModel } = require('@kuroko/core/testing')
-
-const isNotImplemented = (error) => error instanceof KurokoError && error.code === 'not_implemented'
-assert.throws(() => createReqPmAgent({ model: {}, store: {} }), isNotImplemented)
-assert.throws(() => createAiSdkModel({ model: null }), isNotImplemented)
-assert.throws(() => inMemoryStore(), isNotImplemented)
-assert.throws(() => createFakeModel(), isNotImplemented)
-assert.equal(require('@kuroko/core/package.json').name, '@kuroko/core')
-
 ;(async () => {
-  await assert.rejects(scoreSpec({}), isNotImplemented)
-  await assert.rejects(runDataset({ path: 'x' }), isNotImplemented)
-  const names = {}
-  for (const entry of ${JSON.stringify(entries)}) {
-    names[entry] = Object.keys(require('@kuroko/core' + entry)).sort()
-  }
-  process.stdout.write(JSON.stringify(names))
+${runtimeCheck((specifier) => `require(${specifier === 'specifier' ? specifier : `'${specifier}'`})`)}
 })().catch((error) => {
-  console.error(error)
+  process.stderr.write(String(error?.stack ?? error))
   process.exit(1)
 })
 `
 
-const typeAssertions = (prefix) => `
+const typeChecks = (bindings) => `
 type IsAny<T> = 0 extends 1 & T ? true : false
 type ExpectFalse<T extends false> = T
 export type NoAny = [
-  ExpectFalse<IsAny<typeof ${prefix}createReqPmAgent>>,
-  ExpectFalse<IsAny<typeof ${prefix}KurokoError>>,
-  ExpectFalse<IsAny<typeof createAiSdkModel>>,
-  ExpectFalse<IsAny<typeof inMemoryStore>>,
-  ExpectFalse<IsAny<typeof scoreSpec>>,
-  ExpectFalse<IsAny<typeof runDataset>>,
-  ExpectFalse<IsAny<typeof createFakeModel>>,
+${bindings.map((binding) => `  ExpectFalse<IsAny<typeof ${binding}>>,`).join('\n')}
 ]
 `
 
 const esmTypes = `
-import { createReqPmAgent, KurokoError, type KurokoErrorCode, type ModelPort, type ReqPmAgent, type ReqPmConfig, type RunStore } from '@kuroko/core'
-import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
-import { runDataset, scoreSpec } from '@kuroko/core/eval'
-import { createFakeModel } from '@kuroko/core/testing'
+import { createReqPmAgent, type ReqPmAgent, type ReqPmConfig } from '@kuroko/core'
+${specifiers.map((specifier, i) => `import * as entry${i} from '${specifier}'`).join('\n')}
 // @ts-expect-error deep imports outside of exports must not resolve
 import * as deepImport from '@kuroko/core/dist/index.js'
 
 export { deepImport }
 export const factory: (config: ReqPmConfig) => ReqPmAgent = createReqPmAgent
-export const model: ModelPort = createAiSdkModel({ model: null })
-export const store: RunStore = inMemoryStore()
-export const fake: ModelPort = createFakeModel()
-export const code: KurokoErrorCode = new KurokoError('not_implemented', 'x').code
-${typeAssertions('')}
+${typeChecks(['createReqPmAgent', ...specifiers.map((_, i) => `entry${i}`)])}
 `
 
 const cjsTypes = `
-import core = require('@kuroko/core')
-import aiSdk = require('@kuroko/core/adapters/ai-sdk')
-import memory = require('@kuroko/core/adapters/memory')
-import evaluation = require('@kuroko/core/eval')
-import testing = require('@kuroko/core/testing')
+${specifiers.map((specifier, i) => `import entry${i} = require('${specifier}')`).join('\n')}
 
-const { createAiSdkModel } = aiSdk
-const { inMemoryStore } = memory
-const { runDataset, scoreSpec } = evaluation
-const { createFakeModel } = testing
-
-export const factory: (config: core.ReqPmConfig) => core.ReqPmAgent = core.createReqPmAgent
-export const model: core.ModelPort = createAiSdkModel({ model: null })
-export const store: core.RunStore = inMemoryStore()
-${typeAssertions('core.')}
+export const factory: (config: entry0.ReqPmConfig) => entry0.ReqPmAgent = entry0.createReqPmAgent
+${typeChecks(['entry0.createReqPmAgent', ...specifiers.map((_, i) => `entry${i}`)])}
 `
 
 const tsconfig = (compilerOptions) =>
@@ -249,7 +216,7 @@ try {
       'zod@^4',
       `typescript@${typescriptVersion()}`,
     ],
-    { cwd: project },
+    { cwd: project, env: { npm_config_allow_file: 'root' } },
   )
   process.stdout.write(run('npm', ['ls', '--all', '@kuroko/core', 'zod'], { cwd: project }).stdout)
 
@@ -259,8 +226,8 @@ try {
   const esmNames = JSON.parse(run(process.execPath, ['esm.mjs'], { cwd: project }).stdout)
   const cjsNames = JSON.parse(run(process.execPath, ['cjs.cjs'], { cwd: project }).stdout)
   assert.deepEqual(cjsNames, esmNames, 'ESM and CJS entry points must export the same names')
-  for (const entry of entries) {
-    process.stdout.write(`  @kuroko/core${entry}: ${esmNames[entry].join(', ')}\n`)
+  for (const specifier of specifiers) {
+    process.stdout.write(`  ${specifier}: ${esmNames[specifier].join(', ')}\n`)
   }
 
   step('types: moduleResolution node16 and bundler')
@@ -286,11 +253,7 @@ try {
   assert.deepEqual(cliPackage.bin, { kuroko: './dist/index.js' })
   const help = run(process.execPath, ['dist/index.js', '--help'], { cwd: cliDir })
   assert.match(help.stdout, /kuroko <command> \[options\]/)
-  const bin = join(
-    project,
-    'node_modules/.bin',
-    process.platform === 'win32' ? 'kuroko.cmd' : 'kuroko',
-  )
+  const bin = join(project, 'node_modules/.bin/kuroko')
   assert.ok(existsSync(bin), 'node_modules/.bin/kuroko is missing')
   const version = run(bin, ['--version'], { cwd: project }).stdout.trim()
   assert.equal(version, cliPackage.version)
@@ -304,6 +267,5 @@ try {
 
   process.stdout.write('\n✔ package smoke test passed\n')
 } finally {
-  if (options.keep) process.stdout.write(`\nkept ${workDir}\n`)
-  else rmSync(workDir, { recursive: true, force: true })
+  rmSync(workDir, { recursive: true, force: true })
 }
