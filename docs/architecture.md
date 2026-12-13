@@ -979,20 +979,21 @@ kuroko resume --run <id> --gate <id> --decision <json|-> [--in <file|->] [spec �
 | `--in` | 必須 | フィードバックのファイル。`-` は標準入力。UTF-8 で読み、BOM を除く。空と 20,000 文字超（`FeedbackInput.text` の上限）は exit 2 |
 | `--out` | 標準出力 | 出力先。`--format both` はディレクトリ（既定はカレントディレクトリ）か接頭辞で、`spec.json` と `spec.md`（接頭辞なら `<prefix>.json` / `<prefix>.md`）を書く。`--interactive` 時は既存のファイルを上書きする前に確認する（モデルを呼ぶ前に確認し、断れば exit 2） |
 | `--format` | `both` | JSON（Spec。`formatSpecJson`）/ Markdown（`formatSpecMarkdown`）/ 両方 |
-| `--interactive` | 標準入力が TTY なら true | ゲートを対話で提示する。`--in -` で標準入力をデータに使ったときは `/dev/tty` から読む |
+| `--interactive` | 標準入力が TTY なら true | ゲートを対話で提示する。`--in -` で標準入力をデータに使ったときは `/dev/tty` から読む（モデルを呼ぶ前に開き、開けなければ exit 2） |
 | `--non-interactive` | — | ゲートを提示しない（`onHumanGate` は保留を返す）。blocking なゲートなら run を保存して exit 3。non-blocking なゲート（§4.5 の 8）は推奨で進める |
-| `--yes-recommended` | false | ゲートで推奨選択肢を自動選択（**課金・削除・権限・個人情報の `risk` ゲートと推奨のないゲートは対象外**。判定はコアの `autoApprove()` に任せる） |
+| `--yes-recommended` | false | ゲートで推奨選択肢を自動選択（**課金・削除・権限・個人情報の `risk` ゲート、推奨のないゲート、確認が要る推測の前提（`inferred` かつ `needsConfirmation`）があるのに承認を推すゲートは対象外**。判定はコアの `autoApprove()` に任せる） |
 | `--rubric` | 同梱 `default-v1` | 社内ルーブリック JSON（`defineRubric()` で検証） |
-| `--store` | `<os.tmpdir()>/kuroko/runs` | `RunStore` の保存先（プロセスを跨いだ `resume` 用。`spec` と `resume` の既定を同じにして、`--store` を省いても再開できるようにする） |
+| `--store` | `<os.tmpdir()>/kuroko-<uid>/runs` | `RunStore` の保存先（プロセスを跨いだ `resume` 用。`spec` と `resume` の既定を同じにして、`--store` を省いても再開できるようにする）。共有の一時ディレクトリで他のユーザーに読まれないよう、既定はユーザーごとにし、使う前に所有者が自分で group / other の権限がないことを確かめる（違えば exit 2 で `--store` を促す。uid のない Windows は `<os.tmpdir()>/kuroko/runs` で検査しない） |
 | `--max-gates` | 3 | コアへ渡すゲート予算 |
 | `--model` | 環境変数 `KUROKO_MODEL` | `provider:model`。`spec` / `resume` / `score` で必須（なければ exit 2） |
 
 モデルの解決（`src/model.ts`）。CLI の依存は `@kuroko/core` と任意の peer `ai` だけで、プロバイダのパッケージは依存に入れない:
 
 - `fake:<file>`: 応答を並べた JSON 配列を `createFakeModel()`（`@kuroko/core/testing`）に渡す。子プロセスのテストと、モデルを呼ばない試行に使う
-- それ以外: `@kuroko/core/adapters/ai-sdk` を動的に読み（`ai` がなければ exit 2）、`@ai-sdk/<provider>` が入っていれば、パッケージ名を camelCase にした export（`anthropic` / `openai` / `google` …）でモデルを作る。入っていなければ AI Gateway のモデル ID `<provider>/<model>` を使う（その旨を stderr に出す）
+- `gateway:<provider>/<model>`: AI Gateway のモデル ID `<provider>/<model>` をそのまま `createAiSdkModel()` に渡す。AI Gateway を使うのはこの明示のときだけ
+- それ以外: `@kuroko/core/adapters/ai-sdk` を動的に読み（`ai` がなければ exit 2）、`@ai-sdk/<provider>` の、パッケージ名を camelCase にした export（`anthropic` / `openai` / `google` …）でモデルを作る。パッケージがなければ `npm install @ai-sdk/<provider>` を促して exit 2、export がなければ exit 2。パッケージの有無は `ERR_MODULE_NOT_FOUND` のうちそのパッケージ自身を指すものだけで判定し、そのパッケージが依存するものが欠けているときは元のエラーをそのまま投げる
 
-コアへの設定: `redactor` は常に `createDefaultRedactor()`、`onHumanGate` は上の対話・自動選択・保留、`store` は CLI のファイル Store（`src/store.ts`。1 run を1つの `RunSnapshot` JSON に置き、`create` / `save` / `appendEvent` をロックファイル（`<run>.json.lock`、30 秒で stale とみなす）で不可分にする。コアの `RunStore` 契約テストと同じ内容を `packages/cli/test/run-store-contract.ts` で通す）。`spec` / `resume` は確定後に `agent.score()` で採点し、要約に載せる（採点に失敗しても Spec は出力済みなので exit 0）。
+コアへの設定: `redactor` は常に `createDefaultRedactor()`、`onHumanGate` は上の対話・自動選択・保留、`store` は CLI のファイル Store（`src/store.ts`。1 run を1つの `RunSnapshot` JSON に置き、`create` / `save` / `appendEvent` をロックファイル（`<run>.json.lock`、30 秒で stale とみなす）で不可分にする。ロックは最大 5 秒待って取れなければ `version_conflict`。古いロックは rename で退避してから取り直し、退避したものが新しければ戻す。待ち時間と stale の閾値は `fileRunStore(dir, { lockTimeoutMs, staleMs })` で差し替えられる。コアの `RunStore` 契約テストと同じ内容を `packages/cli/test/run-store-contract.ts` で通す）。`spec` / `resume` は確定後に `agent.score()` で採点し、要約に載せる（採点に失敗しても Spec は出力済みなので exit 0）。
 
 #### 対話の流れ
 
@@ -1011,7 +1012,6 @@ $ kuroko spec --in feedback.md
     2) メール通知 — 配信基盤の追加が必要・3日
     o) その他（自由記述）
     s) 保留（中断して、後で kuroko resume で再開する）
-  推奨: 1) アプリ内通知 — 理由: 実装1日・既存基盤あり
 選んでください [1-2, o, s]: 1
 ✔ 決定: 1) アプリ内通知
 → spec.json, spec.md を書き出しました
@@ -1019,8 +1019,9 @@ $ kuroko spec --in feedback.md
 ```
 
 - ゲートの表示・プロンプト・進捗・要約はすべて stderr。stdout には成果物（Spec / `EvalScore`）だけを出す。最後の行は要約（完了なら AC・非対象・優先ルールの件数とスコア、止まったら run と gate の ID）
-- 根拠はゲートの `evidence`（事実 ID）を `getRun()` の `triage.facts` の引用に引き直して出す。推奨の「理由」は推奨の選択肢の `consequences`
-- `o` は `answer`、`s` と入力の終わり（EOF）は保留（`undefined`）。保留・非対話で止まったら、`kuroko resume ...`（`--store`、`needs_input` なら `--in` を含む）を stderr に出して exit 3
+- 根拠はゲートの `evidence`（事実 ID）を `getRun()` の `triage.facts` の引用に引き直して出す。推奨は選択肢に「（推奨）」を付けるだけで、選択肢の帰結（`consequences`）と別に理由の行は出さない
+- `o` は `answer`、`s` と入力の終わり（EOF）は保留（`undefined`）。保留・非対話で止まったら、ゲートの `contextSummary`・質問・選択肢と、`kuroko resume ...`（`--store`、`needs_input` なら `--in`、元の `--format` / `--out` / `--rubric` / `--max-gates` / `--model` を含む）を stderr に出して exit 3。`--decision` は `'{"type":"choose","optionId":"<選択肢の ID>"}'` のようなひな形にし、推奨の選択肢を埋めない（コピーして実行するだけで推奨が人間の決定として記録されないようにする）
+- `resume` で決定が受け付けられないとき、`--in` を渡すよう促すのは run が `needs_input` のときだけ。それ以外はコアのエラー（`invalid_input: ...`）をそのまま出す
 - 色は stderr が TTY のときだけ ANSI で付ける（`NO_COLOR` で無効）。ゲートを stderr に出すため、判定には `process.stdout.isTTY` ではなく `process.stderr.isTTY` を使う
 
 #### 終了コード
@@ -1028,16 +1029,16 @@ $ kuroko spec --in feedback.md
 | コード | 意味 |
 |---|---|
 | 0 | 完了（Spec 出力。`validate` は有効、`score` は採点できた。合否は問わない） |
-| 2 | 引数・入力ファイルの誤り（モデル未指定・`ai` 未導入・ルーブリック不正・`resume` の run / gate / 決定 / `--in` の誤り（`invalid_input` / `invalid_human_decision` / `run_not_found`）・上書きを断った、を含む） |
-| 3 | 人間の判断待ち（`--non-interactive` で blocking ゲートが開いた、`--yes-recommended` で対象外のゲートが開いた、対話で保留した）。run は保存済み |
-| 4 | 検証エラー（`validate` の error、または `SpecLint` の error。`score` で Spec がスキーマを満たさない） |
+| 2 | 引数・入力ファイルの誤り（モデル未指定・`ai` / `@ai-sdk/<provider>` 未導入・ルーブリック不正・保存先の権限が広い・対話に使える端末がない・`resume` の run / gate / 決定 / `--in` の誤り（`invalid_input` / `invalid_human_decision` / `run_not_found`）・上書きを断った、を含む） |
+| 3 | 人間の判断待ち（`--non-interactive` で blocking ゲートが開いた、非対話の `--yes-recommended` で対象外のゲート（risk・推奨なし・確認が要る推測の前提の承認）が開いた、対話で保留した）。run は保存済み |
+| 4 | 検証エラー（`validate` で Spec が無効、`score` で Spec がスキーマを満たさない）。`spec` / `resume` がコアの中で検証に失敗したときは exit 5 |
 | 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・`reject` による `cancelled`） |
 
 #### 実装上の制約
 
 - 対話 UI には依存を足さない（`node:readline/promises` で足りる。色は TTY 判定と ANSI のみ）
 - Spec の加工（要約・整形）はコアの整形関数を使い、CLI で文字列を組み立て直さない（Markdown 出力はコアの `format*` を呼ぶ）
-- `--yes-recommended` でも `risk` ゲートは必ず人間に聞く（自動選択はコアの `autoApprove()` に任せ、`risk` と推奨のないゲートは選ばない）
+- `--yes-recommended` でも `risk` ゲートは必ず人間に聞く（自動選択はコアの `autoApprove()` に任せ、`risk`・推奨のないゲート・確認が要る推測の前提の承認は選ばない）
 - 出力ファイルには `provenance`（runId・モデル・プロンプト版）を含める
 - 保存ファイルに原文を含めない（`inputHash` と Redactor 適用後の引用のみ）
 

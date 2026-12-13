@@ -27,7 +27,8 @@ kuroko spec --in feedback.md --model anthropic:claude-haiku-5-5
 | provider | 解決のしかた |
 |---|---|
 | `fake` | `fake:<file>`。`<file>` は応答を並べた JSON 配列（`[{ "object": ... }, ...]`）で、コアの `createFakeModel()`（`@kuroko/core/testing`）に渡します。モデルを呼ばずに一連を試すとき・テスト用 |
-| それ以外 | `@ai-sdk/<provider>` が入っていれば、その既定のプロバイダ（`anthropic` / `openai` / `google` など、パッケージ名を camelCase にした export）でモデルを作ります。入っていなければ AI Gateway のモデル ID `<provider>/<model>` を使います（`AI_GATEWAY_API_KEY` が必要） |
+| `gateway` | `gateway:<provider>/<model>`（例: `gateway:anthropic/claude-haiku-5-5`）。AI Gateway のモデル ID としてそのまま使います（`AI_GATEWAY_API_KEY` が必要）。`/` がなければ exit 2 |
+| それ以外 | `@ai-sdk/<provider>` の既定のプロバイダ（`anthropic` / `openai` / `google` など、パッケージ名を camelCase にした export）でモデルを作ります。パッケージが入っていなければ `npm install @ai-sdk/<provider>` を促して exit 2、その export がなければ exit 2。AI Gateway へは自動で切り替えません |
 
 API キーは各プロバイダのパッケージ（AI Gateway）が読む環境変数で渡します。CLI は読みません。
 
@@ -59,7 +60,7 @@ cat feedback.txt | kuroko spec --in - --format json > spec.json
 # 非対話（人間の判断が要るゲートがあれば exit 3 で止まり、再開のコマンドを表示する）
 kuroko spec --in feedback.md --non-interactive
 
-# 推奨の選択肢で進める（risk ゲートは必ず人間に聞く）
+# 推奨の選択肢で進める（risk ゲートと、確認が要る推測の前提を承認するゲートは人間に聞く）
 kuroko spec --in feedback.md --yes-recommended
 ```
 
@@ -70,9 +71,9 @@ kuroko spec --in feedback.md --yes-recommended
 | `--format` | `both` | `json`: Spec の JSON（`provenance` を含む。コアの `formatSpecJson`）/ `markdown`: コアの `formatSpecMarkdown` / `both`: 両方をファイルに |
 | `--interactive` | 標準入力が TTY なら有効 | ゲートを対話で提示する。`--in -` のときは端末（`/dev/tty`）から読む |
 | `--non-interactive` | — | ゲートを提示しない。blocking なゲートが開けば run を保存して exit 3（Spec は書かない）。non-blocking なゲート（数値目標がないだけ）は推奨（目標値なしで確定）で進める |
-| `--yes-recommended` | false | 推奨の選択肢を自動で選ぶ。**`risk` ゲート（課金・削除・権限・個人情報など）と推奨のないゲートは対象外**で、対話モードなら人間に聞き、非対話なら exit 3 |
+| `--yes-recommended` | false | 推奨の選択肢を自動で選ぶ。**`risk` ゲート（課金・削除・権限・個人情報など）、推奨のないゲート、確認が要る推測の前提（`source: inferred` かつ `needsConfirmation`）があるのに承認（approve）を推すゲートは対象外**で、対話モードなら人間に聞き、非対話なら exit 3。判定はコアの `autoApprove()` と同じ |
 | `--rubric <file>` | `default-v1` | 採点に使うルーブリック JSON（`defineRubric()` で検証。不正なら exit 2） |
-| `--store <dir>` | `<OS の一時ディレクトリ>/kuroko/runs` | run（`RunSnapshot`）の保存先。`resume` に同じ値を渡す |
+| `--store <dir>` | `<OS の一時ディレクトリ>/kuroko-<uid>/runs` | run（`RunSnapshot`）の保存先。`resume` に同じ値を渡す。自分が所有し group / other に権限のないディレクトリでなければ exit 2（uid のない Windows では `<OS の一時ディレクトリ>/kuroko/runs` で、この検査はしない） |
 | `--max-gates <n>` | 3 | 1 run で開くゲートの上限（コアの `maxHumanGates`） |
 | `--model <provider:model>` | `KUROKO_MODEL` | 上の「モデルの指定」 |
 
@@ -95,7 +96,6 @@ $ kuroko spec --in feedback.md --model anthropic:claude-haiku-5-5
     2) 差し戻して作り直す — 指示をもとに PM が草案を作り直し、もう一度レビューする
     o) その他（自由記述）
     s) 保留（中断して、後で kuroko resume で再開する）
-  推奨: 1) この草案で確定する — 理由: 推測の前提（A1）を関係者が確認したものとして確定する
 選んでください [1-2, o, s]: 1
 ✔ 決定: 1) この草案で確定する
 → spec.json, spec.md を書き出しました
@@ -109,10 +109,10 @@ $ kuroko spec --in feedback.md --model anthropic:claude-haiku-5-5
 
 ### `kuroko resume`
 
-ゲートで止まった run に決定を送って続けます（別のプロセスから再開できます）。止まったときに表示されるコマンドをそのまま使えます。
+ゲートで止まった run に決定を送って続けます（別のプロセスから再開できます）。止まったときは、ゲートの説明・質問・選択肢（ID・帰結・推奨）と、再開のコマンドを標準エラー出力に表示します。コマンドには `--run` / `--gate` / `--store` と、元の `--format` / `--out` / `--rubric` / `--max-gates` / `--model`（`needs_input` なら `--in` も）を引き継ぎます。`--decision` は `'{"type":"choose","optionId":"<選択肢の ID>"}'` のようなひな形なので、選んだ選択肢の ID に書き換えて実行してください（推奨の選択肢を埋めておくことはしません）。
 
 ```bash
-kuroko resume --run <run-id> --gate <gate-id> --store /tmp/kuroko/runs \
+kuroko resume --run <run-id> --gate <gate-id> --store /tmp/kuroko-501/runs \
   --decision '{"type":"choose","optionId":"revise","comment":"対象は管理者だけ"}' \
   --model anthropic:claude-haiku-5-5
 
@@ -122,6 +122,7 @@ echo '{"type":"answer","text":"対象は管理者"}' | kuroko resume --run <id> 
 
 - `--decision` は `HumanDecision` の JSON（`choose` / `answer` / `edit` / `reject`。詳細は `@kuroko/core` の README）。`decidedBy` を省くと `kuroko-cli` を入れます
 - **Intake 段階のゲート（情報不足で止まった `needs_input`）に `answer` を返すときは `--in` で元のフィードバックを渡します**（原文は保存していないため。内容がハッシュと一致しなければ exit 2）
+- gate の ID が違うなど、決定が受け付けられなければコアのエラー（`invalid_input: ...`）をそのまま出して exit 2
 - 同じゲートに同じ決定を何度送っても1回だけ適用されます。適用済みのゲートに別の決定を送ると exit 5（`version_conflict`）
 - 新しいゲートが開いたら `spec` と同じように扱います（`--interactive` / `--non-interactive` / `--yes-recommended`）
 
@@ -140,18 +141,18 @@ Spec の JSON をルーブリックで採点し（`agent.score()`）、`EvalScor
 
 ## 保存（再開用）
 
-- `--store` のディレクトリに、1 run を1つの JSON（`<run-id>.json`。`RunSnapshot`）として保存します。ディレクトリは `0700`、ファイルは `0600` で作ります
+- `--store` のディレクトリに、1 run を1つの JSON（`<run-id>.json`。`RunSnapshot`）として保存します。ディレクトリは `0700`、ファイルは `0600` で作ります。既定の保存先はユーザーごと（`kuroko-<uid>`）で、既にあるディレクトリが自分の所有でない、または group / other に権限があれば exit 2（`--store` で別の場所を指定してください）
 - **原文は保存しません**。保存するのは原文のハッシュ（`inputHash`）と、コアの既定の `Redactor`（`createDefaultRedactor()`。メールアドレス・電話番号・カード番号・住所らしき文字列を伏せる）を通した後の引用です。モデルにも Redactor を通した文面を送ります
 - 人間の決定の本文（自由記述・`comment`）は監査のためそのまま保存されます
-- 保存と追記はロックファイルで不可分にしているので、別のプロセスが同じ run に同時に書いても、楽観的ロック（`version_conflict`）が働きます
+- 保存と追記はロックファイル（`<run-id>.json.lock`）で不可分にしているので、別のプロセスが同じ run に同時に書いても、楽観的ロック（`version_conflict`）が働きます。ロックが取れなければ最大 5 秒待って `version_conflict`（exit 5）、30 秒より古いロックは異常終了の残りとみなして取り直します
 
 ## 終了コード
 
 | コード | 意味 |
 |---|---|
 | 0 | 完了（Spec を出力した。`validate` は有効、`score` は採点できた） |
-| 2 | 引数・入力の誤り（必須オプションなし・不明なオプション・ファイルがない・空・20,000 文字超・UTF-8 でない・JSON が不正・モデル未指定・`ai` が入っていない・ルーブリックが不正・`resume` の run / gate / 決定 / `--in` の誤り・上書きを断った） |
-| 3 | 人間の判断待ち（非対話モードで blocking なゲートが開いた、`--yes-recommended` で risk ゲートが開いた、対話で保留した）。run は保存済みで `kuroko resume` で再開できる |
+| 2 | 引数・入力の誤り（必須オプションなし・不明なオプション・ファイルがない・空・20,000 文字超・UTF-8 でない・JSON が不正・モデル未指定・`ai` や `@ai-sdk/<provider>` が入っていない・ルーブリックが不正・保存先の権限が広い・`--interactive` で標準入力を使っていて端末がない・`resume` の run / gate / 決定 / `--in` の誤り・上書きを断った） |
+| 3 | 人間の判断待ち（非対話モードで blocking なゲートが開いた、非対話の `--yes-recommended` で対象外のゲート（risk ゲート・推奨のないゲート・確認が要る推測の前提の承認）が開いた、対話で保留した）。run は保存済みで `kuroko resume` で再開できる |
 | 4 | 検証エラー（`validate` の error、`score` で Spec がスキーマを満たさない） |
 | 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・run が中止（reject）された） |
 
