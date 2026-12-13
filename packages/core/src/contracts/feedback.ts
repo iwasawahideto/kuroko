@@ -48,3 +48,11 @@ export const FeedbackInput = z.object({
 })
 export type FeedbackInput = z.infer<typeof FeedbackInput>
 export type FeedbackInputInit = z.input<typeof FeedbackInput>
+
+export const StoredFeedbackInput = z.object({
+  source: FeedbackSource,
+  /** 原文。既定では保存しない。保存する場合も Redactor 適用後の文字列 */
+  text: z.string().min(1).max(20_000).optional(),
+  attachments: z.array(FeedbackAttachment).default([]),
+})
+export type StoredFeedbackInput = z.infer<typeof StoredFeedbackInput>

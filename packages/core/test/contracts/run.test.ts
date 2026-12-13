@@ -53,6 +53,12 @@ describe('RunSnapshot', () => {
     expectInvalid(RunSnapshot, { ...runSnapshot(), updatedAt: 'yesterday' }, ['updatedAt'])
   })
 
+  it('requires inputHash and does not require the raw text', () => {
+    const { inputHash: _, ...withoutHash } = runSnapshot()
+    expectInvalid(RunSnapshot, withoutHash, ['inputHash'])
+    expect(expectValid(RunSnapshot, runSnapshot()).input).not.toHaveProperty('text')
+  })
+
   it('keeps decisions as records tied to a gate', () => {
     const parsed = expectValid(RunSnapshot, {
       ...runSnapshot(),

@@ -59,7 +59,7 @@ describe('createReqPmAgent', () => {
         rubric: defineRubric(rubricInit()),
         onHumanGate: async () => ({ type: 'reject', reason: 'r' }),
         exporter: { export: async () => ({ refs: [] }) },
-        redactor: { redact: (text) => text },
+        redactor: { redact: async (text) => text },
         logger: { debug: noop, info: noop, warn: noop, error: noop },
         clock: { now: () => new Date(0) },
         idGenerator: { next: () => 'id' },

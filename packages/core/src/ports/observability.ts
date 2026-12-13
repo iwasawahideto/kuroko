@@ -17,5 +17,5 @@ export interface IdGenerator {
 
 /** 保存・ログ・モデル送信の前に PII を除去する */
 export interface Redactor {
-  redact(text: string): string
+  redact(text: string): string | Promise<string>
 }

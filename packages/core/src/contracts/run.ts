@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { isoDateTime, schemaVersion } from './common'
 import { CritiqueReport } from './critique'
 import { EvalScore } from './eval'
-import { FeedbackInput } from './feedback'
+import { StoredFeedbackInput } from './feedback'
 import { DecisionRecord, HumanGate } from './gate'
 import { Spec, SpecDraft } from './spec'
 import { TriageResult } from './triage'
@@ -94,8 +94,10 @@ export const RunSnapshot = z.object({
   version: z.number().int().min(1),
   /** 現在の状態 */
   status: RunStatus,
-  /** 入力（保存時は Redactor 適用後） */
-  input: FeedbackInput,
+  /** 保存用の入力。原文は既定で持たない */
+  input: StoredFeedbackInput,
+  /** 原文のハッシュ。算出はパイプラインが行う */
+  inputHash: z.string(),
   /** Intake の結果 */
   triage: TriageResult.optional(),
   /** Spec の草案 */

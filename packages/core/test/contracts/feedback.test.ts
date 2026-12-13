@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { FeedbackInput, FeedbackSource } from '../../src'
+import { FeedbackInput, FeedbackSource, StoredFeedbackInput } from '../../src'
 import { feedbackInput } from '../fixtures'
 import { expectInvalid, expectValid } from '../helpers'
 
@@ -33,5 +33,20 @@ describe('FeedbackInput', () => {
       { ...feedbackInput(), attachments: [{ kind: 'video', ref: 'x' }] },
       ['attachments', 0, 'kind'],
     )
+  })
+})
+
+describe('StoredFeedbackInput', () => {
+  it('omits the raw text by default and drops meta', () => {
+    const parsed = expectValid(StoredFeedbackInput, {
+      source: { kind: 'chat' },
+      meta: { customerEmail: 'a@example.com' },
+    })
+    expect(parsed).toEqual({ source: { kind: 'chat' }, attachments: [] })
+  })
+
+  it('accepts redacted text when the caller opts in, but not an empty string', () => {
+    expectValid(StoredFeedbackInput, { source: { kind: 'chat' }, text: '[REDACTED] の件' })
+    expectInvalid(StoredFeedbackInput, { source: { kind: 'chat' }, text: '' }, ['text'])
   })
 })

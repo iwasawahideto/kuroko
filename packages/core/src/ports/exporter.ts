@@ -1,8 +1,10 @@
-import type { FeedbackInput, Spec } from '../contracts'
+import type { FeedbackSource, Spec } from '../contracts'
 
+/** 原文と meta は渡さない */
 export interface SpecExportContext {
   runId: string
-  feedback: FeedbackInput
+  source: FeedbackSource
+  inputHash?: string
 }
 
 export interface SpecExporter {
