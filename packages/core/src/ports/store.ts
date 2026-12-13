@@ -16,7 +16,7 @@ export interface RunStore {
    * snapshot.events は無視し、イベント列は store 側のもの（appendEvent の結果）を正とする
    */
   save(snapshot: RunSnapshot, opts: { expectedVersion: number }): Promise<void>
-  /** イベントを末尾に追記する。snapshot の version は変えない */
+  /** イベントを末尾に追記する。event.seq が既存のイベント数と一致しなければ KurokoError('version_conflict')。snapshot の version は変えない */
   appendEvent(runId: string, event: RunEvent): Promise<void>
   list(filter?: RunListFilter): Promise<RunSnapshot[]>
 }

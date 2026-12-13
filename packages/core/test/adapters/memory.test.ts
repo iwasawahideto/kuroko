@@ -97,6 +97,14 @@ const describeRunStoreContract = (name: string, createStore: () => RunStore) => 
       expect((await store.load('run-1'))?.events.map((e) => e.seq)).toEqual([0, 1, 2])
     })
 
+    it('rejects an event whose seq is not the next one as version_conflict', async () => {
+      const store = createStore()
+      await store.create(snapshot())
+      await expectCode(store.appendEvent('run-1', event(0)), 'version_conflict')
+      await expectCode(store.appendEvent('run-1', event(2)), 'version_conflict')
+      expect((await store.load('run-1'))?.events.map((e) => e.seq)).toEqual([0])
+    })
+
     it('rejects appending to an unknown run', async () => {
       await expectCode(createStore().appendEvent('missing', event(0, 'missing')), 'run_not_found')
     })

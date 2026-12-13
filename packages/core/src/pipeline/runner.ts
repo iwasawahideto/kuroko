@@ -47,6 +47,7 @@ import { formatIssues } from './generate'
 import { canTransition, isTerminal } from './machine'
 
 export const MAX_CRITIC_ROUNDS = 2
+const TERMINAL_EVENT_ATTEMPTS = 3
 
 export interface RunnerDeps {
   model: ModelPort
@@ -118,6 +119,13 @@ export const resultOf = (run: RunSnapshot): RunResult => {
 
 const withoutGate = ({ gate: _gate, ...rest }: RunSnapshot): RunSnapshot => rest
 
+const isVersionConflict = (error: unknown): boolean =>
+  isKurokoError(error) && error.code === 'version_conflict'
+
+const isSettled = (run: RunSnapshot): boolean =>
+  isTerminal(run.status) ||
+  (run.gate !== undefined && (run.status === 'awaiting_human' || run.status === 'needs_input'))
+
 const gatesOpened = (run: RunSnapshot): number =>
   run.events.filter((event) => event.type === 'gate_opened').length
 
@@ -157,24 +165,34 @@ class RunRecorder {
     type: RunEventType,
     payload: Record<string, unknown> = {},
     extra: Pick<RunEvent, 'promptVersion' | 'modelId'> = {},
+    attempts = 1,
   ) {
-    const event: RunEvent = {
-      schemaVersion: SCHEMA_VERSION,
-      seq: this.snapshot.events.length,
-      runId: this.snapshot.id,
-      at: this.now(),
-      type,
-      payload,
-      ...extra,
-      inputHash: this.snapshot.inputHash,
+    for (let attempt = 1; ; attempt++) {
+      const events = (await this.store.load(this.snapshot.id))?.events ?? this.snapshot.events
+      const event: RunEvent = {
+        schemaVersion: SCHEMA_VERSION,
+        seq: events.length,
+        runId: this.snapshot.id,
+        at: this.now(),
+        type,
+        payload,
+        ...extra,
+        inputHash: this.snapshot.inputHash,
+      }
+      try {
+        await this.store.appendEvent(this.snapshot.id, event)
+      } catch (error) {
+        if (attempt < attempts && isVersionConflict(error)) continue
+        throw error
+      }
+      this.snapshot = { ...this.snapshot, events: [...events, event] }
+      return
     }
-    await this.store.appendEvent(this.snapshot.id, event)
-    this.snapshot = { ...this.snapshot, events: [...this.snapshot.events, event] }
   }
 
   async fail(reason: RunFailureReason, detail?: string): Promise<RunResult> {
     await this.update({ failure: { reason, ...(detail !== undefined && { detail }) } }, 'failed')
-    await this.event('run_failed', { reason })
+    await this.event('run_failed', { reason }, {}, TERMINAL_EVENT_ATTEMPTS)
     return resultOf(this.snapshot)
   }
 }
@@ -224,6 +242,7 @@ export function createRunner(deps: RunnerDeps) {
     state: DraftState,
     patch: Partial<RunSnapshot> = {},
   ) => {
+    input.signal?.throwIfAborted()
     await rec.update(patch, 'finalizing', { clearGate: true })
     const spec = {
       ...state.draft,
@@ -258,6 +277,7 @@ export function createRunner(deps: RunnerDeps) {
     status: 'needs_input' | 'awaiting_human',
     state?: DraftState,
   ): Promise<RunResult> => {
+    input.signal?.throwIfAborted()
     if (isGateBudgetExceeded(gatesOpened(rec.snapshot), deps.maxHumanGates)) {
       return rec.fail('gate_budget_exceeded')
     }
@@ -294,7 +314,12 @@ export function createRunner(deps: RunnerDeps) {
     const { decision } = outcome
     if (decision.type === 'reject') {
       await rec.update({ cancelReason: decision.reason }, 'cancelled', { clearGate: true })
-      await rec.event('run_cancelled', { reason: decision.reason, gateId: gate.id })
+      await rec.event(
+        'run_cancelled',
+        { reason: decision.reason, gateId: gate.id },
+        {},
+        TERMINAL_EVENT_ATTEMPTS,
+      )
       return resultOf(rec.snapshot)
     }
     if (decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID && state) {
@@ -321,6 +346,12 @@ export function createRunner(deps: RunnerDeps) {
       ...(deps.redactor && { redactor: deps.redactor }),
     })
     if (intake.kind === 'failed') return rec.fail(intake.reason, intake.detail)
+    if (intake.kind === 'triaged') {
+      await rec.update(
+        { triage: intake.triage, attempts: { ...attempts(), pm: attempts().pm + 1 } },
+        'drafting',
+      )
+    }
     await rec.event(
       'stage_completed',
       {
@@ -351,7 +382,6 @@ export function createRunner(deps: RunnerDeps) {
       version,
       feedbackIds: [feedback.source.id ?? rec.snapshot.id],
     })
-    await rec.update({ triage, attempts: { ...attempts(), pm: attempts().pm + 1 } }, 'drafting')
     await rec.event('stage_started', { stage: 'pm' })
     const first = await handlePm(
       rec,
@@ -443,12 +473,27 @@ export function createRunner(deps: RunnerDeps) {
     return openGate(rec, input, candidate, 'awaiting_human', state)
   }
 
+  const loadRun = async (runId: string): Promise<RunSnapshot> => {
+    const run = await store.load(runId)
+    if (!run) throw new KurokoError('run_not_found', `run "${runId}" does not exist`)
+    return run
+  }
+
   const recoverFromConflict = async (runId: string): Promise<RunResult> => {
-    const stored = await store.load(runId)
-    if (!stored) throw new KurokoError('run_not_found', `run "${runId}" does not exist`)
+    const stored = await loadRun(runId)
     if (isTerminal(stored.status)) return resultOf(stored)
     const rec = new RunRecorder(store, clock, stored)
-    return rec.fail('concurrent_update', 'the run was updated by someone else while it was running')
+    try {
+      return await rec.fail(
+        'concurrent_update',
+        'the run was updated by someone else while it was running',
+      )
+    } catch (error) {
+      if (!isVersionConflict(error)) throw error
+      const latest = await loadRun(runId)
+      if (isSettled(latest)) return resultOf(latest)
+      throw error
+    }
   }
 
   return {
@@ -487,6 +532,7 @@ export function createRunner(deps: RunnerDeps) {
         createdAt: now,
         updatedAt: now,
       }
+      args.signal?.throwIfAborted()
       await store.create(snapshot)
       logger?.info('run started', { runId, inputHash })
       const rec = new RunRecorder(store, clock, snapshot)
@@ -498,23 +544,16 @@ export function createRunner(deps: RunnerDeps) {
       try {
         return await pipeline(rec, input)
       } catch (error) {
-        if (isKurokoError(error) && error.code === 'version_conflict') {
-          return recoverFromConflict(runId)
-        }
+        if (isVersionConflict(error)) return recoverFromConflict(runId)
         throw error
       }
     },
 
-    async getRun(runId: string): Promise<RunSnapshot> {
-      const run = await store.load(runId)
-      if (!run) throw new KurokoError('run_not_found', `run "${runId}" does not exist`)
-      return run
-    },
+    getRun: loadRun,
 
     async cancel(args: { runId: string; reason?: string }): Promise<RunResult> {
       for (let attempt = 0; ; attempt++) {
-        const run = await store.load(args.runId)
-        if (!run) throw new KurokoError('run_not_found', `run "${args.runId}" does not exist`)
+        const run = await loadRun(args.runId)
         if (isTerminal(run.status)) return resultOf(run)
         const rec = new RunRecorder(store, clock, run)
         try {
@@ -523,10 +562,15 @@ export function createRunner(deps: RunnerDeps) {
             'cancelled',
           )
         } catch (error) {
-          if (attempt === 0 && isKurokoError(error) && error.code === 'version_conflict') continue
+          if (attempt === 0 && isVersionConflict(error)) continue
           throw error
         }
-        await rec.event('run_cancelled', args.reason === undefined ? {} : { reason: args.reason })
+        await rec.event(
+          'run_cancelled',
+          args.reason === undefined ? {} : { reason: args.reason },
+          {},
+          TERMINAL_EVENT_ATTEMPTS,
+        )
         return resultOf(rec.snapshot)
       }
     },

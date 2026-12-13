@@ -187,7 +187,7 @@ const store = inMemoryStore()
 
 | シンボル | 説明 |
 |---|---|
-| `inMemoryStore()` | プロセス内の `Map` に保存する `RunStore`。**永続化しないため、テストとローカル実行専用**です（プロセスを跨いだ再開には使えません）。楽観的ロック（`save` の `expectedVersion` が一致しなければ `KurokoError('version_conflict')`）、`appendEvent` は版を変えない、`save` は `snapshot.events` を無視してイベント列を上書きしない、という `RunStore` の契約どおりに動きます |
+| `inMemoryStore()` | プロセス内の `Map` に保存する `RunStore`。**永続化しないため、テストとローカル実行専用**です（プロセスを跨いだ再開には使えません）。楽観的ロック（`save` の `expectedVersion` が一致しなければ `KurokoError('version_conflict')`）、`appendEvent` は `seq` が次の連番でなければ `version_conflict` にし版を変えない、`save` は `snapshot.events` を無視してイベント列を上書きしない、という `RunStore` の契約どおりに動きます |
 
 ### `@kuroko/core/testing`
 

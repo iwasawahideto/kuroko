@@ -477,6 +477,43 @@ describe('start(): failures', () => {
     expect((await store.load('id-1'))?.status).toBe('drafting')
   })
 
+  it('does not create a run when the signal is already aborted', async () => {
+    const { agent, store, model } = setup([intakeOf('synthetic-01')])
+    await expect(
+      agent.start({ feedback: csv().feedback, signal: AbortSignal.abort(new Error('early')) }),
+    ).rejects.toThrow('early')
+    expect(await store.list()).toEqual([])
+    expect(model.calls).toHaveLength(0)
+  })
+
+  it.each([
+    ['finalizing', {}],
+    ['opening a gate', { inferredAssumption: true }],
+  ])('stops before %s when the signal is aborted during the last critique', async (_, options) => {
+    const controller = new AbortController()
+    const model = createFakeModel([
+      intakeOf('synthetic-01'),
+      pmOf('synthetic-01', options),
+      noFindings(),
+    ])
+    const wrapped: ModelPort = {
+      async generateObject(args) {
+        const result = await model.generateObject(args)
+        if (model.remaining === 0) controller.abort(new Error('stop'))
+        return result
+      },
+    }
+    const onHumanGate = vi.fn(async () => undefined)
+    const { agent, store } = setup([], { model: wrapped, onHumanGate })
+    await expect(
+      agent.start({ feedback: csv().feedback, signal: controller.signal }),
+    ).rejects.toThrow('stop')
+    const run = await store.load('id-1')
+    expect(run?.status).toBe('critiquing')
+    expect(run?.gate).toBeUndefined()
+    expect(onHumanGate).not.toHaveBeenCalled()
+  })
+
   it('passes the abort signal to the gate handler', async () => {
     const controller = new AbortController()
     const onHumanGate = vi.fn(async () => undefined)
@@ -541,6 +578,82 @@ describe('start(): concurrent updates', () => {
       reason: '別チケットで対応',
     })
     expect((await agent.getRun('id-1')).status).toBe('cancelled')
+  })
+
+  it('returns cancelled with unique event seqs when the run is cancelled during intake', async () => {
+    let cancel: () => Promise<RunResult> = async () => {
+      throw new Error('not wired')
+    }
+    const model = createFakeModel([intakeOf('synthetic-01')])
+    const wrapped: ModelPort = {
+      async generateObject(args) {
+        await cancel()
+        return model.generateObject(args)
+      },
+    }
+    const { agent } = setup([], { model: wrapped })
+    cancel = () => agent.cancel({ runId: 'id-1', reason: '取り下げ' })
+    const result = await agent.start({ feedback: csv().feedback })
+    expect(result).toMatchObject({ status: 'cancelled', reason: '取り下げ' })
+    const run = await agent.getRun('id-1')
+    expect(run.triage).toBeUndefined()
+    expect(run.events.map((e) => [e.seq, e.type])).toEqual([
+      [0, 'run_started'],
+      [1, 'stage_started'],
+      [2, 'run_cancelled'],
+    ])
+  })
+
+  it('returns the settled run when marking it failed also conflicts', async () => {
+    const inner = inMemoryStore()
+    let saves = 0
+    const store: RunStore = {
+      ...inner,
+      save: async (snapshot, opts) => {
+        saves++
+        const current = await inner.load(snapshot.id)
+        if (saves === 3 && current) {
+          await inner.save(
+            { ...current, version: current.version + 1 },
+            { expectedVersion: current.version },
+          )
+        }
+        if (snapshot.status === 'failed' && current) {
+          const latest = (await inner.load(snapshot.id)) ?? current
+          await inner.save(
+            { ...latest, status: 'cancelled', version: latest.version + 1 },
+            { expectedVersion: latest.version },
+          )
+          throw new KurokoError('version_conflict', 'busy')
+        }
+        return inner.save(snapshot, opts)
+      },
+    }
+    const { agent } = setup([intakeOf('synthetic-01'), pmOf('synthetic-01'), noFindings()], {
+      store,
+    })
+    expect(await agent.start({ feedback: csv().feedback })).toMatchObject({ status: 'cancelled' })
+  })
+
+  it('rethrows the conflict when the run is still moving after marking it failed conflicts', async () => {
+    const inner = inMemoryStore()
+    let saves = 0
+    const store: RunStore = {
+      ...inner,
+      save: async (snapshot, opts) => {
+        saves++
+        if (saves === 3 || snapshot.status === 'failed') {
+          throw new KurokoError('version_conflict', 'busy')
+        }
+        return inner.save(snapshot, opts)
+      },
+    }
+    const { agent } = setup([intakeOf('synthetic-01'), pmOf('synthetic-01'), noFindings()], {
+      store,
+    })
+    await expect(agent.start({ feedback: csv().feedback })).rejects.toMatchObject({
+      code: 'version_conflict',
+    })
   })
 
   it('fails with concurrent_update when someone else changes a running run', async () => {

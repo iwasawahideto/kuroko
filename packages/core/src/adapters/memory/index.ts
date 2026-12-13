@@ -56,6 +56,12 @@ export function inMemoryStore(): RunStore {
     async appendEvent(runId, event) {
       const entry = runs.get(runId)
       if (!entry) throw new KurokoError('run_not_found', `run "${runId}" does not exist`)
+      if (event.seq !== entry.events.length) {
+        throw new KurokoError(
+          'version_conflict',
+          `run "${runId}" has ${entry.events.length} events, so the next seq must be ${entry.events.length}, got ${event.seq}`,
+        )
+      }
       entry.events.push(structuredClone(event))
     },
 
