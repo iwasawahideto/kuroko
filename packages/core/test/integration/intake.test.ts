@@ -5,7 +5,7 @@ import { createAiSdkModel } from '../../src/adapters/ai-sdk'
 import { runIntake } from '../../src/agents/intake'
 import { normalizeForQuote } from '../../src/agents/intake/verify'
 import { parseFeedback, sample } from '../agents/intake/load-fixtures'
-import { createFakeLogger } from '../support'
+import { createFakeLogger } from '../helpers'
 
 const apiKey = process.env.ANTHROPIC_API_KEY
 const modelId = process.env.KUROKO_INTEGRATION_MODEL ?? 'claude-haiku-5-5'

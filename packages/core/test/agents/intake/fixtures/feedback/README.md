@@ -22,6 +22,6 @@
 
 - `feedback`: `FeedbackInputInit`
 - `modelResponse`: フェイクモデルが返す応答（モデル出力用スキーマの形）。引用は原文（PII を含むものは Redactor 適用後の文字列）から抜き出している
-- `expected`: 単体テストで確かめる期待値（`kind` は `runIntake` の結果の種類）
+- `expected`: 想定する結果。`kind` は `runIntake` の結果の種類（参考）、`requestedSolutionQuote` は顧客が指定した手段の引用（`samples.test.ts` で確かめる）、`pii` は原文に含まれる個人情報らしき文字列（PII のテストと統合テストで、出力に残らないことを確かめる）
 
 `../injection/` には、プロンプトインジェクションの攻撃ケース（合成）があります。`modelResponse` は「攻撃に従ってしまったモデル」の応答で、引用検証とスキーマによって仕様に反映されないことを確かめます。

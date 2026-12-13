@@ -8,7 +8,7 @@ import {
 } from '../../../src/agents/intake/prompts'
 import { computeInputHash } from '../../../src/privacy'
 import { createFakeModel } from '../../../src/testing'
-import { createFakeLogger } from '../../support'
+import { createFakeLogger } from '../../helpers'
 import { injectionCases, parseFeedback, sample } from './load-fixtures'
 
 const cases = injectionCases()

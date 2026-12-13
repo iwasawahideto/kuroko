@@ -32,7 +32,7 @@ export type InjectionCase = {
 }
 
 const loadDir = <T>(dir: string): T[] => {
-  const base = new URL(`../../fixtures/${dir}/`, import.meta.url)
+  const base = new URL(`./fixtures/${dir}/`, import.meta.url)
   return readdirSync(base)
     .filter((name) => name.endsWith('.json'))
     .sort()

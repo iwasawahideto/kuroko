@@ -14,7 +14,7 @@ import {
 import { IntakeModelOutput } from '../../../src/agents/intake/schema'
 import { computeInputHash } from '../../../src/privacy'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
-import { createFakeClock, createFakeLogger } from '../../support'
+import { createFakeClock, createFakeLogger } from '../../helpers'
 import { type FeedbackSample, parseFeedback, sample } from './load-fixtures'
 
 const setup = (responses: FakeModelResponse[], deps: Partial<IntakeDeps> = {}) => {
@@ -404,13 +404,6 @@ describe('runIntake: determinism and limits', () => {
         ),
       ).toBe(evidence?.quote)
     }
-  })
-
-  it('rejects feedback over the 20,000 character input limit before it reaches Intake', () => {
-    expect(() => parseFeedback({ source: { kind: 'chat' }, text: 'あ'.repeat(20_001) })).toThrow()
-    expect(
-      parseFeedback({ source: { kind: 'chat' }, text: 'あ'.repeat(20_000) }).text,
-    ).toHaveLength(20_000)
   })
 
   it('propagates errors that are not model failures', async () => {

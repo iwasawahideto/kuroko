@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { KurokoError } from '../../src'
 import {
@@ -8,7 +8,7 @@ import {
   generateStructured,
 } from '../../src/pipeline/generate'
 import { createFakeModel, type FakeModelResponse } from '../../src/testing'
-import { createFakeClock, createFakeLogger } from '../support'
+import { createFakeClock, createFakeLogger } from '../helpers'
 
 const schema = z.object({ answer: z.string() })
 const repairPrompt = (prompt: string, problems: string) => `${prompt}\nFIX:\n${problems}`
@@ -211,14 +211,43 @@ describe('generateStructured', () => {
     await expect(setup([{ error: config }]).run()).rejects.toBe(config)
   })
 
-  it('falls back to a real timer when the clock has no sleep()', async () => {
-    const { run } = setup([unavailable(), { object: { answer: 'ok' } }], {
-      clock: { now: () => new Date(0) },
-    })
-    const started = Date.now()
-    await expect(run()).resolves.toMatchObject({ ok: true })
-    expect(Date.now() - started).toBeGreaterThanOrEqual(BACKOFF_BASE_MS - 50)
-  }, 5_000)
+  it('falls back to setTimeout when the clock has no sleep()', async () => {
+    vi.useFakeTimers()
+    try {
+      const { run } = setup([unavailable(), { object: { answer: 'ok' } }], {
+        clock: { now: () => new Date(0) },
+      })
+      let settled = false
+      const result = run().finally(() => {
+        settled = true
+      })
+      await vi.advanceTimersByTimeAsync(BACKOFF_BASE_MS - 1)
+      expect(settled).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await expect(result).resolves.toMatchObject({ ok: true, calls: 2 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears the fallback timer when the signal aborts while waiting', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      const { run } = setup([unavailable(), { object: { answer: 'ok' } }], {
+        clock: { now: () => new Date(0) },
+        abortSignal: controller.signal,
+      })
+      const result = run()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(vi.getTimerCount()).toBe(1)
+      controller.abort(new Error('stop'))
+      await expect(result).rejects.toThrow('stop')
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('formatIssues', () => {
