@@ -220,14 +220,14 @@ changesets 設定の要点:
 ```json
 {
   "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
-  "access": "restricted",
+  "access": "public",
   "baseBranch": "main",
   "fixed": [["@kuroko/core", "@kuroko/cli"]],
   "updateInternalDependencies": "patch"
 }
 ```
 
-`access: "restricted"` は GitHub Packages / 非公開前提。npm 公共公開が承認されたら `public` に変える（その時点で再判断）。
+`access: "public"` は npm 公共レジストリでの公開（§7 の D、#9 で決定済み）に合わせたもの。スコープ付きパッケージは既定が restricted のため、明示しないと公開できない。
 
 ---
 
@@ -249,7 +249,7 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 
 - A を既定にする理由: import 名（`@kuroko/core`）を変えずに配れる。モノレポのサブディレクトリ指定（B）は npm のバージョンによって挙動が違うため、Phase 3 で実機確認する
 - C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
-- D に向けた追加作業（#9）: `@kuroko` スコープ（npm 組織）の取得可否の確認、`LICENSE`（MIT）の同梱、README の公開向け校正、`access: "public"`、Trusted Publishing + provenance、初回 publish は取り消せない前提での最終確認
+- D に向けた追加作業（#9）: `@kuroko` スコープ（npm 組織）の取得可否の確認、`LICENSE`（MIT）の同梱、README の公開向け校正、`access: "public"`（changesets 設定は #1 で反映済み）、Trusted Publishing + provenance、初回 publish は取り消せない前提での最終確認
 - どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
 
 `.npmrc`（B の場合、リポジトリには置かず利用者側で設定）:
