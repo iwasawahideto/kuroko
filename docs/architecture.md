@@ -1055,7 +1055,7 @@ type SpecLintOptions = {
 
 #### 9.2.1 実装（`eval/`）
 
-公開 API（`@kuroko/core/eval`）:
+公開 API（`@kuroko/core/eval`）。`defineRubric` はルートからだけ公開し、しきい値（bigram の一致率・回帰の 5 ポイント）・集計の内部関数・プロンプトの版の定数は公開しない:
 
 ```ts
 export function checkSpec(spec: unknown, options?: CheckSpecOptions): DeterministicReport
@@ -1094,7 +1094,7 @@ type DeterministicReport = { specId: string; checks: DeterministicChecks; issues
 
 `DeterministicChecks` の埋め方: `untestableAcs` は `AC_UNVERIFIABLE` の AC の ID、`unsupportedClaims` は `AC_NO_TRACE` / `METRIC_UNSOURCED` / `QUOTE_MISMATCH` / `CLAIM_FORBIDDEN` のメッセージ、`traceabilityComplete` は `AC_NO_TRACE` と `TRACEABILITY_INCOMPLETE` がないこと。
 
-LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`）:
+LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数で、`EvalScore.judge.promptVersion` とレポートで確認できる）:
 
 - システムプロンプトに「成果物だけを見て作者の意図を推測しない。生成したのと同じモデルかもしれないが、それで甘くしない」「アンカーの間なら低い方を選ぶ」を常に書く（同一モデルかどうかはコアからは分からないため、条件分岐させない）
 - ユーザープロンプトにルーブリック（軸・重み・アンカー）を書き、Spec（`schemaVersion` / `version` / `provenance` を除く。生成モデル名で採点が偏らないように）、原文、`expectations`、参考の `idealSpec` をデータ境界（`boundary.ts` のタグ。`spec_<hash>` / `customer_feedback_<hash>` / `expectations_<hash>` / `reference_spec_<hash>`）で囲む。タグの `<hash>` は原文（なければ Spec の JSON）のハッシュ。`redactor` を渡すと、原文・`expectations`・`idealSpec`（JSON にしたもの）に適用してから送る（Golden Dataset に個人情報が混ざっても採点モデルへ流さないため）。`expectations` の決定論チェックには適用前の値を使う

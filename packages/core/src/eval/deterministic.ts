@@ -4,7 +4,7 @@ import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../lint'
 import { bigrams } from '../lint/spec-lint'
 import { GoldenExpectations, type GoldenExpectationsInit } from './golden'
 
-export const EXPECTATION_MIN_COVERAGE = 0.6
+const EXPECTATION_MIN_COVERAGE = 0.6
 
 export type EvalIssueCode =
   | SpecIssueCode

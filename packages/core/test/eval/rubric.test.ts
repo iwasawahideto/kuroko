@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Rubric } from '../../src'
-import { defaultRubric, defineRubric } from '../../src/eval'
+import { defineRubric, Rubric } from '../../src'
+import { defaultRubric } from '../../src/eval'
 import { rubricInit } from '../fixtures'
 
 describe('defaultRubric (default-v1)', () => {

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { DatasetResult, RecordResult } from './dataset'
 import { round } from './number'
 
-export const REGRESSION_MAX_DROP = 0.05
+const REGRESSION_MAX_DROP = 0.05
 
 export const EvalBaseline = z.object({
   schemaVersion: z.literal('1'),

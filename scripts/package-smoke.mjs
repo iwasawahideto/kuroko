@@ -113,6 +113,11 @@ for (const specifier of ${JSON.stringify(specifiers)}) {
   names[specifier] = Object.keys(${load('specifier')}).sort()
   assert.ok(names[specifier].length > 0, \`\${specifier} has no exports\`)
 }
+const evalNames = names['@kuroko/core/eval']
+for (const name of ['scoreSpec', 'checkSpec', 'runDataset', 'parseGoldenDataset', 'defaultRubric']) {
+  assert.ok(evalNames.includes(name), \`@kuroko/core/eval must export \${name}\`)
+}
+assert.ok(!evalNames.includes('defineRubric'), 'defineRubric must be exported only from @kuroko/core')
 process.stdout.write(JSON.stringify(names))
 `
 

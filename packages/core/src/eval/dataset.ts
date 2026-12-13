@@ -186,7 +186,7 @@ const summarizeSplit = (records: readonly RecordResult[]): SplitSummary => {
   }
 }
 
-export const summarize = (rubric: Rubric, records: readonly RecordResult[]): DatasetSummary => ({
+const summarize = (rubric: Rubric, records: readonly RecordResult[]): DatasetSummary => ({
   total: records.length,
   passed: records.filter((r) => r.passed === true).length,
   failed: records.filter((r) => r.passed === false).length,

@@ -2,17 +2,19 @@ import { describe, expect, it } from 'vitest'
 import {
   createDefaultRedactor,
   createReqPmAgent,
+  defineRubric,
   EvalScore,
   KurokoError,
   type Spec,
 } from '../../src'
 import { inMemoryStore } from '../../src/adapters/memory'
 import { buildRepairPrompt } from '../../src/agents/boundary'
-import { defaultRubric, defineRubric, JUDGE_PROMPT_VERSION, scoreSpec } from '../../src/eval'
+import { defaultRubric, scoreSpec } from '../../src/eval'
 import { checkSpec } from '../../src/eval/deterministic'
 import {
   buildJudgePrompt,
   JUDGE_MAX_OUTPUT_TOKENS,
+  JUDGE_PROMPT_VERSION,
   JUDGE_SYSTEM_PROMPT,
 } from '../../src/eval/prompts'
 import { aggregate, judgeOutputSchema } from '../../src/eval/score'

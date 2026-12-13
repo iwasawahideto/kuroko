@@ -18,17 +18,14 @@ export {
   type EvalIssueCode,
 } from './deterministic'
 export {
-  GoldenExpectations,
   type GoldenExpectationsInit,
   type GoldenParseError,
   type GoldenParseResult,
   GoldenRecord,
   type GoldenRecordInit,
   type GoldenSource,
-  GoldenSplit,
   parseGoldenDataset,
 } from './golden'
-export { JUDGE_PROMPT_VERSION } from './prompts'
 export {
   checkRegression,
   createEvalBaseline,
@@ -39,5 +36,5 @@ export {
   formatEvalReport,
   type RegressionResult,
 } from './report'
-export { defaultRubric, defineRubric } from './rubric'
+export { defaultRubric } from './rubric'
 export { type ScoreSpecOptions, scoreSpec } from './score'

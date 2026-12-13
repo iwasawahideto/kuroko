@@ -45,7 +45,7 @@ export interface ScoreSpecOptions {
   abortSignal?: AbortSignal
 }
 
-export interface SpecEvaluation {
+interface SpecEvaluation {
   score: EvalScore
   issues: EvalIssue[]
 }

@@ -206,7 +206,7 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 
 | シンボル | 説明 |
 |---|---|
-| `defaultRubric` | 既定ルーブリック `default-v1`（7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときは `defineRubric()`（ルートと同じもの）で作る |
+| `defaultRubric` | 既定ルーブリック `default-v1`（7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときはルートの `defineRubric()`（`@kuroko/core` から import）で作る |
 | `checkSpec(spec, options?)` | 決定論チェック（スキーマ・SpecLint・AC の数・traceability・引用の一致・未定義語・`expectations`）。`{ specId, checks: DeterministicChecks, issues, passed }` を返し、例外は投げない。`options.phase: 'draft'` で `SpecDraft` として検査する |
 | `scoreSpec(spec, input, options)` | `checkSpec` の後に `options.model` で採点し、`EvalScore`（`judge.modelId` / `judge.promptVersion`（`judge-v1`）/ `rubricVersion` を含む）を返す。temperature 0、構造化出力が不正なら1回だけ修復する。`input` は `agent.score` と同じ `FeedbackInputInit \| undefined` |
 | `parseGoldenDataset(input)` | JSONL の文字列（または `{ name, text }[]`）を解析し、`{ records, errors }` を返す純粋関数。行番号つきでエラーを返す |
@@ -214,8 +214,7 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 | `evaluateGate(result, { baseline? })` / `checkRegression(result, baseline)` | CI の合否。決定論 error のあるレコードが1件でもある、holdout の平均が合格基準未満、baseline から 5 ポイント以上の低下、採点エラーのいずれかで fail |
 | `formatEvalReport(result, gate, options?)` | Markdown レポート（全体・軸別・失敗した Spec と理由・前回との差分・各バージョン） |
 | `createEvalBaseline(result)` / `EvalBaseline` | 回帰ゲートの基準の作成とスキーマ |
-| `GoldenRecord`, `GoldenExpectations`, `GoldenSplit` | Golden Dataset のスキーマ（Zod） |
-| `JUDGE_PROMPT_VERSION` | 採点プロンプトのバージョン（`'judge-v1'`） |
+| `GoldenRecord` | Golden Dataset の1行のスキーマ（Zod） |
 | `ScoreSpecOptions`, `CheckSpecOptions`, `DeterministicReport`, `EvalIssue`, `EvalIssueCode`, `RunDatasetOptions`, `GeneratedSpec`, `DatasetResult`, `RecordResult`, `DatasetSummary`, ほか | 上の関数の入出力の型 |
 
 リポジトリでは `npm run eval` で `packages/core/test/golden/` の合成データを採点します（`ANTHROPIC_API_KEY` がなければ決定論チェックのみ）。
