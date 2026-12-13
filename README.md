@@ -386,3 +386,20 @@ npm に公開されるまでは tarball で配る。GitHub Release の添付フ�
 ## 13. ライセンス
 
 [MIT](LICENSE)。配布パッケージ（`@kuroko/core` / `@kuroko/cli`）にも同じ `LICENSE` を同梱する（`packages/*/LICENSE` はルートのコピー。ルートを変えたら各パッケージへもコピーする。CI で差分を検査する）。
+
+---
+
+## 14. セキュリティ
+
+脆弱性を見つけた場合は、公開の Issue ではなく [SECURITY.md](SECURITY.md) の手順（GitHub Security Advisories の private reporting）で報告してください。報告に実際の顧客データ・個人情報を含めないでください。
+
+リポジトリには次の自動チェックを置いている。
+
+| チェック | 設定 |
+|---|---|
+| 依存の更新（npm / GitHub Actions / pre-commit、週次・cooldown 付き） | [.github/dependabot.yml](.github/dependabot.yml) |
+| CodeQL（JavaScript / TypeScript、GitHub Actions） | [.github/workflows/codeql.yml](.github/workflows/codeql.yml) |
+| シークレットスキャン（gitleaks、履歴全体）・`npm audit`（レポートのみ） | [.github/workflows/security.yml](.github/workflows/security.yml) |
+| 依存の差分レビュー（脆弱性・ライセンス、PR のみ） | [.github/workflows/dependency-review.yml](.github/workflows/dependency-review.yml) |
+
+コミット前にも gitleaks を走らせる場合は、[pre-commit](https://pre-commit.com/) を入れて `pre-commit install` を実行する（設定は [.pre-commit-config.yaml](.pre-commit-config.yaml)）。
