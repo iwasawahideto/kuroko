@@ -3,6 +3,7 @@ import { anthropic } from '@ai-sdk/anthropic'
 import { createReqPmAgent, formatSpecMarkdown, type HumanGateHandler } from '@kuroko/core'
 import { type AiSdkLanguageModel, createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
 import { inMemoryStore } from '@kuroko/core/adapters/memory'
+import { autoApprove } from '@kuroko/core/testing'
 import { createMockLanguageModel } from './mock-model.ts'
 
 const args = process.argv.slice(2)
@@ -20,16 +21,14 @@ const modelId = process.env.KUROKO_EXAMPLE_MODEL ?? 'claude-haiku-5-5'
 const languageModel: AiSdkLanguageModel = useMock ? createMockLanguageModel() : anthropic(modelId)
 console.error(useMock ? '→ model: mock (no API call)' : `→ model: anthropic:${modelId}`)
 
+const recommended = autoApprove({ decidedBy: 'example-auto' })
 const chooseRecommended: HumanGateHandler = async (gate, ctx) => {
-  if (gate.kind === 'risk') return undefined
-  const recommended = gate.options.find((option) => option.recommended)
-  if (!recommended) return undefined
-  const unconfirmed = ctx.draft?.assumptions.some(
-    (assumption) => assumption.source === 'inferred' && assumption.needsConfirmation,
-  )
-  if (recommended.id === 'approve' && unconfirmed) return undefined
-  console.error(`✔ gate "${gate.title}" → ${recommended.label}`)
-  return { type: 'choose', optionId: recommended.id, decidedBy: 'example-auto' }
+  const decision = await recommended(gate, ctx)
+  if (decision?.type === 'choose') {
+    const label = gate.options.find((option) => option.id === decision.optionId)?.label
+    console.error(`✔ gate "${gate.title}" → ${label ?? decision.optionId}`)
+  }
+  return decision
 }
 
 const agent = createReqPmAgent({

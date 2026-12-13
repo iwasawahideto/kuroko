@@ -2,7 +2,7 @@
 
 `@kuroko/core` と Vercel AI SDK のアダプタ（`@kuroko/core/adapters/ai-sdk`）で、顧客の声（`feedback.txt`）から Spec を作る最小構成です。人間ゲートでは推奨の選択肢を自動で選びます。
 
-- 自動で選ばないゲート: `risk`（課金・認証・個人情報・不可逆操作）、推奨のないゲート、推測の前提（`inferred` かつ `needsConfirmation`）が残っているのに確定（`approve`）を推すゲート。これらに当たると選ばずに止まり（`awaiting_human`）、exit 3 で終わります。人間に聞く形は [ai-sdk-human](../ai-sdk-human/) を見てください
+- どのゲートを自動で選ぶかは `@kuroko/core/testing` の `autoApprove()` の条件に従います（このサンプルはログを出すために包むだけ）。選ばないゲートに当たると止まり（`awaiting_human`）、exit 3 で終わります。人間に聞く形は [ai-sdk-human](../ai-sdk-human/) を見てください
 - 確定した Spec は Markdown（`formatSpecMarkdown`）で標準出力に、進捗は標準エラー出力に出します
 
 ## 入れる
