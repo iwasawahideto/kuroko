@@ -18,6 +18,7 @@ export const detectLanguage = (locale: string | undefined, text: string): Output
   return /[぀-ヿ㐀-鿿]/.test(text) ? 'ja' : 'en'
 }
 
+export const FEEDBACK_TAG = 'customer_feedback'
 export const TRIAGE_TAG = 'triage'
 export const SPEC_DRAFT_TAG = 'spec_draft'
 export const CRITIQUE_TAG = 'critique'
@@ -25,7 +26,7 @@ export const DRAFT_ISSUES_TAG = 'draft_issues'
 export const HUMAN_DECISIONS_TAG = 'human_decisions'
 
 export const escapeData = createTagEscaper([
-  'customer_feedback',
+  FEEDBACK_TAG,
   VALIDATION_TAG,
   TRIAGE_TAG,
   SPEC_DRAFT_TAG,

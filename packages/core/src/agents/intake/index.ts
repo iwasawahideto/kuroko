@@ -2,10 +2,9 @@ import { type FeedbackInput, SCHEMA_VERSION, TriageResult, type Unknown } from '
 import { generateStructured, type ModelFailureReason } from '../../pipeline/generate'
 import type { Clock, Logger, ModelPort, Redactor } from '../../ports'
 import { computeInputHash } from '../../privacy/hash'
+import { buildRepairPrompt, detectLanguage } from '../boundary'
 import {
   buildIntakePrompt,
-  buildIntakeRepairPrompt,
-  detectLanguage,
   feedbackTagFor,
   INTAKE_MAX_OUTPUT_TOKENS,
   INTAKE_MESSAGES,
@@ -49,7 +48,7 @@ export async function runIntake(input: FeedbackInput, deps: IntakeDeps): Promise
     schema: IntakeModelOutput,
     system: INTAKE_SYSTEM_PROMPT,
     prompt: buildIntakePrompt({ text, source: input.source, tag: feedbackTagFor(inputHash) }),
-    repairPrompt: buildIntakeRepairPrompt,
+    repairPrompt: buildRepairPrompt,
     temperature: INTAKE_TEMPERATURE,
     maxOutputTokens: INTAKE_MAX_OUTPUT_TOKENS,
     ...(clock && { clock }),

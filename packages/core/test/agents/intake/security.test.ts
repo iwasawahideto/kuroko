@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultRedactor, type Redactor } from '../../../src'
+import { FEEDBACK_TAG } from '../../../src/agents/boundary'
 import { runIntake } from '../../../src/agents/intake'
-import {
-  FEEDBACK_TAG,
-  feedbackTagFor,
-  INTAKE_SYSTEM_PROMPT,
-} from '../../../src/agents/intake/prompts'
+import { feedbackTagFor, INTAKE_SYSTEM_PROMPT } from '../../../src/agents/intake/prompts'
 import { computeInputHash } from '../../../src/privacy/hash'
 import { createFakeModel } from '../../../src/testing'
 import { createFakeLogger } from '../../helpers'
