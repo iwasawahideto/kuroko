@@ -274,12 +274,23 @@ const agent = createReqPmAgent({
   model: createAiSdkModel({ model: openai('gpt-4.1'), temperature: 0 }),
   store: inMemoryStore(),
   onHumanGate: async (gate) => {
-    return { type: 'choose', optionId: gate.options.find(o => o.recommended)!.id }
+    // 推奨がない（選択肢のない missing_info・方針の分岐）か risk なら保留して人間に回す
+    const recommended = gate.options.find((o) => o.recommended)
+    if (!recommended || gate.kind === 'risk') return undefined
+    return { type: 'choose', optionId: recommended.id }
   },
 })
 
 const run = await agent.start({ feedback: { source: { kind: 'chat' }, text: 'CSVの文字化けが直らない' } })
 if (run.status === 'completed') console.log(run.spec)
+if (run.status === 'awaiting_human') {
+  // 後で（別プロセスでもよい）人間の決定を渡して続ける
+  const resumed = await agent.resume({
+    runId: run.runId,
+    gateId: run.gate.id,
+    decision: { type: 'answer', text: 'Excel 2016 です', decidedBy: 'pm@example.com' },
+  })
+}
 ```
 
 CLI:

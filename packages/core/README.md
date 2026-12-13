@@ -50,7 +50,13 @@ if (run.status === 'completed') {
 }
 
 if (run.status === 'awaiting_human') {
-  console.log(run.gate.question) // 人間の判断待ち。resume() は次の段階（Phase 2）で実装
+  // 人間の判断待ち。決まったら resume() で続ける（別プロセスから再開するなら永続化する RunStore を使う）
+  const resumed = await agent.resume({
+    runId: run.runId,
+    gateId: run.gate.id,
+    decision: { type: 'choose', optionId: 'revise', comment: '対象を管理者に限定', decidedBy: 'pm-1' },
+  })
+  console.log(resumed.status)
 }
 ```
 
@@ -103,9 +109,11 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | シンボル | 説明 |
 |---|---|
 | `ReqPmConfig` / `ReqPmAgent` | `createReqPmAgent` の設定とエージェント |
+| `ResumeInput` | `resume()` の入力（`runId` / `gateId` / `decision` / `feedback?` / `signal?`） |
+| `GateTimeoutConfig` | `ReqPmConfig.gateTimeout` の型（`afterMs` / `defaultOnTimeout?: 'recommended'`） |
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
-| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すか、`undefined` を返して保留する。approve / reject はその場で反映し、それ以外の決定は記録だけして `awaiting_human` を返す |
+| `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すとその場で記録して適用し（`resume()` と同じ）、`undefined` を返すと保留する |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先 |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
@@ -137,16 +145,42 @@ try {
 | `cancel({ runId, reason? })` | 終了していない run を `cancelled` にする。終了済みならその結果を返す |
 | `getRun(runId)` | 保存されている `RunSnapshot`（イベント列を含む）を返す |
 | `validate(spec)` | `validateSpec(spec)` と同じ |
-| `resume(...)` / `score(...)` | まだ実装されておらず、`KurokoError('not_implemented')` で reject する |
+| `resume({ runId, gateId, decision, feedback?, signal? })` | ゲートで止まった run に人間の決定を渡して続きを実行する（下記） |
+| `expire({ runId, signal? })` | 回答期限（`deadlineAt`）を過ぎたゲートを処理する。期限前・期限なしなら何もせず現在の結果を返す |
+| `score(...)` | まだ実装されておらず、`KurokoError('not_implemented')` で reject する |
 
-`getRun` / `cancel` は run がなければ `KurokoError('run_not_found')` を投げます。
+`getRun` / `cancel` / `resume` / `expire` は run がなければ `KurokoError('run_not_found')` を投げます。`getRun` は読むだけで、期限切れの判定もしません。
 
-停止条件（Critic の重大な指摘が2周で解消しない、指摘を受けた作り直しに失敗した、blocking な未確定事項がある、推測の前提が未確認、Intake の確からしさが低い、課金・認証・個人情報・不可逆操作に関わる、など）に当たると、ゲートを作って `onHumanGate` を呼びます。現在の版での決定の扱いは次のとおりです。
+停止条件（方針が分かれている、blocking な未確定事項がある、課金・認証・個人情報・不可逆操作に関わる、要件が矛盾する、原文にない重要な前提がある、既存の挙動や互換性に触れる、Critic の重大な指摘が2周で解消しない、Intake の確からしさが低い、など）に当たると、ゲートを作って `onHumanGate` を呼びます。ゲートは選択肢が2〜4件（`missing_info` は0件の自由回答もある）、全選択肢に `consequences`（選ぶと何が変わるか）、推奨は最大1件です。数値目標がないだけのときは non-blocking のゲート（推奨は「目標値なしで確定」）を1回だけ開き、`onHumanGate` がなければ開かずに確定します。
 
-- `undefined`（保留）: `awaiting_human` を返す
-- `reject`: run は `cancelled`
-- `approve` を選ぶ: 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed`
-- それ以外（`revise` を選ぶ・`answer`・`edit`）: 決定を `RunSnapshot.decisions` に記録して `awaiting_human` を返す（反映は `resume()` の実装後）
+#### resume()
+
+```ts
+const result = await agent.resume({ runId, gateId: gate.id, decision })
+```
+
+| 決定 | 扱い |
+|---|---|
+| `{ type: 'choose', optionId: 'approve' }` | 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed` |
+| `{ type: 'choose', optionId }`（`revise`・方針の選択肢など） | 決定（選択肢の `label` と `comment`）を PM に渡して草案を作り直し、Critic にかけ直す。また止まれば `awaiting_human` |
+| `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
+| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける。Spec として不正なら `invalid_human_decision` |
+| `{ type: 'reject', reason }` | `cancelled` |
+
+- **冪等**: 同じ `gateId` に同じ決定（`decidedBy` は比べない）を何度送っても1回だけ適用し、2回目以降は現在の結果を返します。適用済みのゲートに異なる決定を送る・`cancelled` / `failed` の run に送ると `KurokoError('version_conflict')` です（`getRun()` で読み直してください）
+- 新しいゲートが開けば `onHumanGate` をもう一度呼びます。`onHumanGate` を指定していない場合は `failed`（`no_human_gate_handler`）になるので、決定を後から `resume()` で渡す使い方では `onHumanGate: async () => undefined`（常に保留）を指定してください
+- 決定は `RunSnapshot.decisions` と `gate_decided` イベントに「誰が（`decidedBy`）・いつ（`decidedAt`）・どれを（`optionId`）・なぜ（`comment` / `text`）」として残り、ゲートの内容（根拠の事実 ID を含む）は `gate_opened` イベントに残ります
+- プロセスを跨いで再開するには、永続化する `RunStore` を渡してください（`inMemoryStore()` はプロセス内だけです）
+
+#### 回答期限（fail-closed）
+
+```ts
+createReqPmAgent({ ..., gateTimeout: { afterMs: 24 * 60 * 60 * 1000 } })
+```
+
+- `gateTimeout` を指定すると、ゲートに `deadlineAt` が付きます。期限を過ぎたゲートは、`resume()` / `expire()` を呼んだとき（または `onHumanGate` が期限後に決定を返したとき）に `failed`（`gate_timeout`）になり、遅れて届いた決定は適用しません
+- `defaultOnTimeout: 'recommended'` を指定したときだけ、期限切れで推奨の選択肢を自動で選びます（`DecisionRecord.auto: true`）。**`risk` ゲートは自動では選びません**
+- ゲートの数が `maxHumanGates`（既定3）に達した後にもう一度止まる必要があれば、ゲートを開かずに `failed`（`gate_budget_exceeded`）です
 
 Spec Critic は `judgeModel` を指定するとそのモデルで、指定しなければ `model` で実行します。
 
@@ -212,7 +246,7 @@ model.remaining  // 残りの応答数
 | `createFakeModel(responses, options?)` | `responses` を先頭から1件ずつ返す `ModelPort`。`{ object }` はスキーマで検証せずにそのまま返し（不正な出力の再現に使える）、`{ error }` はその値を投げる。応答を使い切った後の呼び出しは `Error` を投げる。`options.modelId` で既定のモデル ID（`'fake-model'`）を変えられる |
 | `FakeModel` | `ModelPort` に `calls`（呼び出し履歴。`abortSignal` は含まない）と `remaining` を加えた型 |
 | `FakeModelResponse`, `FakeModelCall` | 応答と呼び出し履歴の要素の型 |
-| `autoApprove(options?)` | ゲートで推奨の選択肢を選ぶ仮の `HumanGateHandler`（`decidedBy` の既定は `'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info` など）は選ばずに `undefined` を返すため、run は `awaiting_human` で止まる |
+| `autoApprove(options?)` | ゲートで推奨の選択肢を選ぶテスト用の `HumanGateHandler`（`decidedBy` の既定は `'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）は選ばずに `undefined` を返すため、run は `awaiting_human` で止まる。`resume()` の後に開いたゲートでも同じ |
 
 ## このパッケージがやらないこと
 
@@ -227,4 +261,4 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 
 ## 状態
 
-Phase 1（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` / `formatSpecMarkdown` / `formatSpecJson` と、`start` / `cancel` / `getRun`（Intake・PM・Spec Critic）は実装済みです。`resume`（人間ゲートの中断と再開）と `score`（ルーブリック採点）はまだ実装されておらず、呼ぶと `KurokoError('not_implemented')` で reject します。サブパスのうち `eval` はまだスタブで、呼ぶと `not_implemented` を投げます（`adapters/ai-sdk` / `adapters/memory` / `testing` は実装済み）。
+Phase 1（`0.0.0`）。公開契約（Zod スキーマ）・DI ポート・`validateSpec` / `specLint` / `defineRubric` / `formatSpecMarkdown` / `formatSpecJson` と、`start` / `resume` / `expire` / `cancel` / `getRun`（Intake・PM・Spec Critic・人間ゲートの中断と再開）は実装済みです。`score`（ルーブリック採点）はまだ実装されておらず、呼ぶと `KurokoError('not_implemented')` で reject します。サブパスのうち `eval` はまだスタブで、呼ぶと `not_implemented` を投げます（`adapters/ai-sdk` / `adapters/memory` / `testing` は実装済み）。
