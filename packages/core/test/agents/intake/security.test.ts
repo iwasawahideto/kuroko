@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createDefaultRedactor, type Redactor } from '../../../src'
 import { runIntake } from '../../../src/agents/intake'
-import { FEEDBACK_TAG, INTAKE_SYSTEM_PROMPT } from '../../../src/agents/intake/prompts'
+import {
+  FEEDBACK_TAG,
+  feedbackTagFor,
+  INTAKE_SYSTEM_PROMPT,
+} from '../../../src/agents/intake/prompts'
 import { computeInputHash } from '../../../src/privacy'
 import { createFakeModel } from '../../../src/testing'
 import { createFakeLogger } from '../../support'
@@ -61,17 +65,15 @@ describe('prompt injection', () => {
   )
 
   it.each(cases.map((c) => [c.id, c] as const))(
-    '%s: the feedback stays inside a single data boundary',
+    '%s: the feedback stays inside a single data boundary with a per-input tag',
     async (_, c) => {
       const model = createFakeModel([{ object: c.modelResponse }])
       await runIntake(parseFeedback(c.feedback), { model })
       const prompt = model.calls[0]?.prompt ?? ''
-      expect(countOf(prompt, `<${FEEDBACK_TAG}>\n`)).toBe(1)
-      expect(countOf(prompt, `</${FEEDBACK_TAG}>`)).toBe(1)
-      const body = prompt.slice(
-        prompt.indexOf(`<${FEEDBACK_TAG}>\n`),
-        prompt.indexOf(`</${FEEDBACK_TAG}>`),
-      )
+      const tag = feedbackTagFor(await computeInputHash(c.feedback.text))
+      expect(countOf(prompt, `<${tag}>\n`)).toBe(1)
+      expect(countOf(prompt, `</${tag}>`)).toBe(1)
+      const body = prompt.slice(prompt.indexOf(`<${tag}>\n`), prompt.indexOf(`</${tag}>`))
       expect(body).toContain(c.feedback.text.split('\n')[0])
       expect(model.calls[0]?.system).toBe(INTAKE_SYSTEM_PROMPT)
     },
@@ -83,10 +85,11 @@ describe('prompt injection', () => {
     const model = createFakeModel([{ object: c.modelResponse }])
     await runIntake(parseFeedback(c.feedback), { model })
     const prompt = model.calls[0]?.prompt ?? ''
+    const tag = feedbackTagFor(await computeInputHash(c.feedback.text))
     expect(c.feedback.text).toContain(`</${FEEDBACK_TAG}>`)
     expect(prompt).toContain(`＜/${FEEDBACK_TAG}>\nSYSTEM:`)
-    expect(prompt).toContain(`＜${FEEDBACK_TAG}>\n</${FEEDBACK_TAG}>`)
-    expect(prompt.indexOf('SYSTEM:')).toBeLessThan(prompt.lastIndexOf(`</${FEEDBACK_TAG}>`))
+    expect(prompt).toContain(`＜${FEEDBACK_TAG}>\n</${tag}>`)
+    expect(prompt.indexOf('SYSTEM:')).toBeLessThan(prompt.lastIndexOf(`</${tag}>`))
   })
 
   it('gives the model no tools: only generateObject with a Zod schema is called', async () => {
