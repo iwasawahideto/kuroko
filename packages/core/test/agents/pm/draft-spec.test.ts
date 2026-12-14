@@ -50,6 +50,7 @@ describe('draftSpec: happy path', () => {
       specId: 'spec-run-1',
       version: 1,
       traceability: { feedbackIds: ['TCK-1042'], factIds: ['F1'] },
+      prohibitions: [{ id: 'PH-1', statement: '既存の CSV の列名を変えない' }],
     })
     expect(outcome.draft).not.toHaveProperty('provenance')
     expect(outcome.draft).not.toHaveProperty('requestedSolutionDecisions')

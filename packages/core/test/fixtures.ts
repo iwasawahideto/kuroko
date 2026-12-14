@@ -78,7 +78,7 @@ export const spec = (): Spec => ({
     runId: 'run-1',
     intakeVersion: 1,
     modelId: 'fake-model',
-    promptVersion: 'pm-v1',
+    promptVersion: 'pm-v2',
     createdAt: '2026-12-01T00:00:00.000Z',
   },
 })

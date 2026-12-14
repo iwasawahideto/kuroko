@@ -26,6 +26,7 @@ export const pmOutput = (): PmModelOutput => ({
     },
   ],
   constraints: [{ id: 'C1', statement: '既存の CSV 列順を変えない', kind: 'technical' }],
+  prohibitions: [{ id: 'PH-1', statement: '既存の CSV の列名を変えない' }],
   affectedAreas: ['CSV エクスポート'],
   priorityRules: [
     {

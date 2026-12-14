@@ -6,7 +6,7 @@ exports[`formatSpecMarkdown > renders English labels when asked 1`] = `
 - Spec ID: \`SPEC-1\`, Version: 1
 - Source feedback: TCK-1042
 - Source facts: F1, F2
-- Generated: run \`run-1\` / model \`fake-model\` / prompt \`pm-v1\` / intake attempt 1 / 2026-12-01T00:00:00.000Z
+- Generated: run \`run-1\` / model \`fake-model\` / prompt \`pm-v2\` / intake attempt 1 / 2026-12-01T00:00:00.000Z
 
 ## Problem
 
@@ -81,7 +81,7 @@ exports[`formatSpecMarkdown > renders a Japanese spec 1`] = `
 - Spec ID: \`SPEC-1\` / 版: 1
 - 根拠のフィードバック: TCK-1042
 - 根拠の事実: F1, F2
-- 生成: run \`run-1\` / モデル \`fake-model\` / プロンプト \`pm-v1\` / Intake 1 回目 / 2026-12-01T00:00:00.000Z
+- 生成: run \`run-1\` / モデル \`fake-model\` / プロンプト \`pm-v2\` / Intake 1 回目 / 2026-12-01T00:00:00.000Z
 
 ## 課題
 
