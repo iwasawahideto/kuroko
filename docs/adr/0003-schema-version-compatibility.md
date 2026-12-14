@@ -36,6 +36,7 @@ Zod の `z.object` は未知のキーを捨てる（strict にしていない）
 
 - 版の数字からは、どのフィールドがあるか分からない。読み手は任意フィールドの有無で分岐する必要がある（`cases` の有無で `skipped` にするなど）
 - 任意フィールドが増えると分岐が増える。必須にしたくなったら版を上げる
+- 任意フィールドが既存フィールドの意味を変えることがある。`repeats`（Issue #19）が 2 以上の baseline では `holdout.average` / `cases[].passed` / `cases[].weightedScore` が k 回の平均・全回 pass の意味になるが、古い `@kuroko/core` は `repeats` を捨てて k = 1 の結果と比べてしまう（ライブラリの版を混ぜたときに限る）
 
 ## 検討した代替案
 
