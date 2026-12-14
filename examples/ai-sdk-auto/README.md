@@ -13,7 +13,7 @@ npm install   # npm 公開後
 
 npm 公開前は tarball で入れます（[入れ方](../../docs/release.md#6-tarball-での入れ方npm-を使わない場合)）。
 
-`@kuroko/core` のほかに `ai`（5 系）・`zod`（4 系）・`@ai-sdk/anthropic` を使います（`package.json` に記載済み）。
+`@kuroko/core` のほかに `ai`（7 系）・`zod`（4 系）・`@ai-sdk/anthropic`（4 系）を使います（`package.json` に記載済み）。
 
 ## 実モデルで動かす
 
@@ -32,7 +32,7 @@ KUROKO_EXAMPLE_MODEL=claude-opus-5-5 npm start
 npm run start:mock
 ```
 
-`--mock`（または `ANTHROPIC_API_KEY` がないとき）は、AI SDK のモックモデル（`ai/test` の `MockLanguageModelV2`）が `mock-model.ts` の応答を順に返します。AI SDK のアダプタを含む一連（Intake → PM → Spec Critic → 数値目標がないことを確かめる non-blocking のゲート → 推奨の「目標値なしで確定」を自動で選ぶ → 確定）を、API キーなしで確かめられます。モックの応答は同梱の `feedback.txt` に合わせてあるので、別のフィードバックには使えません。
+`--mock`（または `ANTHROPIC_API_KEY` がないとき）は、AI SDK のモックモデル（`ai/test` の `MockLanguageModelV4`）が `mock-model.ts` の応答を順に返します。AI SDK のアダプタを含む一連（Intake → PM → Spec Critic → 数値目標がないことを確かめる non-blocking のゲート → 推奨の「目標値なしで確定」を自動で選ぶ → 確定）を、API キーなしで確かめられます。モックの応答は同梱の `feedback.txt` に合わせてあるので、別のフィードバックには使えません。
 
 ## 型チェック
 
