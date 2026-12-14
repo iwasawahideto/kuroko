@@ -345,7 +345,7 @@ describe('draftSpec: requested solutions', () => {
     [{ solutionId: 'S1', adopted: false, rationaleId: 'PR-1' }, 'outOfScope id'],
     [{ solutionId: 'S1', adopted: true, rationaleId: 'G1' }, 'priorityRules or outOfScope id'],
     [{ solutionId: 'S9', adopted: false, rationaleId: 'OOS-1' }, 'S9 is not a requested solution'],
-  ])('flags an invalid decision %o', async (decision, message) => {
+  ])('flags an invalid decision %o: %s', async (decision, message) => {
     const bad = respond({ requestedSolutionDecisions: [decision] })
     const { outcome } = await run([bad, bad], input())
     expect(outcome.kind).toBe('rejected')
