@@ -11,6 +11,7 @@ import {
   defaultRubric,
   EvalBaseline,
   evaluateGate,
+  type FlakyMode,
   formatEvalReport,
   type GeneratedSpec,
   type GoldenRecord,
@@ -26,9 +27,11 @@ const USAGE = `Usage: npm run eval -- [options] [dataset...]
   --deterministic-only    LLM を呼ばず、idealSpec の決定論チェックだけを行う
   --baseline <path>       回帰ゲートの基準（既定 test/golden/baseline.json）
   --base-baseline <path>  base ブランチの baseline。--baseline と違えばレポートの冒頭に書く（ファイルがなければ「なし」）
-  --update-baseline       LLM 採点の結果で baseline を書き換える（ゲートが pass で error のレコードがないときだけ）
+  --update-baseline       LLM 採点の結果で baseline を書き換える（ゲートが pass で error のレコードがないときだけ。--repeats が 1 以外なら --baseline で別のファイルを指定する）
   --case-regression <mode>
                           ケース単位の回帰ゲート: fail（既定。pass → fail の転落で fail）/ strict（削除と 0.10 以上の低下でも fail）/ off
+  --repeats <n>           各レコードを生成から n 回ずつ実行し、pass@n / pass^n を出す（既定 1。LLM 採点のときだけ。コストと所要時間は約 n 倍）
+  --flaky <mode>          n 回のうち一部だけ pass したケース: fail（既定。holdout にあれば fail）/ report（不安定なケースそのものでは fail にしない。holdout の pass^n と転落の判定は残る）
   --out <path>            Markdown レポートの出力先（標準出力にも出す）
   --json <path>           結果の JSON の出力先
   --model <id>            生成モデル（既定 KUROKO_EVAL_MODEL か claude-haiku-5-5）
@@ -39,6 +42,8 @@ ANTHROPIC_API_KEY がなければ --deterministic-only として動く。
 
 class UsageError extends Error {}
 
+const DEFAULT_BASELINE = 'test/golden/baseline.json'
+
 const parseCommandLine = () => {
   try {
     return parseArgs({
@@ -47,10 +52,12 @@ const parseCommandLine = () => {
         dataset: { type: 'string', multiple: true },
         rubric: { type: 'string', default: 'default-v1' },
         'deterministic-only': { type: 'boolean', default: false },
-        baseline: { type: 'string', default: 'test/golden/baseline.json' },
+        baseline: { type: 'string', default: DEFAULT_BASELINE },
         'base-baseline': { type: 'string' },
         'update-baseline': { type: 'boolean', default: false },
         'case-regression': { type: 'string', default: 'fail' },
+        repeats: { type: 'string', default: '1' },
+        flaky: { type: 'string', default: 'fail' },
         out: { type: 'string' },
         json: { type: 'string' },
         model: { type: 'string' },
@@ -73,6 +80,22 @@ const parseCaseRegression = (value: string): CaseRegressionMode => {
     )
   }
   return mode
+}
+
+const FLAKY_MODES: readonly FlakyMode[] = ['fail', 'report']
+
+const parseFlaky = (value: string): FlakyMode => {
+  const mode = FLAKY_MODES.find((m) => m === value)
+  if (!mode) throw new UsageError(`--flaky must be one of ${FLAKY_MODES.join(', ')} (got ${value})`)
+  return mode
+}
+
+const parseRepeats = (value: string): number => {
+  const repeats = Number(value)
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(repeats) || repeats < 1) {
+    throw new UsageError(`--repeats must be a positive integer (got ${value})`)
+  }
+  return repeats
 }
 
 const parseJson = (text: string, label: string): unknown => {
@@ -143,7 +166,7 @@ const loadBaseline = (path: string): EvalBaseline | undefined => {
 
 const describeBaseline = (baseline: EvalBaseline | undefined): string =>
   baseline
-    ? `holdout ${baseline.holdout.average.toFixed(3)}（${baseline.holdout.count} 件、${baseline.rubric.id}@${baseline.rubric.version}、${baseline.judge.promptVersion}、${baseline.cases ? `ケース単位の結果 ${baseline.cases.length} 件` : 'ケース単位の結果なし'}）`
+    ? `holdout ${baseline.holdout.average.toFixed(3)}（${baseline.holdout.count} 件、${baseline.rubric.id}@${baseline.rubric.version}、${baseline.judge.promptVersion}、${baseline.repeats === undefined ? '' : `repeats ${baseline.repeats}、`}${baseline.cases ? `ケース単位の結果 ${baseline.cases.length} 件` : 'ケース単位の結果なし'}）`
     : 'なし'
 
 const baselineChange = (path: string, current: EvalBaseline | undefined): string | undefined => {
@@ -211,11 +234,18 @@ async function main(): Promise<number> {
     return 0
   }
   const caseRegression = parseCaseRegression(args['case-regression'])
+  const repeats = parseRepeats(args.repeats)
+  const flaky = parseFlaky(args.flaky)
   const patterns = [...(args.dataset ?? []), ...positionals]
   const files = resolveDatasets(patterns.length > 0 ? patterns : ['test/golden/*.jsonl'])
   const records = loadRecords(files)
   const rubric = loadRubric(args.rubric)
   const baselinePath = resolve(args.baseline)
+  if (args['update-baseline'] && repeats !== 1 && baselinePath === resolve(DEFAULT_BASELINE)) {
+    throw new UsageError(
+      `--update-baseline with --repeats ${repeats} would overwrite the default baseline used by CI (repeats 1); write a baseline with repeats other than 1 to another file with --baseline`,
+    )
+  }
   const baseline = loadBaseline(baselinePath)
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   const notes: string[] = []
@@ -256,8 +286,9 @@ async function main(): Promise<number> {
     rubric,
     ...(model && { model }),
     ...(generate && { generate }),
+    repeats,
   })
-  const gate = evaluateGate(result, { ...(baseline && { baseline }), caseRegression })
+  const gate = evaluateGate(result, { ...(baseline && { baseline }), caseRegression, flaky })
   const report = formatEvalReport(result, gate, {
     ...(baseline && { baseline }),
     datasets: files.map(display),

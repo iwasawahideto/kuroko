@@ -1,6 +1,12 @@
 import { z } from 'zod'
 import { checkUniqueIds } from '../contracts/common'
-import type { DatasetResult, RecordResult, RecordStatus } from './dataset'
+import {
+  type DatasetResult,
+  judgementReasons,
+  type RecordResult,
+  type RecordStatus,
+} from './dataset'
+import type { GoldenSplit } from './golden'
 import { round } from './number'
 
 const REGRESSION_MAX_DROP = 0.05
@@ -19,6 +25,7 @@ const EvalBaselineCase = z.object({
   status: z.enum(BASELINE_CASE_STATUSES),
   passed: z.boolean(),
   weightedScore: z.number().min(0).max(1).optional(),
+  passRate: z.number().min(0).max(1).optional(),
 })
 
 export const EvalBaseline = z.object({
@@ -26,6 +33,7 @@ export const EvalBaseline = z.object({
   rubric: z.object({ id: z.string(), version: z.string() }),
   judge: z.object({ modelIds: z.array(z.string()), promptVersion: z.string() }),
   generator: z.object({ modelIds: z.array(z.string()), promptVersions: z.array(z.string()) }),
+  repeats: z.number().int().min(1).optional(),
   holdout: z.object({ average: z.number().min(0).max(1), count: z.number().int().min(1) }),
   dev: z.object({ average: z.number().min(0).max(1).optional(), count: z.number().int().min(0) }),
   dimensions: z.record(z.string(), z.number().min(0).max(4)),
@@ -44,7 +52,12 @@ export type CaseRegressionMode = 'fail' | 'strict' | 'off'
 
 type ActiveCaseMode = Exclude<CaseRegressionMode, 'off'>
 
-type CaseOutcome = { status: RecordStatus; passed: boolean; weightedScore?: number | undefined }
+type CaseOutcome = {
+  status: RecordStatus
+  passed: boolean
+  weightedScore?: number | undefined
+  passRate?: number | undefined
+}
 
 export interface CaseComparison {
   id: string
@@ -58,11 +71,22 @@ export type CaseRegressionResult =
   | { status: 'pass' | 'fail'; mode: ActiveCaseMode; cases: CaseComparison[] }
   | { status: 'skipped'; reason: string; cases?: CaseComparison[] }
 
+export type FlakyMode = 'fail' | 'report'
+
+export interface FlakyResult {
+  status: 'pass' | 'fail'
+  mode: FlakyMode
+  /** pass が 1 回以上 repeats 回未満のケース（dev を含む。ゲートの判定に使うのは holdout だけ） */
+  cases: { id: string; split: GoldenSplit; passes: number; repeats: number }[]
+}
+
 export interface EvalGateResult {
   passed: boolean
   failures: string[]
   regression: RegressionResult
   caseRegression: CaseRegressionResult
+  /** repeats が 2 以上の LLM 採点のときだけ */
+  flaky?: FlakyResult
 }
 
 export interface EvalReportOptions {
@@ -81,6 +105,7 @@ export function createEvalBaseline(result: DatasetResult): EvalBaseline | undefi
     rubric: { id: result.rubric.id, version: result.rubric.version },
     judge: result.judge,
     generator: result.generator,
+    ...(result.summary.repeats !== undefined && { repeats: result.summary.repeats }),
     holdout: { average: holdout.average, count: holdout.count },
     dev: { ...(dev.average !== undefined && { average: dev.average }), count: dev.count },
     dimensions: Object.fromEntries(
@@ -101,6 +126,7 @@ const outcomeOf = (record: RecordResult): CaseOutcome => ({
   status: record.status,
   passed: record.passed === true,
   ...(record.weightedScore !== undefined && { weightedScore: record.weightedScore }),
+  ...(record.passRate !== undefined && { passRate: record.passRate }),
 })
 
 const scaleMismatch = (result: DatasetResult, baseline: EvalBaseline): string | undefined => {
@@ -110,6 +136,11 @@ const scaleMismatch = (result: DatasetResult, baseline: EvalBaseline): string | 
   const prompt = result.judge?.promptVersion
   if (prompt !== baseline.judge.promptVersion) {
     return `採点プロンプトの版が baseline と違う（${baseline.judge.promptVersion} → ${prompt ?? 'なし'}）`
+  }
+  const repeats = result.summary.repeats ?? 1
+  const baseRepeats = baseline.repeats ?? 1
+  if (repeats !== baseRepeats) {
+    return `repeats が baseline と違う（${baseRepeats} → ${repeats}。実行回数が違う平均と合否は比べられない）`
   }
   return undefined
 }
@@ -124,7 +155,7 @@ const countMismatch = (result: DatasetResult, baseline: EvalBaseline): string | 
 const mismatchWith = (result: DatasetResult, baseline: EvalBaseline): string | undefined =>
   scaleMismatch(result, baseline) ?? countMismatch(result, baseline)
 
-/** holdout の平均が baseline から 5 ポイント（0.05）以上下がったら fail。ルーブリック・採点プロンプトの版・holdout の件数が baseline と違えば比べない（skipped） */
+/** holdout の平均が baseline から 5 ポイント（0.05）以上下がったら fail。ルーブリック・採点プロンプトの版・repeats・holdout の件数が baseline と違えば比べない（skipped） */
 export function checkRegression(
   result: DatasetResult,
   baseline: EvalBaseline | undefined,
@@ -231,14 +262,35 @@ const caseFailure = (comparison: CaseComparison): string => {
   }
 }
 
-/** CI の合否。採点エラー・決定論 error のあるレコード・holdout の平均が passThreshold 未満・平均の回帰・ケース単位の回帰（caseRegression。既定 fail）のいずれかで fail */
+const passesOf = (passRate: number, repeats: number): number => Math.round(passRate * repeats)
+
+const passCount = (passRate: number | undefined, repeats: number): string | undefined =>
+  passRate === undefined ? undefined : `${passesOf(passRate, repeats)}/${repeats}`
+
+const checkFlaky = (result: DatasetResult, mode: FlakyMode, repeats: number): FlakyResult => {
+  const cases = result.records.flatMap((r): FlakyResult['cases'] =>
+    r.passRate !== undefined && r.passRate > 0 && r.passRate < 1
+      ? [{ id: r.id, split: r.split, passes: passesOf(r.passRate, repeats), repeats }]
+      : [],
+  )
+  const failing = mode === 'fail' && cases.some((c) => c.split === 'holdout')
+  return { status: failing ? 'fail' : 'pass', mode, cases }
+}
+
+/** CI の合否。採点エラー・決定論 error のあるレコード・holdout の平均が passThreshold 未満・平均の回帰・ケース単位の回帰（caseRegression。既定 fail）のいずれかで fail。repeats が 2 以上なら、holdout の pass^k が passThreshold 未満と、holdout の不安定なケース（flaky。既定 fail、report で判定に使わない）でも fail */
 export function evaluateGate(
   result: DatasetResult,
-  options: { baseline?: EvalBaseline; caseRegression?: CaseRegressionMode } = {},
+  options: {
+    baseline?: EvalBaseline
+    caseRegression?: CaseRegressionMode
+    flaky?: FlakyMode
+  } = {},
 ): EvalGateResult {
   const failures: string[] = []
   const { summary, rubric } = result
+  const repeats = summary.repeats ?? 1
   if (summary.errored > 0) failures.push(`${summary.errored} 件で生成または採点に失敗した`)
+  let flaky: FlakyResult | undefined
   if (result.mode === 'llm') {
     const holdout = summary.splits.holdout.average
     if (holdout === undefined) failures.push('holdout のレコードがない')
@@ -246,6 +298,21 @@ export function evaluateGate(
       failures.push(
         `holdout の平均 ${score3(holdout)} が合格基準 ${rubric.passThreshold.toFixed(2)} を下回った`,
       )
+    }
+    if (repeats > 1) {
+      const passHatK = summary.splits.holdout.passHatK
+      if (passHatK !== undefined && passHatK < rubric.passThreshold) {
+        failures.push(
+          `holdout の pass^${repeats} ${score3(passHatK)} が合格基準 ${rubric.passThreshold.toFixed(2)} を下回った（${repeats} 回すべて pass したケースの割合）`,
+        )
+      }
+      flaky = checkFlaky(result, options.flaky ?? 'fail', repeats)
+      if (flaky.status === 'fail') {
+        const holdoutCases = flaky.cases.filter((c) => c.split === 'holdout')
+        failures.push(
+          `holdout に不安定なケースがある（${repeats} 回のうち一部だけ pass）: ${holdoutCases.map((c) => `${c.id}（${c.passes}/${c.repeats}）`).join(', ')}`,
+        )
+      }
     }
   }
   const broken = result.records.filter((r) => r.issues.some((issue) => issue.severity === 'error'))
@@ -263,7 +330,13 @@ export function evaluateGate(
     const { mode } = caseRegression
     failures.push(...caseRegression.cases.filter((c) => caseFails(c, mode)).map(caseFailure))
   }
-  return { passed: failures.length === 0, failures, regression, caseRegression }
+  return {
+    passed: failures.length === 0,
+    failures,
+    regression,
+    caseRegression,
+    ...(flaky && { flaky }),
+  }
 }
 
 const cell = (text: string): string =>
@@ -287,29 +360,16 @@ const STATUS_LABELS: Record<RecordResult['status'], string> = {
 const verdict = (record: RecordResult): string =>
   record.passed === undefined ? '—' : record.passed ? 'pass' : 'fail'
 
-const failureReasons = (result: DatasetResult, record: RecordResult): string[] => {
-  const { rubric } = result
-  const reasons = record.status === 'error' || record.status === 'no_spec' ? [...record.notes] : []
-  for (const issue of record.issues) {
-    if (issue.severity === 'error') reasons.push(`${issue.code}: ${issue.message}`)
-  }
-  if (record.score && record.score.dimensions.length > 0) {
-    for (const dimension of record.score.dimensions) {
-      if (dimension.score < rubric.minDimensionScore) {
-        const name = rubric.dimensions.find((d) => d.id === dimension.id)?.name ?? dimension.id
-        reasons.push(
-          `${name} が ${dimension.score} 点（最低 ${rubric.minDimensionScore} 点）: ${dimension.rationale}`,
-        )
-      }
-    }
-    if (record.score.weightedScore < rubric.passThreshold) {
-      reasons.push(
-        `重み付きスコア ${score3(record.score.weightedScore)} が ${rubric.passThreshold.toFixed(2)} 未満`,
-      )
-    }
-  }
-  return reasons
-}
+const failureReasons = (result: DatasetResult, record: RecordResult): string[] =>
+  record.runs
+    ? record.runs.flatMap((run, i) => run.reasons.map((reason) => `${i + 1} 回目: ${reason}`))
+    : judgementReasons(result.rubric, record)
+
+const passRateCell = (record: RecordResult, repeats: number): string =>
+  passCount(record.passRate, repeats) ?? '—'
+
+const rangeCell = (record: RecordResult): string =>
+  record.scoreStats ? `${score3(record.scoreStats.min)}〜${score3(record.scoreStats.max)}` : '—'
 
 const diffRow = (
   label: string,
@@ -340,7 +400,7 @@ const CASE_CHANGE_LABELS: Record<CaseComparison['change'], string> = {
   added: '追加（今回のみ）',
 }
 
-const outcomeCell = (outcome: CaseOutcome | undefined): string => {
+const outcomeCell = (outcome: CaseOutcome | undefined, repeats: number): string => {
   if (!outcome) return '—'
   const label =
     outcome.status === 'scored' || outcome.status === 'checked'
@@ -348,7 +408,8 @@ const outcomeCell = (outcome: CaseOutcome | undefined): string => {
         ? 'pass'
         : 'fail'
       : STATUS_LABELS[outcome.status]
-  return `${score3(outcome.weightedScore)}（${label}）`
+  const rate = passCount(outcome.passRate, repeats)
+  return `${score3(outcome.weightedScore)}（${label}${rate === undefined ? '' : `、${rate}`}）`
 }
 
 const CASE_MODE_RULES: Record<ActiveCaseMode, string> = {
@@ -372,8 +433,8 @@ const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): str
       ['ID', '前回', '今回', '差分', '変化'],
       cases.map((c) => [
         c.id,
-        outcomeCell(c.baseline),
-        outcomeCell(c.current),
+        outcomeCell(c.baseline, result.summary.repeats ?? 1),
+        outcomeCell(c.current, result.summary.repeats ?? 1),
         c.delta === undefined ? '—' : points(c.delta),
         CASE_CHANGE_LABELS[c.change],
       ]),
@@ -399,12 +460,45 @@ const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): str
   return lines
 }
 
+const FLAKY_MODE_RULES: Record<FlakyMode, string> = {
+  fail: 'holdout の不安定なケースで fail。dev は一覧に出すだけ',
+  report: '不安定なケースそのものでは fail にしない。holdout の pass^k と転落の判定は残る',
+}
+
+const flakySection = (result: DatasetResult, flaky: FlakyResult): string => {
+  const repeats = result.summary.repeats ?? 1
+  const records = flaky.cases.flatMap((c) => result.records.filter((r) => r.id === c.id))
+  return [
+    `## 不安定なケース（${repeats} 回のうち一部だけ pass）`,
+    `不安定なケースのゲート: ${flaky.status}（モード ${flaky.mode}。${FLAKY_MODE_RULES[flaky.mode]}）`,
+    records.length === 0
+      ? 'なし'
+      : table(
+          ['ID', '分割', 'passRate', '最小〜最大', '各回'],
+          records.map((r) => [
+            r.id,
+            r.split,
+            passRateCell(r, repeats),
+            rangeCell(r),
+            (r.runs ?? [])
+              .map(
+                (run, i) =>
+                  `${i + 1}: ${score3(run.weightedScore)} ${run.passed === true ? 'pass' : 'fail'}`,
+              )
+              .join(' / '),
+          ]),
+        ),
+  ].join('\n\n')
+}
+
 export function formatEvalReport(
   result: DatasetResult,
   gate: EvalGateResult,
   options: EvalReportOptions = {},
 ): string {
   const { summary, rubric } = result
+  const repeats = summary.repeats ?? 1
+  const repeated = repeats > 1
   const sections: string[] = ['<!-- kuroko-eval-report -->', '# kuroko eval レポート']
 
   sections.push(
@@ -418,11 +512,13 @@ export function formatEvalReport(
         ['生成モデル', listOrNone(result.generator.modelIds)],
         ['生成プロンプト', listOrNone(result.generator.promptVersions)],
         ['データセット', listOrNone(options.datasets ?? [])],
+        ...(repeated ? [['repeats', String(repeats)]] : []),
       ],
     ),
   )
-  if (options.notes && options.notes.length > 0) {
-    sections.push(options.notes.map((note) => `> ${note}`).join('\n>\n'))
+  const notes = [...(options.notes ?? []), ...(result.notes ?? [])]
+  if (notes.length > 0) {
+    sections.push(notes.map((note) => `> ${note}`).join('\n>\n'))
   }
 
   sections.push(
@@ -440,12 +536,20 @@ export function formatEvalReport(
     String(split.scored),
     String(split.passed),
     score3(split.average),
+    ...(repeated ? [score3(split.passAtK), score3(split.passHatK)] : []),
   ]
   sections.push(
     [
       '## 全体スコア',
       table(
-        ['分割', '件数', '評価済み', '合格', '平均'],
+        [
+          '分割',
+          '件数',
+          '評価済み',
+          '合格',
+          '平均',
+          ...(repeated ? [`pass@${repeats}`, `pass^${repeats}`] : []),
+        ],
         [
           splitRow('dev', summary.splits.dev),
           splitRow('holdout', summary.splits.holdout),
@@ -455,6 +559,11 @@ export function formatEvalReport(
       result.mode === 'llm'
         ? `合格基準: 重み付きスコア ${rubric.passThreshold.toFixed(2)} 以上かつ全軸 ${rubric.minDimensionScore} 点以上、決定論チェックの error なし。Spec を作れなかったレコードは 0 点として平均に入れる。`
         : '決定論チェックのみ: error がなければ pass。idealSpec のないレコードはスキップする。',
+      ...(repeated
+        ? [
+            `repeats ${repeats}: レコードのスコアは ${repeats} 回の平均、合格は ${repeats} 回すべて pass。pass@${repeats} は 1 回でも pass したケース、pass^${repeats} は ${repeats} 回すべて pass したケースの割合（エラーのレコードを除く）。holdout は pass^${repeats} にも合格基準 ${rubric.passThreshold.toFixed(2)} を当てる。軸別スコアは全 ${repeats} 回の平均で、最低点未満は回数で数える。`,
+          ]
+        : []),
     ].join('\n\n'),
   )
 
@@ -485,18 +594,29 @@ export function formatEvalReport(
     [
       '## レコード',
       table(
-        ['ID', '分割', '状態', 'スコア', '判定', '備考'],
+        [
+          'ID',
+          '分割',
+          '状態',
+          'スコア',
+          ...(repeated ? ['passRate', '最小〜最大'] : []),
+          '判定',
+          '備考',
+        ],
         result.records.map((r) => [
           r.id,
           r.split,
           STATUS_LABELS[r.status],
           score3(r.weightedScore),
+          ...(repeated ? [passRateCell(r, repeats), rangeCell(r)] : []),
           verdict(r),
           r.notes.join(' / '),
         ]),
       ),
     ].join('\n\n'),
   )
+
+  if (gate.flaky) sections.push(flakySection(result, gate.flaky))
 
   const failed = result.records.filter((r) => r.passed === false || r.status === 'error')
   sections.push(
@@ -507,7 +627,7 @@ export function formatEvalReport(
         : failed
             .map((r) =>
               [
-                `### ${cell(r.id)}（${r.split}、${score3(r.weightedScore)}）`,
+                `### ${cell(r.id)}（${r.split}、${score3(r.weightedScore)}${r.passRate === undefined ? '' : `、pass ${passRateCell(r, repeats)}`}）`,
                 ...failureReasons(result, r).map((reason) => `- ${cell(reason)}`),
               ].join('\n'),
             )
@@ -534,7 +654,7 @@ export function formatEvalReport(
         : `回帰ゲート: ${regression.status}（holdout 平均 ${score3(regression.baseline)} → ${score3(regression.current)}、${points(regression.delta)}）`,
       ...(baseline
         ? [
-            `前回: ルーブリック ${baseline.rubric.id}（version ${baseline.rubric.version}）、採点 ${listOrNone(baseline.judge.modelIds)} / ${baseline.judge.promptVersion}、生成 ${listOrNone(baseline.generator.modelIds)} / ${listOrNone(baseline.generator.promptVersions)}`,
+            `前回: ルーブリック ${baseline.rubric.id}（version ${baseline.rubric.version}）、採点 ${listOrNone(baseline.judge.modelIds)} / ${baseline.judge.promptVersion}、生成 ${listOrNone(baseline.generator.modelIds)} / ${listOrNone(baseline.generator.promptVersions)}${baseline.repeats === undefined ? '' : `、repeats ${baseline.repeats}`}`,
             table(['指標', '前回', '今回', '差分'], diffRows),
           ]
         : []),

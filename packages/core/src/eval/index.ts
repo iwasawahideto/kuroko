@@ -5,9 +5,11 @@ export {
   type EvalMode,
   type GeneratedSpec,
   type RecordResult,
+  type RecordRun,
   type RecordStatus,
   type RunDatasetOptions,
   runDataset,
+  type ScoreStats,
   type SplitSummary,
 } from './dataset'
 export {
@@ -37,6 +39,8 @@ export {
   type EvalGateResult,
   type EvalReportOptions,
   evaluateGate,
+  type FlakyMode,
+  type FlakyResult,
   formatEvalReport,
   type RegressionResult,
 } from './report'

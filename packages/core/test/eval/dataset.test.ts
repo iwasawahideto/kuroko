@@ -166,6 +166,248 @@ describe('runDataset', () => {
     expect(result.judge?.modelIds).toEqual([])
   })
 
+  it('runs each record k times with a judge model and summarizes pass@k and pass^k', async () => {
+    const pass = { object: judgeOutput(), modelId: 'judge-a' }
+    const fail = { object: judgeOutput({ grounding: 1 }), modelId: 'judge-a' }
+    const model = createFakeModel([
+      pass,
+      pass,
+      pass,
+      pass,
+      fail,
+      pass,
+      fail,
+      fail,
+      fail,
+      pass,
+      pass,
+    ])
+    const logger = createFakeLogger()
+    const calls: string[] = []
+    const result = await runDataset({
+      records: [
+        record('h1', 'holdout'),
+        record('h2', 'holdout'),
+        record('h3', 'holdout'),
+        record('d1', 'dev'),
+      ],
+      model,
+      generate: async (r) => {
+        calls.push(r.id)
+        return r.id === 'd1' && calls.filter((id) => id === 'd1').length === 2
+          ? { kind: 'none', reason: '草案もない' }
+          : generated()
+      },
+      repeats: 3,
+      logger,
+    })
+    expect(calls).toEqual(['h1', 'h1', 'h1', 'h2', 'h2', 'h2', 'h3', 'h3', 'h3', 'd1', 'd1', 'd1'])
+    expect(model.calls).toHaveLength(11)
+    expect(
+      result.records.map((r) => [r.id, r.status, r.passed, r.passAll, r.passRate, r.weightedScore]),
+    ).toEqual([
+      ['h1', 'scored', true, true, 1, 1],
+      ['h2', 'scored', false, false, 0.6667, 0.95],
+      ['h3', 'scored', false, false, 0, 0.85],
+      ['d1', 'scored', false, false, 0.6667, 0.6667],
+    ])
+    expect(result.records[1]?.scoreStats).toEqual({ min: 0.85, max: 1, stdev: 0.0707 })
+    expect(
+      result.records[1]?.runs?.map((run) => [run.status, run.passed, run.weightedScore]),
+    ).toEqual([
+      ['scored', true, 1],
+      ['scored', false, 0.85],
+      ['scored', true, 1],
+    ])
+    expect(result.records[1]?.runs?.[0]?.reasons).toEqual([])
+    expect(result.records[1]?.runs?.[1]?.reasons).toEqual([
+      `${defaultRubric.dimensions[0]?.name} が 1 点（最低 2 点）: grounding の根拠`,
+    ])
+    expect(result.records[3]?.runs?.[1]).toMatchObject({
+      status: 'no_spec',
+      passed: false,
+      weightedScore: 0,
+      reasons: ['草案もない'],
+    })
+    expect(result.records[3]?.notes).toEqual(['2 回目: 草案もない'])
+    expect(result.summary.repeats).toBe(3)
+    expect(result.summary.splits.holdout).toEqual({
+      count: 3,
+      scored: 3,
+      passed: 1,
+      average: 0.9333,
+      passAtK: 0.6667,
+      passHatK: 0.3333,
+    })
+    expect(result.summary.splits.dev).toMatchObject({ passAtK: 1, passHatK: 0 })
+    expect(result.summary.overall).toMatchObject({ passed: 1, passAtK: 0.75, passHatK: 0.25 })
+    expect(result.summary.dimensions[0]).toMatchObject({ id: 'grounding', belowMin: 4 })
+    expect(result.judge?.modelIds).toEqual(['judge-a'])
+    expect(result.notes).toEqual([
+      'repeats 3: 各レコードを生成から 3 回ずつ独立に実行した。生成と採点の回数が 3 倍になるため、コストと所要時間も約 3 倍になる。',
+    ])
+    const runs = logger.entries.filter((e) => e.msg === 'eval run finished')
+    expect(runs).toHaveLength(12)
+    expect(runs[4]?.fields).toMatchObject({ recordId: 'h2', run: 2, repeats: 3, status: 'scored' })
+    expect(
+      logger.entries.find((e) => e.msg === 'eval record finished' && e.fields?.recordId === 'h2')
+        ?.fields,
+    ).toMatchObject({ runs: 3, repeats: 3, passRate: 0.6667 })
+  })
+
+  it('stops repeating a record at the first error and leaves it out of pass^k', async () => {
+    let call = 0
+    const result = await runDataset({
+      records: [record('h1', 'holdout'), record('h2', 'holdout')],
+      model: createFakeModel([
+        { object: judgeOutput() },
+        { object: judgeOutput() },
+        { object: judgeOutput() },
+        { object: judgeOutput() },
+      ]),
+      generate: async () => {
+        call += 1
+        if (call === 2) throw new KurokoError('model_unavailable', 'rate limited')
+        return generated()
+      },
+      repeats: 3,
+    })
+    expect(call).toBe(5)
+    expect(result.records[0]).toMatchObject({
+      status: 'error',
+      notes: ['2 回目: 生成に失敗: KurokoError: rate limited'],
+    })
+    expect(result.records[0]?.runs?.map((run) => run.status)).toEqual(['scored', 'error'])
+    expect(result.records[0]?.runs?.[1]?.reasons).toEqual(['生成に失敗: KurokoError: rate limited'])
+    expect(result.records[0]?.passRate).toBeUndefined()
+    expect(result.records[0]?.weightedScore).toBeUndefined()
+    expect(result.summary).toMatchObject({ errored: 1 })
+    expect(result.summary.splits.holdout).toMatchObject({ passAtK: 1, passHatK: 1, average: 1 })
+    expect(evaluateGate(result).failures).toContain('1 件で生成または採点に失敗した')
+  })
+
+  it('leaves the runs of an errored record out of the dimension averages', async () => {
+    let call = 0
+    const result = await runDataset({
+      records: [record('h1', 'holdout'), record('h2', 'holdout')],
+      model: createFakeModel([
+        { object: judgeOutput({ grounding: 0 }) },
+        { object: judgeOutput() },
+        { object: judgeOutput() },
+        { object: judgeOutput() },
+      ]),
+      generate: async () => {
+        call += 1
+        if (call === 2) throw new Error('down')
+        return generated()
+      },
+      repeats: 3,
+    })
+    expect(result.records[0]?.status).toBe('error')
+    expect(result.records[0]?.runs?.[0]?.score?.dimensions[0]).toMatchObject({ score: 0 })
+    expect(result.summary.dimensions[0]).toMatchObject({
+      id: 'grounding',
+      average: 4,
+      belowMin: 0,
+    })
+  })
+
+  it('honors the abort signal between the runs of a record', async () => {
+    const controller = new AbortController()
+    let calls = 0
+    const logger = createFakeLogger()
+    await expect(
+      runDataset({
+        records: [record('h1', 'holdout')],
+        model: createFakeModel([{ object: judgeOutput() }, { object: judgeOutput() }]),
+        generate: async () => {
+          calls += 1
+          return generated()
+        },
+        repeats: 3,
+        abortSignal: controller.signal,
+        logger: {
+          ...logger,
+          info: (msg, fields) => {
+            logger.info(msg, fields)
+            if (msg === 'eval run finished') controller.abort(new Error('stop'))
+          },
+        },
+      }),
+    ).rejects.toThrow('stop')
+    expect(calls).toBe(1)
+    expect(logger.entries.filter((e) => e.msg === 'eval run finished')).toHaveLength(1)
+  })
+
+  it('runs each record once in deterministic mode even when repeats is given', async () => {
+    let calls = 0
+    const records = [record('a', 'dev'), record('b', 'holdout')]
+    const result = await runDataset({
+      records,
+      generate: async () => {
+        calls += 1
+        return generated()
+      },
+      repeats: 3,
+    })
+    expect(calls).toBe(2)
+    expect(result.notes).toEqual([
+      '決定論チェックのみのため、repeats 3 を指定しても各レコードを 1 回だけ実行した（同じ入力なら結果が変わらない）。',
+    ])
+    expect(result.summary.repeats).toBeUndefined()
+    expect(result.records.every((r) => r.runs === undefined && r.passRate === undefined)).toBe(true)
+    const { notes: _notes, ...rest } = result
+    expect(rest).toEqual(await runDataset({ records, generate: async () => generated() }))
+  })
+
+  it('keeps the result identical to the single-run result when repeats is 1', async () => {
+    const run = (repeats?: number) =>
+      runDataset({
+        records: [record('a', 'dev'), record('b', 'holdout')],
+        model: createFakeModel([
+          { object: judgeOutput() },
+          { object: judgeOutput({ grounding: 1 }) },
+        ]),
+        generate: async () => generated(),
+        ...(repeats !== undefined && { repeats }),
+      })
+    const result = await run(1)
+    expect(JSON.stringify(result)).toBe(JSON.stringify(await run()))
+    expect(Object.keys(result)).toEqual([
+      'mode',
+      'rubric',
+      'judge',
+      'generator',
+      'records',
+      'summary',
+    ])
+    expect(Object.keys(result.summary)).not.toContain('repeats')
+    expect(Object.keys(result.summary.overall)).toEqual(['count', 'scored', 'passed', 'average'])
+    for (const r of result.records) {
+      expect(Object.keys(r)).toEqual([
+        'id',
+        'split',
+        'tags',
+        'issues',
+        'notes',
+        'generator',
+        'status',
+        'passed',
+        'weightedScore',
+        'score',
+        'deterministic',
+      ])
+    }
+  })
+
+  it('rejects repeats that are not positive integers', async () => {
+    for (const repeats of [0, -1, 1.5, Number.NaN]) {
+      await expect(runDataset({ records: [], repeats })).rejects.toMatchObject({
+        code: 'invalid_input',
+      })
+    }
+  })
+
   it('rejects an invalid rubric and honors the abort signal', async () => {
     await expect(
       runDataset({ records: [], rubric: { ...defaultRubric, passThreshold: 2 } }),

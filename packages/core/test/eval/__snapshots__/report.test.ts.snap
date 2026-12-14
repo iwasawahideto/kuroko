@@ -284,3 +284,115 @@ exports[`formatEvalReport > renders the per-case table with the reasons of regre
 </details>
 "
 `;
+
+exports[`repeats > renders a k = 3 run with an unstable case, per-run reasons and the per-case diff 1`] = `
+"<!-- kuroko-eval-report -->
+
+# kuroko eval レポート
+
+| 項目 | 値 |
+|---|---|
+| モード | LLM 採点 |
+| ルーブリック | default-v1（version 1） |
+| 採点モデル | judge-model |
+| 採点プロンプト | judge-v1 |
+| 生成モデル | gen-model |
+| 生成プロンプト | pm-v1 |
+| データセット | test/golden/dev.jsonl, test/golden/holdout.jsonl |
+| repeats | 3 |
+
+> repeats 3: 各レコードを生成から 3 回ずつ独立に実行した。生成と採点の回数が 3 倍になるため、コストと所要時間も約 3 倍になる。
+
+## 判定: FAIL
+
+- holdout の pass^3 0.333 が合格基準 0.80 を下回った（3 回すべて pass したケースの割合）
+
+- holdout に不安定なケースがある（3 回のうち一部だけ pass）: gd-102（2/3）
+
+- gd-102 が前回の pass から fail に転落した（1.000 → 0.950）
+
+## 全体スコア
+
+| 分割 | 件数 | 評価済み | 合格 | 平均 | pass@3 | pass^3 |
+|---|---|---|---|---|---|---|
+| dev | 1 | 1 | 0 | 0.950 | 1.000 | 0.000 |
+| holdout | 3 | 3 | 1 | 0.933 | 0.667 | 0.333 |
+| 全体 | 4 | 4 | 1 | 0.938 | 0.750 | 0.250 |
+
+合格基準: 重み付きスコア 0.80 以上かつ全軸 2 点以上、決定論チェックの error なし。Spec を作れなかったレコードは 0 点として平均に入れる。
+
+repeats 3: レコードのスコアは 3 回の平均、合格は 3 回すべて pass。pass@3 は 1 回でも pass したケース、pass^3 は 3 回すべて pass したケースの割合（エラーのレコードを除く）。holdout は pass^3 にも合格基準 0.80 を当てる。軸別スコアは全 3 回の平均で、最低点未満は回数で数える。
+
+## 軸別スコア
+
+| 軸 | 重み | 平均（0〜4） | 2 点未満 |  |
+|---|---|---|---|---|
+| Grounding（根拠性） | 0.20 | 2.75 | 5 | 最も弱い |
+| Testability（検証可能性） | 0.20 | 4.00 | 0 |  |
+| Boundary clarity（境界） | 0.15 | 4.00 | 0 |  |
+| Ambiguity handling（迷いどころ） | 0.15 | 4.00 | 0 |  |
+| Completeness（充足性） | 0.15 | 4.00 | 0 |  |
+| Scope discipline（スコープ規律） | 0.10 | 4.00 | 0 |  |
+| Actionability（着手可能性） | 0.05 | 4.00 | 0 |  |
+
+## レコード
+
+| ID | 分割 | 状態 | スコア | passRate | 最小〜最大 | 判定 | 備考 |
+|---|---|---|---|---|---|---|---|
+| gd-001 | dev | 採点済み | 0.950 | 2/3 | 0.850〜1.000 | fail |  |
+| gd-101 | holdout | 採点済み | 1.000 | 3/3 | 1.000〜1.000 | pass |  |
+| gd-102 | holdout | 採点済み | 0.950 | 2/3 | 0.850〜1.000 | fail |  |
+| gd-103 | holdout | 採点済み | 0.850 | 0/3 | 0.850〜0.850 | fail |  |
+
+## 不安定なケース（3 回のうち一部だけ pass）
+
+不安定なケースのゲート: fail（モード fail。holdout の不安定なケースで fail。dev は一覧に出すだけ）
+
+| ID | 分割 | passRate | 最小〜最大 | 各回 |
+|---|---|---|---|---|
+| gd-001 | dev | 2/3 | 0.850〜1.000 | 1: 0.850 fail / 2: 1.000 pass / 3: 1.000 pass |
+| gd-102 | holdout | 2/3 | 0.850〜1.000 | 1: 1.000 pass / 2: 0.850 fail / 3: 1.000 pass |
+
+## 失敗した Spec
+
+### gd-001（dev、0.950、pass 2/3）
+- 1 回目: Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+
+### gd-102（holdout、0.950、pass 2/3）
+- 2 回目: Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+
+### gd-103（holdout、0.850、pass 0/3）
+- 1 回目: Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+- 2 回目: Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+- 3 回目: Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+
+## 前回との差分
+
+回帰ゲート: pass（holdout 平均 0.950 → 0.933、-1.7 pt）
+
+前回: ルーブリック default-v1（version 1）、採点 judge-model / judge-v1、生成 gen-model / pm-v1、repeats 3
+
+| 指標 | 前回 | 今回 | 差分 |
+|---|---|---|---|
+| holdout 平均 | 0.950 | 0.933 | -1.7 pt |
+| dev 平均 | 1.000 | 0.950 | -5.0 pt |
+| Grounding（根拠性）（0〜4） | 3.25 | 2.75 | -0.50 |
+| Testability（検証可能性）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Boundary clarity（境界）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Ambiguity handling（迷いどころ）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Completeness（充足性）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Scope discipline（スコープ規律）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Actionability（着手可能性）（0〜4） | 4.00 | 4.00 | +0.00 |
+
+ケース単位の回帰ゲート: fail（モード fail。pass から fail への転落で fail）
+
+| ID | 前回 | 今回 | 差分 | 変化 |
+|---|---|---|---|---|
+| gd-101 | 1.000（pass、3/3） | 1.000（pass、3/3） | ±0.0 pt | 判定は同じ |
+| gd-102 | 1.000（pass、3/3） | 0.950（fail、2/3） | -5.0 pt | 転落（pass → fail） |
+| gd-103 | 0.850（fail、0/3） | 0.850（fail、0/3） | ±0.0 pt | 判定は同じ |
+
+### gd-102 が転落した理由（1.000 → 0.950）
+- 2 回目: Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+"
+`;
