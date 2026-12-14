@@ -1,6 +1,5 @@
 import { resolve } from 'node:path'
 import {
-  createDefaultRedactor,
   createReqPmAgent,
   defineRubric,
   type FeedbackInputInit,
@@ -130,7 +129,6 @@ async function openPipeline(
     const agent = createReqPmAgent({
       model,
       store: runStore,
-      redactor: createDefaultRedactor(),
       onHumanGate: async (gate, ctx) => {
         await reportIntake(ctx.runId)
         return handleGate(gate, ctx)
@@ -332,7 +330,6 @@ export async function scoreCommand(values: CommandValues, io: Io): Promise<ExitC
   const agent = createReqPmAgent({
     model,
     store: inMemoryStore(),
-    redactor: createDefaultRedactor(),
     ...(rubric && { rubric }),
   })
   const score = await agent.score(parsed.data, feedback)

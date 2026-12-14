@@ -54,12 +54,12 @@ private reporting の画面が表示されない場合は、詳細を書かず�
 
 ## データの扱い
 
-kuroko がモデル・保存先（`RunStore`）・ログ・アダプタへ何を送り、何を送らないかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか) にまとめています。既定の `Redactor`（`createDefaultRedactor()`）は渡したときだけ適用され、氏名は伏せません（理由と補い方は [§10.2](docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。この表と実際の挙動が食い違う場合は、脆弱性として報告してください。
+kuroko がモデル・保存先（`RunStore`）・ログ・アダプタへ何を送り、何を送らないかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか) にまとめています。既定の `Redactor`（`createDefaultRedactor()`）は `redactor` を指定しなければモデルへ送る前に適用され（`redactor: false` で無効）、保存・ログには伏せた後の文面から作ったものだけが残ります（人間の決定の本文などの例外は §10.1）。氏名は伏せません（理由と補い方は [§10.2](docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。この表と実際の挙動が食い違う場合は、脆弱性として報告してください。
 
 ## 対象外
 
 次のものは脆弱性としては扱わず、通常の Issue で受け付けます。
 
-- 利用側のアプリケーションの設定ミス（例: `Redactor` を渡していない構成で PII が送信される）
+- 利用側のアプリケーションの設定ミス（例: `redactor: false` にした構成や、マスクの足りない独自の `Redactor` を渡した構成で PII が送信される）
 - モデル（LLM）提供元のサービス自体の脆弱性
 - 依存パッケージの脆弱性で、kuroko の使い方では到達しないもの（Dependabot で追跡しています）

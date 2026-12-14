@@ -127,3 +127,6 @@ const redactText = (text: string): string =>
 export function createDefaultRedactor(): Redactor {
   return { redact: redactText }
 }
+
+export const resolveRedactor = (redactor: Redactor | false | undefined): Redactor | undefined =>
+  redactor === false ? undefined : (redactor ?? createDefaultRedactor())

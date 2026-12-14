@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { KurokoError } from '../../src'
 import { defaultRubric, evaluateGate, type GeneratedSpec, runDataset } from '../../src/eval'
 import { createFakeModel } from '../../src/testing'
+import { feedbackText, triageResult } from '../fixtures'
 import { createFakeLogger } from '../helpers'
 import { draftOf, generated, record } from './fixtures'
 import { judgeOutput } from './helpers'
@@ -53,6 +54,27 @@ describe('runDataset', () => {
     ])
     expect(result.records[1]?.issues.map((i) => i.code)).toEqual(['AC_UNVERIFIABLE'])
     expect(result.generator).toEqual({ modelIds: ['gen-model'], promptVersions: ['pm-v1'] })
+  })
+
+  it('matches quotes taken from the redacted text, redacting the feedback by default', async () => {
+    const base = triageResult()
+    const triage = {
+      ...base,
+      facts: [
+        ...base.facts,
+        { id: 'F3', statement: '連絡先がある', evidence: [{ quote: '連絡先は [EMAIL] です' }] },
+      ],
+    }
+    const a = record('a', 'dev')
+    const text = `${feedbackText}\n連絡先は taro@example.com です。`
+    const options = {
+      records: [{ ...a, feedback: { ...a.feedback, text } }],
+      generate: async () => generated({ triage }),
+    }
+    const mismatches = (result: Awaited<ReturnType<typeof runDataset>>) =>
+      result.records.flatMap((r) => r.issues).filter((i) => i.code === 'QUOTE_MISMATCH')
+    expect(mismatches(await runDataset(options))).toEqual([])
+    expect(mismatches(await runDataset({ ...options, redactor: false }))).toHaveLength(1)
   })
 
   it('generates, judges and summarizes each record with a judge model', async () => {

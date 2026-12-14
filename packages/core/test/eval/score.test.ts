@@ -181,6 +181,20 @@ describe('scoreSpec', () => {
     expect(model.calls[0]?.prompt).not.toContain('taro@example.com')
   })
 
+  it('applies the default redactor when none is given, and none with redactor: false', async () => {
+    const feedback = {
+      source: { kind: 'email' as const },
+      text: '連絡先は taro@example.com です。CSV が文字化けします。',
+    }
+    const masked = createFakeModel([{ object: judgeOutput() }])
+    await scoreSpec(spec(), feedback, { model: masked })
+    expect(masked.calls[0]?.prompt).toContain('連絡先は [EMAIL] です。')
+    expect(masked.calls[0]?.prompt).not.toContain('taro@example.com')
+    const plain = createFakeModel([{ object: judgeOutput() }])
+    await scoreSpec(spec(), feedback, { model: plain, redactor: false })
+    expect(plain.calls[0]?.prompt).toContain('taro@example.com')
+  })
+
   it('redacts PII in expectations and the reference spec but checks the raw expectations', async () => {
     const model = createFakeModel([{ object: judgeOutput() }])
     const score = await scoreSpec(spec(), feedbackInput(), {
