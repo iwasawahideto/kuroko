@@ -2,13 +2,7 @@ import { globSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, isAbsolute, relative, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createAnthropic } from '@ai-sdk/anthropic'
-import {
-  createDefaultRedactor,
-  createReqPmAgent,
-  defineRubric,
-  isKurokoError,
-  type ModelPort,
-} from '../src'
+import { createReqPmAgent, defineRubric, isKurokoError, type ModelPort } from '../src'
 import { createAiSdkModel } from '../src/adapters/ai-sdk'
 import { inMemoryStore } from '../src/adapters/memory'
 import {
@@ -179,7 +173,6 @@ const generator =
       model,
       judgeModel,
       store: inMemoryStore(),
-      redactor: createDefaultRedactor(),
       onHumanGate: autoApprove({ decidedBy: 'eval' }),
     })
     const result = await agent.start({ feedback: record.feedback })
@@ -261,7 +254,6 @@ async function main(): Promise<number> {
   const result = await runDataset({
     records,
     rubric,
-    redactor: createDefaultRedactor(),
     ...(model && { model }),
     ...(generate && { generate }),
   })

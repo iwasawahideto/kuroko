@@ -28,7 +28,7 @@ export interface RunDatasetOptions {
   /** Spec の作り方。未指定なら各レコードの idealSpec を SpecDraft として扱う */
   generate?: (record: GoldenRecord) => Promise<GeneratedSpec>
   glossary?: readonly string[]
-  /** 原文の引用照合と採点モデルへの送信の前に適用する。未指定なら createDefaultRedactor()、false で無効 */
+  /** 原文の引用照合と採点モデルへの送信の前に適用する。未指定なら createDefaultRedactor()、false で無効。Spec を作った agent と同じ設定にする */
   redactor?: Redactor | false
   logger?: Logger
   clock?: Clock
@@ -111,6 +111,7 @@ async function evaluateRecord(
   options: RunDatasetOptions,
 ): Promise<RecordResult> {
   const base = { id: record.id, split: record.split, tags: record.tags, issues: [], notes: [] }
+  const redactor = resolveRedactor(options.redactor)
   let generated: GeneratedSpec
   try {
     generated = options.generate ? await options.generate(record) : fromIdealSpec(record)
@@ -131,7 +132,6 @@ async function evaluateRecord(
     ...(options.glossary && { glossary: options.glossary }),
   }
   if (!options.model) {
-    const redactor = resolveRedactor(options.redactor)
     const text = redactor ? await redactor.redact(record.feedback.text) : record.feedback.text
     const report = checkSpec(generated.spec, { ...context, feedback: { text } })
     return {
@@ -150,7 +150,7 @@ async function evaluateRecord(
       model: options.model,
       rubric,
       ...(options.generate && record.idealSpec !== undefined && { idealSpec: record.idealSpec }),
-      ...(options.redactor !== undefined && { redactor: options.redactor }),
+      redactor: redactor ?? false,
       ...(options.logger && { logger: options.logger }),
       ...(options.clock && { clock: options.clock }),
       ...(options.abortSignal && { abortSignal: options.abortSignal }),
