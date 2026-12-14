@@ -46,7 +46,7 @@ async function aiSdkModel(provider: string, modelId: string): Promise<ModelPort>
   } catch (error) {
     if (isModuleNotFound(error, 'ai')) {
       throw new CliError(
-        'モデルを使うには Vercel AI SDK（ai@5）が必要です。`npm install ai` してください（the "ai" package is not installed）',
+        'モデルを使うには Vercel AI SDK（ai@7）が必要です。`npm install ai` してください（the "ai" package is not installed）',
       )
     }
     throw error

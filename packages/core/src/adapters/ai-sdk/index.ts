@@ -2,10 +2,14 @@ import { generateObject, type LanguageModel, NoObjectGeneratedError } from 'ai'
 import { KurokoError } from '../../errors'
 import type { GenerateObjectArgs, GenerateObjectResult, ModelPort } from '../../ports'
 
-/** ai@5 の LanguageModel（LanguageModelV2 またはゲートウェイのモデル ID）。公開型が ai の型定義に依存しないよう構造で受ける */
+/** ai@7 の LanguageModel（LanguageModelV2 / V3 / V4 またはゲートウェイのモデル ID）。公開型が ai の型定義に依存しないよう構造で受ける */
 export type AiSdkLanguageModel =
   | string
-  | { readonly specificationVersion: 'v2'; readonly provider: string; readonly modelId: string }
+  | {
+      readonly specificationVersion: 'v2' | 'v3' | 'v4'
+      readonly provider: string
+      readonly modelId: string
+    }
 
 /** temperature / maxOutputTokens はコアがエージェントごとに渡す既定値より優先する */
 export type AiSdkModelOptions = {
@@ -72,7 +76,7 @@ const toKurokoError = (error: unknown): unknown => {
   return error
 }
 
-/** Vercel AI SDK（ai@5）の generateObject を ModelPort に適合させる。リトライはコアに任せるため maxRetries は 0 */
+/** Vercel AI SDK（ai@7）の generateObject を ModelPort に適合させる。リトライはコアに任せるため maxRetries は 0 */
 export function createAiSdkModel(options: AiSdkModelOptions): ModelPort {
   return {
     async generateObject<T>(args: GenerateObjectArgs<T>): Promise<GenerateObjectResult<T>> {
