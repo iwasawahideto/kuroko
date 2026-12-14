@@ -60,7 +60,7 @@ if (run.status === 'awaiting_human') {
 }
 ```
 
-モデルへの送信前・`RunStore` への保存前・ログ前に、既定の `Redactor`（`createDefaultRedactor()`）でメールアドレス・電話番号・カード番号・住所らしき文字列を伏せます。氏名は伏せないため、必要なら独自の `Redactor` を渡します（[docs/architecture.md §10.2](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。マスクしない場合は `redactor: false` を渡します。
+モデルへ送る前に、既定の `Redactor`（`createDefaultRedactor()`）でメールアドレス・電話番号・カード番号・住所らしき文字列を伏せます。保存・ログには伏せた後の文面から作ったものだけが残ります（人間の決定の本文などの例外は [docs/architecture.md §10.1](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#101-何がどこへ送られるか)）。氏名は伏せないため、必要なら独自の `Redactor` を渡します（[§10.2](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。マスクしない場合は `redactor: false` を渡します。
 
 ## 公開 API
 
@@ -76,7 +76,7 @@ if (run.status === 'awaiting_human') {
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
 | `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options`（`FormatSpecMarkdownOptions`）の `language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
 | `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない |
-| `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent` と `scoreSpec` / `runDataset` は `redactor` を指定しなければこれを既定で適用する（モデルへの送信前・保存前・ログ前）。`redactor: false` で無効にでき、独自の `Redactor` を渡すとそれだけを使う |
+| `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent` と `scoreSpec` / `runDataset` は `redactor` を指定しなければこれを既定で使う（適用範囲は「使い方」の末尾） |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_input` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `run_not_found` / `version_conflict` |
 | `isKurokoError(error)` | `KurokoError` かどうかを `name` と `code` で判定する型ガード |
 

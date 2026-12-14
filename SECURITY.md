@@ -54,7 +54,7 @@ private reporting の画面が表示されない場合は、詳細を書かず�
 
 ## データの扱い
 
-kuroko がモデル・保存先（`RunStore`）・ログ・アダプタへ何を送り、何を送らないかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか) にまとめています。既定の `Redactor`（`createDefaultRedactor()`）は `redactor` を指定しなければモデルへの送信前・保存前・ログ前に適用され（`redactor: false` で無効）、氏名は伏せません（理由と補い方は [§10.2](docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。この表と実際の挙動が食い違う場合は、脆弱性として報告してください。
+kuroko がモデル・保存先（`RunStore`）・ログ・アダプタへ何を送り、何を送らないかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか) にまとめています。既定の `Redactor`（`createDefaultRedactor()`）は `redactor` を指定しなければモデルへ送る前に適用され（`redactor: false` で無効）、保存・ログには伏せた後の文面から作ったものだけが残ります（人間の決定の本文などの例外は §10.1）。氏名は伏せません（理由と補い方は [§10.2](docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。この表と実際の挙動が食い違う場合は、脆弱性として報告してください。
 
 ## 対象外
 

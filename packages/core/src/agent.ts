@@ -35,7 +35,7 @@ export interface ReqPmConfig {
   /** 人間ゲートのハンドラ。未指定なら run は failed（no_human_gate_handler）になり、自動承認はしない */
   onHumanGate?: HumanGateHandler
   exporter?: SpecExporter
-  /** モデルへの送信・RunStore への保存・ログの前に適用する。未指定なら createDefaultRedactor()、false で無効 */
+  /** モデルへ送る前に適用する。未指定なら createDefaultRedactor()、false で無効。保存・ログに何が残るかは docs/architecture.md §10.1 */
   redactor?: Redactor | false
   /** ログ出力先。未指定なら何も出さない */
   logger?: Logger
