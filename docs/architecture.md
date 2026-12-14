@@ -644,6 +644,39 @@ const CritiqueReport = z.object({
 })
 ```
 
+### 5.3.2 PRD / Design Doc / AI Spec の責務
+
+実装に渡す仕様は、読む人と決める内容で3つの文書に分かれる。`Spec` は **AI Spec** にあたり、PRD と Design Doc の代わりにはならない。
+
+| 文書 | 決める内容 | 読む人 | kuroko での扱い |
+|---|---|---|---|
+| PRD | なぜ作るか・誰の何の課題か・どうなれば成功か（Why / What） | プロダクトの関係者・デザイナー・エンジニア | 書かない。AI Spec 単体で読めるよう、課題とゴールだけを短く持つ |
+| Design Doc | どう作るか（構成・データモデル・API・代替案の比較）（How） | エンジニア・レビュアー | 書かない（コードベースを見ないため。§12）。判断の材料（制約・影響範囲・現状）を渡す |
+| AI Spec | 今回の変更の境界（やること・やらないこと・してはいけないこと）、迷ったときの優先順位、検証の仕方 | 実装エージェントとレビュアー | `Spec` として出す。作業手順への分解（Tasks）は持たない（実装エージェントか Design Doc の責務） |
+
+`Spec` の各フィールドがどの文書の責務に寄るか。`prohibitions` / `currentState` は [ADR-0004](adr/0004-prohibitions-and-current-state.md) で決めた未実装のフィールド。
+
+| フィールド | 寄る文書 | 誰が書くか | 備考 |
+|---|---|---|---|
+| `schemaVersion` / `specId` / `version` | （パイプライン専用） | パイプライン | 契約の版と Spec の識別子・版 |
+| `title` | 共通 | PM | |
+| `problemStatement` | PRD | PM | 400字以内。AI Spec 単体で読めるように持つ |
+| `goals` | PRD | PM | |
+| `acceptanceCriteria` | AI Spec（Validation） | PM | Given / When / Then。事実 ID に紐づく |
+| `outOfScope` | AI Spec（Out of Scope） | PM | 今回作らない機能・変えない範囲。理由必須・1件以上 |
+| `constraints` | AI Spec（Must） | PM | 守るべき技術・ビジネス・法務・デザインの制約 |
+| `prohibitions`（未実装） | AI Spec（Must Not） | PM | 実装するときにしてはいけない操作。事実・人間の決定・`currentState` に根拠があるものだけ。既定 `[]` |
+| `affectedAreas` | AI Spec（Design Doc への入力） | PM | 変更が及びうる画面・機能。顧客の言葉で書ける粒度で、事実から書く |
+| `currentState`（未実装） | AI Spec（Current State） | 呼び出し側（パイプラインが写す） | 関連ファイルと従うべき既存パターン。顧客の原文由来ではないので `traceability` の対象外。渡さなければ無い |
+| `priorityRules` | AI Spec | PM | 迷ったときにどちらを優先するか |
+| `assumptions` | PRD / AI Spec | PM | 推測は確認待ちにする。確認済みの前提は AI Spec の前提になる |
+| `openQuestions` | PRD | PM | blocking なものが残る限り AI Spec として確定しない |
+| `risks` | PRD / Design Doc | PM | |
+| `dependencies` | Design Doc | PM | |
+| `testPlan` | AI Spec（Validation） | PM | AC ごとの検証の仕方 |
+| `traceability` | （パイプライン専用） | パイプライン | AC の事実 ID の和集合と、元のフィードバックの ID |
+| `provenance` | （パイプライン専用） | パイプライン | 生成の来歴（run・モデル・プロンプトの版） |
+
 ### 5.4 人間ゲート
 
 ```ts
