@@ -238,6 +238,11 @@ async function main(): Promise<number> {
   }
   if (!baseline)
     notes.push(`baseline（${display(baselinePath)}）がないため、回帰ゲートは比較しない。`)
+  if (baseline && !baseline.cases) {
+    notes.push(
+      `baseline（${display(baselinePath)}）にケース単位の結果（cases）がないため、ケース単位の回帰ゲートは比較しない。\`npm run eval -- --update-baseline\` で作り直す。`,
+    )
+  }
 
   let model: ModelPort | undefined
   let generate: ((record: GoldenRecord) => Promise<GeneratedSpec>) | undefined
