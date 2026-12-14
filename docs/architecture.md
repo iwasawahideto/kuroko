@@ -656,26 +656,26 @@ const CritiqueReport = z.object({
 
 `Spec` の各フィールドがどの文書の責務に寄るか。`prohibitions` / `currentState` は [ADR-0004](adr/0004-prohibitions-and-current-state.md) で決めた未実装のフィールド。
 
-| フィールド | 寄る文書 | 誰が書くか | 備考 |
+| フィールド | 寄る文書 | 誰が書くか | 備考（誰がどう書くかの補足） |
 |---|---|---|---|
-| `schemaVersion` / `specId` / `version` | （パイプライン専用） | パイプライン | 契約の版と Spec の識別子・版 |
-| `title` | 共通 | PM | |
-| `problemStatement` | PRD | PM | 400字以内。AI Spec 単体で読めるように持つ |
+| `schemaVersion` / `specId` / `version` | パイプライン専用 | パイプライン | |
+| `title` | PRD・AI Spec | PM | |
+| `problemStatement` | PRD | PM | AI Spec 単体で読めるよう、短く持つ |
 | `goals` | PRD | PM | |
-| `acceptanceCriteria` | AI Spec（Validation） | PM | Given / When / Then。事実 ID に紐づく |
-| `outOfScope` | AI Spec（Out of Scope） | PM | 今回作らない機能・変えない範囲。理由必須・1件以上 |
-| `constraints` | AI Spec（Must） | PM | 守るべき技術・ビジネス・法務・デザインの制約 |
-| `prohibitions`（未実装） | AI Spec（Must Not） | PM | 実装するときにしてはいけない操作。事実・人間の決定・`currentState` に根拠があるものだけ。既定 `[]` |
-| `affectedAreas` | AI Spec（Design Doc への入力） | PM | 変更が及びうる画面・機能。顧客の言葉で書ける粒度で、事実から書く |
-| `currentState`（未実装） | AI Spec（Current State） | 呼び出し側（パイプラインが写す） | 関連ファイルと従うべき既存パターン。顧客の原文由来ではないので `traceability` の対象外。渡さなければ無い |
-| `priorityRules` | AI Spec | PM | 迷ったときにどちらを優先するか |
-| `assumptions` | PRD / AI Spec | PM | 推測は確認待ちにする。確認済みの前提は AI Spec の前提になる |
-| `openQuestions` | PRD | PM | blocking なものが残る限り AI Spec として確定しない |
-| `risks` | PRD / Design Doc | PM | |
+| `acceptanceCriteria` | AI Spec（Validation） | PM | 事実 ID に紐づけて書く |
+| `outOfScope` | AI Spec（Out of Scope） | PM | 理由を必ず書く |
+| `constraints` | AI Spec（Must） | PM | |
+| `prohibitions`（未実装） | AI Spec（Must Not） | PM | 事実・人間の決定・`currentState` に根拠があるものだけを書く |
+| `affectedAreas` | AI Spec | PM | 事実から画面・機能・モジュールの単位で書く。パスは `currentState` か原文にあるものだけ |
+| `currentState`（未実装） | AI Spec（Current State） | 呼び出し側 | `start()` の `context` で渡し、パイプラインが Spec に写す。LLM は書かない |
+| `priorityRules` | AI Spec | PM | |
+| `assumptions` | PRD・AI Spec | PM | 推測は確認待ちにして書く |
+| `openQuestions` | PRD | PM | |
+| `risks` | PRD・Design Doc | PM | |
 | `dependencies` | Design Doc | PM | |
-| `testPlan` | AI Spec（Validation） | PM | AC ごとの検証の仕方 |
-| `traceability` | （パイプライン専用） | パイプライン | AC の事実 ID の和集合と、元のフィードバックの ID |
-| `provenance` | （パイプライン専用） | パイプライン | 生成の来歴（run・モデル・プロンプトの版） |
+| `testPlan` | AI Spec（Validation） | PM | |
+| `traceability` | パイプライン専用 | パイプライン | AC の事実 ID から作る |
+| `provenance` | パイプライン専用 | パイプライン | |
 
 ### 5.4 人間ゲート
 
@@ -1435,7 +1435,7 @@ createReqPmAgent({ model, store, redactor })
 - コード生成・PR 作成
 - Web UI / ホスティング / マルチテナント認証
 - 顧客との直接対話（質問の文面生成まではやるが、送信は利用側）
-- 既存コードベースの自動解析（`affectedAreas` は入力として受け取る）
+- 既存コードベースの自動解析（コードの現状は呼び出し側が `currentState` で渡す。[ADR-0004](adr/0004-prohibitions-and-current-state.md)）
 - CLI を製品の主役にすること。CLI は開発・検証用アダプターであり、業務運用は利用側アプリ（Web / Slack bot / バッチ）が担う
 
 ---
