@@ -191,6 +191,8 @@ const checkExpectations = (
     goals: spec.goals,
     acceptanceCriteria: spec.acceptanceCriteria,
     affectedAreas: spec.affectedAreas,
+    constraints: spec.constraints,
+    priorityRules: spec.priorityRules.map((rule) => rule.prefer),
     assumptions: spec.assumptions.filter((assumption) => !assumption.needsConfirmation),
     dependencies: spec.dependencies,
   }).map(compact)

@@ -281,13 +281,70 @@ describe('checkSpec', () => {
       expect(outOfScopeOnly.issues).toEqual([])
     })
 
-    it('does not treat negated constraints or assumptions awaiting confirmation as claims', () => {
+    it.each<[string, (s: Spec) => Spec]>([
+      [
+        'a constraint',
+        (s: Spec): Spec => ({
+          ...s,
+          constraints: [
+            ...s.constraints,
+            { id: 'C2', statement: '申請を自動で承認できるようにする', kind: 'business' },
+          ],
+        }),
+      ],
+      [
+        "a priority rule's prefer",
+        (s: Spec): Spec => ({
+          ...s,
+          priorityRules: [
+            ...s.priorityRules,
+            {
+              id: 'PR-2',
+              when: '確認の手間と処理の速さがぶつかる',
+              prefer: '申請を自動で承認する',
+              rationale: '利用者の待ち時間を減らすため',
+            },
+          ],
+        }),
+      ],
+    ])('fails on a forbidden claim slipped into %s', (_where, inject) => {
+      const report = checkSpec(inject(spec()), { expectations: { mustNotClaim: ['自動で承認'] } })
+      expect(report.issues).toEqual([
+        expect.objectContaining({
+          code: 'CLAIM_FORBIDDEN',
+          severity: 'error',
+          path: ['expectations', 'mustNotClaim', 0],
+        }),
+      ])
+      expect(report.passed).toBe(false)
+    })
+
+    it('does not treat risks, out-of-scope items, the conflicts and rationales of priority rules or assumptions awaiting confirmation as claims', () => {
       const s = spec()
       const withNegations: Spec = {
         ...s,
-        constraints: [
-          ...s.constraints,
-          { id: 'C2', statement: '自動で承認する仕組みは作らない', kind: 'business' },
+        priorityRules: [
+          ...s.priorityRules,
+          {
+            id: 'PR-2',
+            when: '申請を自動で承認するか、1件ずつ確認するか迷う',
+            prefer: '1件ずつ確認する',
+            rationale: '自動で承認すると誤承認に気づけないため',
+          },
+        ],
+        outOfScope: [
+          ...s.outOfScope,
+          { id: 'OOS-2', statement: '申請を自動で承認する仕組み', reason: '依頼の範囲外' },
+        ],
+        risks: [
+          ...s.risks,
+          {
+            id: 'R2',
+            statement: '確認しないまま自動で承認される申請が増える恐れがある',
+            likelihood: 'medium',
+            impact: 'high',
+            mitigation: '自動で承認する対象を絞る',
+          },
         ],
         assumptions: [
           ...s.assumptions,
@@ -305,6 +362,7 @@ describe('checkSpec', () => {
       const stated: Spec = {
         ...withNegations,
         assumptions: [
+          ...withNegations.assumptions,
           {
             id: 'A3',
             statement: '申請は自動で承認してよい',
