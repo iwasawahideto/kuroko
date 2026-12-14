@@ -1,8 +1,25 @@
 import { z } from 'zod'
-import type { DatasetResult, RecordResult } from './dataset'
+import { checkUniqueIds } from '../contracts/common'
+import type { DatasetResult, RecordResult, RecordStatus } from './dataset'
 import { round } from './number'
 
 const REGRESSION_MAX_DROP = 0.05
+const CASE_REGRESSION_MAX_DROP = 0.1
+const CASE_DROP_POINTS = `${(CASE_REGRESSION_MAX_DROP * 100).toFixed(0)} pt`
+
+const BASELINE_CASE_STATUSES = [
+  'scored',
+  'no_spec',
+  'error',
+] as const satisfies readonly RecordStatus[]
+
+const EvalBaselineCase = z.object({
+  id: z.string().min(1),
+  split: z.literal('holdout'),
+  status: z.enum(BASELINE_CASE_STATUSES),
+  passed: z.boolean(),
+  weightedScore: z.number().min(0).max(1).optional(),
+})
 
 export const EvalBaseline = z.object({
   schemaVersion: z.literal('1'),
@@ -12,6 +29,10 @@ export const EvalBaseline = z.object({
   holdout: z.object({ average: z.number().min(0).max(1), count: z.number().int().min(1) }),
   dev: z.object({ average: z.number().min(0).max(1).optional(), count: z.number().int().min(0) }),
   dimensions: z.record(z.string(), z.number().min(0).max(4)),
+  cases: z
+    .array(EvalBaselineCase)
+    .superRefine((cases, ctx) => checkUniqueIds(ctx, cases, []))
+    .optional(),
 })
 export type EvalBaseline = z.infer<typeof EvalBaseline>
 
@@ -19,10 +40,29 @@ export type RegressionResult =
   | { status: 'pass' | 'fail'; current: number; baseline: number; delta: number }
   | { status: 'skipped'; reason: string }
 
+export type CaseRegressionMode = 'fail' | 'strict' | 'off'
+
+type ActiveCaseMode = Exclude<CaseRegressionMode, 'off'>
+
+type CaseOutcome = { status: RecordStatus; passed: boolean; weightedScore?: number | undefined }
+
+export interface CaseComparison {
+  id: string
+  change: 'regressed' | 'improved' | 'declined' | 'unchanged' | 'removed' | 'added'
+  baseline?: CaseOutcome
+  current?: CaseOutcome
+  delta?: number
+}
+
+export type CaseRegressionResult =
+  | { status: 'pass' | 'fail'; mode: ActiveCaseMode; cases: CaseComparison[] }
+  | { status: 'skipped'; reason: string; cases?: CaseComparison[] }
+
 export interface EvalGateResult {
   passed: boolean
   failures: string[]
   regression: RegressionResult
+  caseRegression: CaseRegressionResult
 }
 
 export interface EvalReportOptions {
@@ -48,10 +88,22 @@ export function createEvalBaseline(result: DatasetResult): EvalBaseline | undefi
         d.average === undefined ? [] : [[d.id, d.average]],
       ),
     ),
+    cases: result.records.flatMap((r) => {
+      const status = BASELINE_CASE_STATUSES.find((s) => s === r.status)
+      return r.split === 'holdout' && status
+        ? [{ id: r.id, split: 'holdout' as const, ...outcomeOf(r), status }]
+        : []
+    }),
   }
 }
 
-const mismatchWith = (result: DatasetResult, baseline: EvalBaseline): string | undefined => {
+const outcomeOf = (record: RecordResult): CaseOutcome => ({
+  status: record.status,
+  passed: record.passed === true,
+  ...(record.weightedScore !== undefined && { weightedScore: record.weightedScore }),
+})
+
+const scaleMismatch = (result: DatasetResult, baseline: EvalBaseline): string | undefined => {
   const rubric = `${result.rubric.id}@${result.rubric.version}`
   const baseRubric = `${baseline.rubric.id}@${baseline.rubric.version}`
   if (rubric !== baseRubric) return `ルーブリックが baseline と違う（${baseRubric} → ${rubric}）`
@@ -59,12 +111,18 @@ const mismatchWith = (result: DatasetResult, baseline: EvalBaseline): string | u
   if (prompt !== baseline.judge.promptVersion) {
     return `採点プロンプトの版が baseline と違う（${baseline.judge.promptVersion} → ${prompt ?? 'なし'}）`
   }
-  const count = result.summary.splits.holdout.count
-  if (count !== baseline.holdout.count) {
-    return `holdout の件数が baseline と違う（${baseline.holdout.count} → ${count}）`
-  }
   return undefined
 }
+
+const countMismatch = (result: DatasetResult, baseline: EvalBaseline): string | undefined => {
+  const count = result.summary.splits.holdout.count
+  return count === baseline.holdout.count
+    ? undefined
+    : `holdout の件数が baseline と違う（${baseline.holdout.count} → ${count}）`
+}
+
+const mismatchWith = (result: DatasetResult, baseline: EvalBaseline): string | undefined =>
+  scaleMismatch(result, baseline) ?? countMismatch(result, baseline)
 
 /** holdout の平均が baseline から 5 ポイント（0.05）以上下がったら fail。ルーブリック・採点プロンプトの版・holdout の件数が baseline と違えば比べない（skipped） */
 export function checkRegression(
@@ -88,15 +146,95 @@ export function checkRegression(
   }
 }
 
+const compareCase = (
+  id: string,
+  baseline: CaseOutcome,
+  current: CaseOutcome | undefined,
+): CaseComparison => {
+  if (!current) return { id, change: 'removed', baseline }
+  const delta =
+    baseline.weightedScore === undefined || current.weightedScore === undefined
+      ? undefined
+      : round(current.weightedScore - baseline.weightedScore)
+  const change: CaseComparison['change'] =
+    baseline.passed && !current.passed
+      ? 'regressed'
+      : !baseline.passed && current.passed
+        ? 'improved'
+        : delta !== undefined && delta <= -CASE_REGRESSION_MAX_DROP
+          ? 'declined'
+          : 'unchanged'
+  return { id, change, baseline, current, ...(delta !== undefined && { delta }) }
+}
+
+const caseFails = (comparison: CaseComparison, mode: ActiveCaseMode): boolean =>
+  comparison.change === 'regressed' ||
+  (mode === 'strict' && (comparison.change === 'removed' || comparison.change === 'declined'))
+
+/** holdout の各ケースを baseline の cases と ID で突き合わせる。fail（既定）は pass → fail の転落で、strict はさらに削除と 0.10 以上の低下でも fail。holdout の件数が違えば、fail では比較結果を参考に付けた skipped、strict では ID が一致するケースを比べる */
+export function checkCaseRegression(
+  result: DatasetResult,
+  baseline: EvalBaseline | undefined,
+  mode: CaseRegressionMode = 'fail',
+): CaseRegressionResult {
+  if (mode === 'off') return { status: 'skipped', reason: 'ケース単位の比較を off にしている' }
+  if (result.mode !== 'llm') {
+    return { status: 'skipped', reason: 'LLM 採点をしていないため比較しない' }
+  }
+  if (!baseline) return { status: 'skipped', reason: 'baseline がない' }
+  const holdout = result.records.filter((r) => r.split === 'holdout')
+  if (holdout.length === 0) return { status: 'skipped', reason: 'holdout のレコードがない' }
+  const mismatch = scaleMismatch(result, baseline)
+  if (mismatch) return { status: 'skipped', reason: mismatch }
+  if (!baseline.cases) {
+    return {
+      status: 'skipped',
+      reason: 'baseline に cases がない（古い baseline。createEvalBaseline で作り直す）',
+    }
+  }
+  const current = new Map(holdout.map((r) => [r.id, outcomeOf(r)]))
+  const known = new Set(baseline.cases.map((c) => c.id))
+  const cases = [
+    ...baseline.cases.map(({ id, split: _split, ...outcome }) =>
+      compareCase(id, outcome, current.get(id)),
+    ),
+    ...holdout
+      .filter((r) => !known.has(r.id))
+      .map((r): CaseComparison => ({ id: r.id, change: 'added', current: outcomeOf(r) })),
+  ]
+  const countDiffers = countMismatch(result, baseline)
+  if (countDiffers && mode === 'fail') {
+    return {
+      status: 'skipped',
+      reason: `${countDiffers}。strict なら ID が一致するケースを比べる`,
+      cases,
+    }
+  }
+  return { status: cases.some((c) => caseFails(c, mode)) ? 'fail' : 'pass', mode, cases }
+}
+
 const points = (delta: number): string =>
   `${delta > 0 ? '+' : delta < 0 ? '-' : '±'}${Math.abs(delta * 100).toFixed(1)} pt`
 
 const score3 = (value: number | undefined): string => (value === undefined ? '—' : value.toFixed(3))
 
-/** CI の合否。採点エラー・決定論 error のあるレコード・holdout の平均が passThreshold 未満・回帰のいずれかで fail */
+const caseFailure = (comparison: CaseComparison): string => {
+  const before = score3(comparison.baseline?.weightedScore)
+  const after = score3(comparison.current?.weightedScore)
+  switch (comparison.change) {
+    case 'regressed':
+      return `${comparison.id} が前回の pass から fail に転落した（${before} → ${after}）`
+    case 'removed':
+      return `${comparison.id} が baseline にあって今回の holdout にない（削除か改名）`
+    default:
+      return `${comparison.id} のスコアが前回の ${before} から ${after} に下がった（${points(comparison.delta ?? 0)}。strict では ${CASE_DROP_POINTS} 以上の低下で fail）`
+  }
+}
+
+/** CI の合否。採点エラー・決定論 error のあるレコード・holdout の平均が passThreshold 未満・平均の回帰・ケース単位の回帰（caseRegression。既定 fail）のいずれかで fail */
 export function evaluateGate(
   result: DatasetResult,
-  options: { baseline?: EvalBaseline } = {},
+  options: { baseline?: EvalBaseline; caseRegression?: CaseRegressionMode } = {},
 ): EvalGateResult {
   const failures: string[] = []
   const { summary, rubric } = result
@@ -120,7 +258,12 @@ export function evaluateGate(
       `holdout の平均が前回の ${score3(regression.baseline)} から ${score3(regression.current)} に下がった（${points(regression.delta)}。${(REGRESSION_MAX_DROP * 100).toFixed(0)} pt 以上の低下で fail）`,
     )
   }
-  return { passed: failures.length === 0, failures, regression }
+  const caseRegression = checkCaseRegression(result, options.baseline, options.caseRegression)
+  if (caseRegression.status === 'fail') {
+    const { mode } = caseRegression
+    failures.push(...caseRegression.cases.filter((c) => caseFails(c, mode)).map(caseFailure))
+  }
+  return { passed: failures.length === 0, failures, regression, caseRegression }
 }
 
 const cell = (text: string): string =>
@@ -187,6 +330,74 @@ const diffRow = (
 
 const listOrNone = (values: readonly string[]): string =>
   values.length === 0 ? '—' : values.join(', ')
+
+const CASE_CHANGE_LABELS: Record<CaseComparison['change'], string> = {
+  regressed: '転落（pass → fail）',
+  improved: '改善（fail → pass）',
+  declined: `低下（${CASE_DROP_POINTS} 以上）`,
+  unchanged: '判定は同じ',
+  removed: '削除（baseline のみ）',
+  added: '追加（今回のみ）',
+}
+
+const outcomeCell = (outcome: CaseOutcome | undefined): string => {
+  if (!outcome) return '—'
+  const label =
+    outcome.status === 'scored' || outcome.status === 'checked'
+      ? outcome.passed
+        ? 'pass'
+        : 'fail'
+      : STATUS_LABELS[outcome.status]
+  return `${score3(outcome.weightedScore)}（${label}）`
+}
+
+const CASE_MODE_RULES: Record<ActiveCaseMode, string> = {
+  fail: 'pass から fail への転落で fail',
+  strict: `pass から fail への転落・削除・${CASE_DROP_POINTS} 以上の低下で fail`,
+}
+
+const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): string[] => {
+  const caseRegression = gate.caseRegression
+  const lines = [
+    caseRegression.status === 'skipped'
+      ? `ケース単位の回帰ゲート: skipped（${caseRegression.reason}）`
+      : `ケース単位の回帰ゲート: ${caseRegression.status}（モード ${caseRegression.mode}。${CASE_MODE_RULES[caseRegression.mode]}）`,
+  ]
+  const { cases } = caseRegression
+  if (!cases) return lines
+  const reference = caseRegression.status === 'skipped'
+  if (reference) lines.push('参考: 次の表はゲートの判定には使っていない。')
+  lines.push(
+    table(
+      ['ID', '前回', '今回', '差分', '変化'],
+      cases.map((c) => [
+        c.id,
+        outcomeCell(c.baseline),
+        outcomeCell(c.current),
+        c.delta === undefined ? '—' : points(c.delta),
+        CASE_CHANGE_LABELS[c.change],
+      ]),
+    ),
+  )
+  const removed = cases.filter((c) => c.change === 'removed').map((c) => c.id)
+  const strict = !reference && caseRegression.mode === 'strict'
+  if (removed.length > 0 && !strict) {
+    lines.push(
+      `警告: baseline にあって今回の holdout にない ID（削除か改名）: ${removed.join(', ')}。holdout を変えたら baseline を作り直す。`,
+    )
+  }
+  for (const c of cases.filter((c) => c.change === 'regressed')) {
+    const record = result.records.find((r) => r.id === c.id)
+    const reasons = record ? failureReasons(result, record) : []
+    lines.push(
+      [
+        `### ${cell(c.id)} が転落した理由${reference ? '（参考）' : ''}（${score3(c.baseline?.weightedScore)} → ${score3(c.current?.weightedScore)}）`,
+        ...reasons.map((reason) => `- ${cell(reason)}`),
+      ].join('\n'),
+    )
+  }
+  return lines
+}
 
 export function formatEvalReport(
   result: DatasetResult,
@@ -327,6 +538,7 @@ export function formatEvalReport(
             table(['指標', '前回', '今回', '差分'], diffRows),
           ]
         : []),
+      ...caseRegressionSection(result, gate),
     ].join('\n\n'),
   )
 

@@ -66,6 +66,7 @@ describe('root exports', () => {
       'defineRubric',
       'EXPECTATION_MIN_COVERAGE',
       'REGRESSION_MAX_DROP',
+      'CASE_REGRESSION_MAX_DROP',
       'summarize',
       'JUDGE_PROMPT_VERSION',
       'GoldenSplit',
@@ -77,6 +78,7 @@ describe('root exports', () => {
     expect([...evalExports].sort()).toEqual([
       'EvalBaseline',
       'GoldenRecord',
+      'checkCaseRegression',
       'checkRegression',
       'checkSpec',
       'createEvalBaseline',

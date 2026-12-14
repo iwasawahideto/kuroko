@@ -27,6 +27,10 @@ export {
   parseGoldenDataset,
 } from './golden'
 export {
+  type CaseComparison,
+  type CaseRegressionMode,
+  type CaseRegressionResult,
+  checkCaseRegression,
   checkRegression,
   createEvalBaseline,
   EvalBaseline,
