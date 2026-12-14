@@ -644,6 +644,38 @@ const CritiqueReport = z.object({
 })
 ```
 
+### 5.3.2 PRD / Design Doc / AI Spec の責務
+
+実装に渡す仕様は、読む人と決める内容で3つの文書に分かれる。`Spec` は **AI Spec** にあたり、PRD と Design Doc の代わりにはならない。
+
+| 文書 | 決める内容 | 読む人 | kuroko での扱い |
+|---|---|---|---|
+| PRD | なぜ作るか・誰の何の課題か・どうなれば成功か（Why / What） | プロダクトの関係者・デザイナー・エンジニア | 書かない。AI Spec 単体で読めるよう、課題とゴールだけを短く持つ |
+| Design Doc | どう作るか（構成・データモデル・API・代替案の比較）（How） | エンジニア・レビュアー | 書かない（コードベースを見ないため。§12）。判断の材料（制約・影響範囲）を渡す |
+| AI Spec | 今回の変更の境界（やること・やらないこと・してはいけないこと）、迷ったときの優先順位、検証の仕方 | 実装エージェントとレビュアー | `Spec` として出す。作業手順への分解（Tasks）は持たない（実装エージェントか Design Doc の責務） |
+
+`Spec` の各フィールドがどの文書の責務に寄るか。`prohibitions` は [ADR-0004](adr/0004-prohibitions.md) で決めた未実装のフィールド。今のコードの動き（Current State）をどう受け取るかは [#40](https://github.com/iwasawahideto/kuroko/issues/40) で設計する。
+
+| フィールド | 寄る文書 | 誰が書くか | 備考（誰がどう書くかの補足） |
+|---|---|---|---|
+| `schemaVersion` / `specId` / `version` | パイプライン専用 | パイプライン | |
+| `title` | PRD・AI Spec | PM | |
+| `problemStatement` | PRD | PM | AI Spec 単体で読めるよう、短く持つ |
+| `goals` | PRD | PM | |
+| `acceptanceCriteria` | AI Spec（Validation） | PM | 事実 ID に紐づけて書く |
+| `outOfScope` | AI Spec（Out of Scope） | PM | 理由を必ず書く |
+| `constraints` | AI Spec（Must） | PM | |
+| `prohibitions`（未実装） | AI Spec（Must Not） | PM | 事実・人間の決定に根拠があるものだけを書く |
+| `affectedAreas` | AI Spec | PM | 事実から画面・機能・モジュールの単位で書く |
+| `priorityRules` | AI Spec | PM | |
+| `assumptions` | PRD・AI Spec | PM | 推測は確認待ちにして書く |
+| `openQuestions` | PRD | PM | |
+| `risks` | PRD・Design Doc | PM | |
+| `dependencies` | Design Doc | PM | |
+| `testPlan` | AI Spec（Validation） | PM | |
+| `traceability` | パイプライン専用 | パイプライン | AC の事実 ID から作る |
+| `provenance` | パイプライン専用 | パイプライン | |
+
 ### 5.4 人間ゲート
 
 ```ts
@@ -1402,7 +1434,7 @@ createReqPmAgent({ model, store, redactor })
 - コード生成・PR 作成
 - Web UI / ホスティング / マルチテナント認証
 - 顧客との直接対話（質問の文面生成まではやるが、送信は利用側）
-- 既存コードベースの自動解析（`affectedAreas` は入力として受け取る）
+- 既存コードベースの自動解析（コアでは行わない。調べた結果を受け取る口は [#40](https://github.com/iwasawahideto/kuroko/issues/40) で設計する）
 - CLI を製品の主役にすること。CLI は開発・検証用アダプターであり、業務運用は利用側アプリ（Web / Slack bot / バッチ）が担う
 
 ---
