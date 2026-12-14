@@ -1,4 +1,4 @@
-import { MockLanguageModelV2 } from 'ai/test'
+import { MockLanguageModelV4 } from 'ai/test'
 
 const intake = {
   summary: 'CSV を Excel で開くと日本語が文字化けし、週3回手作業で直している',
@@ -96,9 +96,9 @@ const draft = {
 
 const critique = { findings: [] }
 
-export function createMockLanguageModel(): MockLanguageModelV2 {
+export function createMockLanguageModel(): MockLanguageModelV4 {
   const responses: unknown[] = [intake, draft, critique]
-  return new MockLanguageModelV2({
+  return new MockLanguageModelV4({
     provider: 'mock',
     modelId: 'mock-model',
     doGenerate: async () => {
@@ -106,8 +106,11 @@ export function createMockLanguageModel(): MockLanguageModelV2 {
       if (next === undefined) throw new Error('The mock model has no scripted response left.')
       return {
         content: [{ type: 'text', text: JSON.stringify(next) }],
-        finishReason: 'stop',
-        usage: { inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage: {
+          inputTokens: { total: 0, noCache: 0, cacheRead: undefined, cacheWrite: undefined },
+          outputTokens: { total: 0, text: 0, reasoning: undefined },
+        },
         warnings: [],
       }
     },
