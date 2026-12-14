@@ -100,10 +100,7 @@ function checkTarballManifest(tarball) {
   const found = installScripts.filter((name) => manifest.scripts?.[name] !== undefined)
   assert.deepEqual(found, [], `${tarball} has install scripts`)
   assert.equal(manifest.license, 'MIT', `${tarball}: license`)
-  assert.ok(
-    manifest.repository?.url?.includes(repositoryUrl),
-    `${tarball}: repository.url must contain ${repositoryUrl}`,
-  )
+  assert.equal(manifest.repository?.url, `git+${repositoryUrl}.git`, `${tarball}: repository.url`)
   assert.ok(manifest.bugs?.url, `${tarball}: bugs.url is missing`)
   assert.ok(manifest.homepage, `${tarball}: homepage is missing`)
   const license = spawnSync('tar', ['-xzOf', tarball, 'package/LICENSE'])
