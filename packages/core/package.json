@@ -114,7 +114,7 @@
   "devDependencies": {
     "@ai-sdk/anthropic": "^2.0.117",
     "@vitest/coverage-v8": "^4.1.0",
-    "ai": "^5.0.296",
+    "ai": "^7.0.173",
     "tsx": "^4.23.15",
     "zod": "^4.0.0"
   }
