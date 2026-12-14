@@ -340,8 +340,11 @@ kuroko validate --spec spec.json
 | `codeql.yml` | CodeQL（`javascript-typescript` / `actions`）。結果は Security タブ | PR / main / 週次 |
 | `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。CI の gitleaks の版と `.pre-commit-config.yaml` の rev が一致するかも確かめる。`npm audit --omit=dev`（レポートのみ、fail しない） | PR / main / 週次 |
 | `dependency-review.yml` | PR で追加・更新される依存の脆弱性とライセンス（許可リスト方式）を検査 | PR |
+| `dependabot-auto-merge.yml` | Dependabot の PR のうち update-type が minor / patch のものに auto-merge（squash）を設定する。major・不明な値は何もしない（手動でマージ）。グループ更新は最も大きい update-type で判定するので、major を含むグループは自動マージされない | PR（Dependabot が作成・更新したものだけ） |
 
 依存の更新は Dependabot（`.github/dependabot.yml`）。npm / GitHub Actions / pre-commit を週次で、cooldown（既定 7 日、npm の major は 30 日）を付けて取り込む。
+
+cooldown を経た版の PR のうち、minor / patch は CI の必須チェックが通ると `dependabot-auto-merge.yml` が設定した auto-merge でマージされる。major は自動マージせず、手動で確認してマージする。前提として、リポジトリ設定の「Allow auto-merge」を有効にし、main の Ruleset で必須ステータスチェックを設定しておく（設定がないと auto-merge を設定できない、またはチェックを待たずにマージされる）。マージは `GITHUB_TOKEN` で行うため、マージ後の main への push では CI が走らない（CodeQL / `security.yml` は週次の schedule で走る）。
 
 コミット前にも gitleaks を走らせる場合は、[pre-commit](https://pre-commit.com/) を入れて `pre-commit install` を実行する（設定は `.pre-commit-config.yaml`）。
 
