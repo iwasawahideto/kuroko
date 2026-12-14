@@ -55,7 +55,7 @@ prohibitions: z.array(Prohibition).optional(),
 | 新しいデータを古いライブラリで読む | 通る。`z.object` が未知のキーを捨てるので、禁止事項は消える |
 
 - Golden Dataset の `idealSpec`（16 件中 8 件。Issue #20 本文の「13 件」は古い数）は、書き換えずに `prohibitions: undefined` として読める。実装 Issue でテストを足して固定する
-- AI SDK（ai@5）は Zod 4 のスキーマを `io: 'input'` で JSON Schema にするので、任意のフィールドは `required` に入らない。モデルは `prohibitions` を省略できる。ai@7 への更新（#25）で変換が変わらないかは実装時に確かめる
+- 任意のフィールドは、構造化出力の JSON Schema で `required` に入らない想定で、モデルは `prohibitions` を省略できる。ai@7（#25）の `Output.object` で実際にそうなるかは実装時に確かめる
 
 ### 4. 周辺の扱い
 
