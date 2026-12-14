@@ -128,6 +128,39 @@ describe('createAiSdkModel', () => {
     )
   })
 
+  it.each(['length', 'content-filter'] as const)(
+    'maps an empty response that stopped with %s to KurokoError(invalid_model_output)',
+    async (unified) => {
+      const model = new MockLanguageModelV4({
+        doGenerate: async (options) => ({
+          ...(await respondWith('')(options)),
+          finishReason: { unified, raw: unified },
+        }),
+      })
+      const error = await caught(call(model))
+      expect(isKurokoError(error) && error.code).toBe('invalid_model_output')
+      expect((error as Error).cause).toBeInstanceOf(Error)
+      expect(((error as Error).cause as Error).name).toBe('AI_NoOutputGeneratedError')
+    },
+  )
+
+  it('calls the model once and logs no AI SDK warnings', async () => {
+    const warnings: unknown[] = []
+    const globals = globalThis as { AI_SDK_LOG_WARNINGS?: unknown }
+    const previous = globals.AI_SDK_LOG_WARNINGS
+    globals.AI_SDK_LOG_WARNINGS = (event: { warnings: unknown[] }) => {
+      warnings.push(...event.warnings)
+    }
+    try {
+      const model = new MockLanguageModelV4({ doGenerate: respondWith('{"answer":"ok"}') })
+      await call(model)
+      expect(model.doGenerateCalls).toHaveLength(1)
+      expect(warnings).toEqual([])
+    } finally {
+      globals.AI_SDK_LOG_WARNINGS = previous
+    }
+  })
+
   it.each([429, 500, 503])(
     'maps retryable HTTP %s to KurokoError(model_unavailable) without retrying',
     async (status) => {

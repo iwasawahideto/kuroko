@@ -1,4 +1,10 @@
-import { generateObject, type LanguageModel, NoObjectGeneratedError } from 'ai'
+import {
+  generateText,
+  type LanguageModel,
+  NoObjectGeneratedError,
+  NoOutputGeneratedError,
+  Output,
+} from 'ai'
 import { KurokoError } from '../../errors'
 import type { GenerateObjectArgs, GenerateObjectResult, ModelPort } from '../../ports'
 
@@ -19,7 +25,7 @@ export type AiSdkModelOptions = {
   providerOptions?: Readonly<Record<string, Readonly<Record<string, unknown>>>>
 }
 
-type ProviderOptions = NonNullable<Parameters<typeof generateObject>[0]['providerOptions']>
+type ProviderOptions = NonNullable<Parameters<typeof generateText>[0]['providerOptions']>
 
 type Issue = { path?: readonly PropertyKey[]; message: string }
 
@@ -32,7 +38,7 @@ const issuesOf = (error: unknown): readonly Issue[] | undefined => {
   return undefined
 }
 
-const describeInvalidOutput = (error: NoObjectGeneratedError): string => {
+const describeInvalidOutput = (error: Error): string => {
   const issues = issuesOf(error.cause)
   if (!issues) return 'The response could not be parsed as JSON matching the schema.'
   return issues
@@ -63,7 +69,7 @@ const retryAfterMsOf = (error: Error): number | undefined => {
 }
 
 const toKurokoError = (error: unknown): unknown => {
-  if (NoObjectGeneratedError.isInstance(error)) {
+  if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
     return new KurokoError('invalid_model_output', describeInvalidOutput(error), { cause: error })
   }
   if (isTransient(error)) {
@@ -76,16 +82,16 @@ const toKurokoError = (error: unknown): unknown => {
   return error
 }
 
-/** Vercel AI SDK（ai@7）の generateObject を ModelPort に適合させる。リトライはコアに任せるため maxRetries は 0 */
+/** Vercel AI SDK（ai@7）の generateText（Output.object）を ModelPort に適合させる。リトライはコアに任せるため maxRetries は 0 */
 export function createAiSdkModel(options: AiSdkModelOptions): ModelPort {
   return {
     async generateObject<T>(args: GenerateObjectArgs<T>): Promise<GenerateObjectResult<T>> {
       const temperature = options.temperature ?? args.temperature
       const maxOutputTokens = options.maxOutputTokens ?? args.maxOutputTokens
       try {
-        const result = await generateObject({
+        const result = await generateText({
           model: options.model as LanguageModel,
-          schema: args.schema,
+          output: Output.object({ schema: args.schema }),
           system: args.system,
           prompt: args.prompt,
           maxRetries: 0,
@@ -98,7 +104,7 @@ export function createAiSdkModel(options: AiSdkModelOptions): ModelPort {
         })
         const { inputTokens, outputTokens } = result.usage
         return {
-          object: result.object as T,
+          object: result.output as T,
           modelId: result.response.modelId,
           ...(inputTokens !== undefined &&
             outputTokens !== undefined && { usage: { inputTokens, outputTokens } }),
