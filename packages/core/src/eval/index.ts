@@ -5,9 +5,12 @@ export {
   type EvalMode,
   type GeneratedSpec,
   type RecordResult,
+  type RecordRun,
+  type RecordRunStatus,
   type RecordStatus,
   type RunDatasetOptions,
   runDataset,
+  type ScoreStats,
   type SplitSummary,
 } from './dataset'
 export {
