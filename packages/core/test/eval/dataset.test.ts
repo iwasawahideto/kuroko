@@ -286,6 +286,59 @@ describe('runDataset', () => {
     expect(evaluateGate(result).failures).toContain('1 件で生成または採点に失敗した')
   })
 
+  it('leaves the runs of an errored record out of the dimension averages', async () => {
+    let call = 0
+    const result = await runDataset({
+      records: [record('h1', 'holdout'), record('h2', 'holdout')],
+      model: createFakeModel([
+        { object: judgeOutput({ grounding: 0 }) },
+        { object: judgeOutput() },
+        { object: judgeOutput() },
+        { object: judgeOutput() },
+      ]),
+      generate: async () => {
+        call += 1
+        if (call === 2) throw new Error('down')
+        return generated()
+      },
+      repeats: 3,
+    })
+    expect(result.records[0]?.status).toBe('error')
+    expect(result.records[0]?.runs?.[0]?.score?.dimensions[0]).toMatchObject({ score: 0 })
+    expect(result.summary.dimensions[0]).toMatchObject({
+      id: 'grounding',
+      average: 4,
+      belowMin: 0,
+    })
+  })
+
+  it('honors the abort signal between the runs of a record', async () => {
+    const controller = new AbortController()
+    let calls = 0
+    const logger = createFakeLogger()
+    await expect(
+      runDataset({
+        records: [record('h1', 'holdout')],
+        model: createFakeModel([{ object: judgeOutput() }, { object: judgeOutput() }]),
+        generate: async () => {
+          calls += 1
+          return generated()
+        },
+        repeats: 3,
+        abortSignal: controller.signal,
+        logger: {
+          ...logger,
+          info: (msg, fields) => {
+            logger.info(msg, fields)
+            if (msg === 'eval run finished') controller.abort(new Error('stop'))
+          },
+        },
+      }),
+    ).rejects.toThrow('stop')
+    expect(calls).toBe(1)
+    expect(logger.entries.filter((e) => e.msg === 'eval run finished')).toHaveLength(1)
+  })
+
   it('runs each record once in deterministic mode even when repeats is given', async () => {
     let calls = 0
     const records = [record('a', 'dev'), record('b', 'holdout')]

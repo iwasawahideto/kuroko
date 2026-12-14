@@ -6,7 +6,6 @@ import { checkSpec, type EvalIssue } from './deterministic'
 import type { GoldenRecord, GoldenSplit } from './golden'
 import { round } from './number'
 import { JUDGE_PROMPT_VERSION } from './prompts'
-import { judgementReasons, type ScoreStats, scoreStats, uniqueIssues } from './repeats'
 import { defaultRubric, defineRubric } from './rubric'
 import { evaluateSpec } from './score'
 
@@ -43,10 +42,8 @@ export type EvalMode = 'llm' | 'deterministic'
 
 export type RecordStatus = 'scored' | 'checked' | 'no_spec' | 'skipped' | 'error'
 
-export type RecordRunStatus = Extract<RecordStatus, 'scored' | 'no_spec' | 'error'>
-
 export interface RecordRun {
-  status: RecordRunStatus
+  status: Extract<RecordStatus, 'scored' | 'no_spec' | 'error'>
   passed?: boolean
   weightedScore?: number
   score?: EvalScore
@@ -57,7 +54,12 @@ export interface RecordRun {
   reasons: string[]
 }
 
-export type { ScoreStats }
+export interface ScoreStats {
+  min: number
+  max: number
+  /** 母標準偏差 */
+  stdev: number
+}
 
 export interface RecordResult {
   id: string
@@ -135,6 +137,52 @@ const errorMessage = (error: unknown): string =>
 
 const unique = (values: readonly (string | undefined)[]): string[] =>
   [...new Set(values.filter((value): value is string => value !== undefined))].sort()
+
+const scoreStats = (values: readonly number[]): ScoreStats => {
+  const mean = values.reduce((a, b) => a + b, 0) / values.length
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length
+  return { min: Math.min(...values), max: Math.max(...values), stdev: round(Math.sqrt(variance)) }
+}
+
+const uniqueIssues = (issues: readonly EvalIssue[]): EvalIssue[] => {
+  const seen = new Set<string>()
+  return issues.filter((issue) => {
+    const key = JSON.stringify([issue.severity, issue.code, issue.message, issue.path])
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
+
+interface Judged {
+  status: RecordStatus
+  notes: readonly string[]
+  issues: readonly EvalIssue[]
+  score?: EvalScore | undefined
+}
+
+export const judgementReasons = (rubric: Rubric, judged: Judged): string[] => {
+  const reasons = judged.status === 'error' || judged.status === 'no_spec' ? [...judged.notes] : []
+  for (const issue of judged.issues) {
+    if (issue.severity === 'error') reasons.push(`${issue.code}: ${issue.message}`)
+  }
+  if (judged.score && judged.score.dimensions.length > 0) {
+    for (const dimension of judged.score.dimensions) {
+      if (dimension.score < rubric.minDimensionScore) {
+        const name = rubric.dimensions.find((d) => d.id === dimension.id)?.name ?? dimension.id
+        reasons.push(
+          `${name} が ${dimension.score} 点（最低 ${rubric.minDimensionScore} 点）: ${dimension.rationale}`,
+        )
+      }
+    }
+    if (judged.score.weightedScore < rubric.passThreshold) {
+      reasons.push(
+        `重み付きスコア ${judged.score.weightedScore.toFixed(3)} が ${rubric.passThreshold.toFixed(2)} 未満`,
+      )
+    }
+  }
+  return reasons
+}
 
 const fromIdealSpec = (record: GoldenRecord): GeneratedSpec =>
   record.idealSpec === undefined
@@ -218,7 +266,7 @@ const attemptsOf = (record: RecordResult): readonly (RecordResult | RecordRun)[]
 const ratio = (records: readonly RecordResult[], predicate: (r: RecordResult) => boolean) =>
   round(records.filter(predicate).length / records.length)
 
-const summarizeSplit = (records: readonly RecordResult[], repeats: number): SplitSummary => {
+const summarizeSplit = (records: readonly RecordResult[]): SplitSummary => {
   const scores = records.flatMap((r) => (r.weightedScore === undefined ? [] : [r.weightedScore]))
   const avg = average(scores)
   const rated = records.filter((r) => r.passRate !== undefined)
@@ -227,11 +275,10 @@ const summarizeSplit = (records: readonly RecordResult[], repeats: number): Spli
     scored: records.filter((r) => r.status === 'scored' || r.status === 'checked').length,
     passed: records.filter((r) => r.passed === true).length,
     ...(avg !== undefined && { average: avg }),
-    ...(repeats > 1 &&
-      rated.length > 0 && {
-        passAtK: ratio(rated, (r) => (r.passRate ?? 0) > 0),
-        passHatK: ratio(rated, (r) => r.passAll === true),
-      }),
+    ...(rated.length > 0 && {
+      passAtK: ratio(rated, (r) => (r.passRate ?? 0) > 0),
+      passHatK: ratio(rated, (r) => r.passAll === true),
+    }),
   }
 }
 
@@ -246,23 +293,19 @@ const summarize = (
   failed: records.filter((r) => r.passed === false).length,
   skipped: records.filter((r) => r.status === 'skipped').length,
   errored: records.filter((r) => r.status === 'error').length,
-  overall: summarizeSplit(records, repeats),
+  overall: summarizeSplit(records),
   splits: {
-    dev: summarizeSplit(
-      records.filter((r) => r.split === 'dev'),
-      repeats,
-    ),
-    holdout: summarizeSplit(
-      records.filter((r) => r.split === 'holdout'),
-      repeats,
-    ),
+    dev: summarizeSplit(records.filter((r) => r.split === 'dev')),
+    holdout: summarizeSplit(records.filter((r) => r.split === 'holdout')),
   },
   dimensions: rubric.dimensions.map((dimension) => {
-    const scores = records.flatMap((r) =>
-      attemptsOf(r).flatMap((a) =>
-        (a.score?.dimensions ?? []).filter((d) => d.id === dimension.id).map((d) => d.score),
-      ),
-    )
+    const scores = records
+      .filter((r) => r.status !== 'error')
+      .flatMap((r) =>
+        attemptsOf(r).flatMap((a) =>
+          (a.score?.dimensions ?? []).filter((d) => d.id === dimension.id).map((d) => d.score),
+        ),
+      )
     const avg = average(scores)
     return {
       id: dimension.id,

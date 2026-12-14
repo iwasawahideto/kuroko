@@ -1,9 +1,13 @@
 import { z } from 'zod'
 import { checkUniqueIds } from '../contracts/common'
-import type { DatasetResult, RecordResult, RecordStatus } from './dataset'
+import {
+  type DatasetResult,
+  judgementReasons,
+  type RecordResult,
+  type RecordStatus,
+} from './dataset'
 import type { GoldenSplit } from './golden'
 import { round } from './number'
-import { judgementReasons } from './repeats'
 
 const REGRESSION_MAX_DROP = 0.05
 const CASE_REGRESSION_MAX_DROP = 0.1
@@ -69,18 +73,11 @@ export type CaseRegressionResult =
 
 export type FlakyMode = 'fail' | 'report'
 
-export interface FlakyCase {
-  id: string
-  split: GoldenSplit
-  passes: number
-  repeats: number
-}
-
 export interface FlakyResult {
   status: 'pass' | 'fail'
   mode: FlakyMode
   /** pass が 1 回以上 repeats 回未満のケース（dev を含む。ゲートの判定に使うのは holdout だけ） */
-  cases: FlakyCase[]
+  cases: { id: string; split: GoldenSplit; passes: number; repeats: number }[]
 }
 
 export interface EvalGateResult {
@@ -265,16 +262,17 @@ const caseFailure = (comparison: CaseComparison): string => {
   }
 }
 
-const passesOf = (record: RecordResult): number =>
-  (record.runs ?? []).filter((run) => run.passed === true).length
+const passesOf = (passRate: number, repeats: number): number => Math.round(passRate * repeats)
+
+const passCount = (passRate: number | undefined, repeats: number): string | undefined =>
+  passRate === undefined ? undefined : `${passesOf(passRate, repeats)}/${repeats}`
 
 const checkFlaky = (result: DatasetResult, mode: FlakyMode, repeats: number): FlakyResult => {
-  const cases = result.records.flatMap((r): FlakyCase[] => {
-    const passes = passesOf(r)
-    return r.passRate !== undefined && passes > 0 && passes < repeats
-      ? [{ id: r.id, split: r.split, passes, repeats }]
-      : []
-  })
+  const cases = result.records.flatMap((r): FlakyResult['cases'] =>
+    r.passRate !== undefined && r.passRate > 0 && r.passRate < 1
+      ? [{ id: r.id, split: r.split, passes: passesOf(r.passRate, repeats), repeats }]
+      : [],
+  )
   const failing = mode === 'fail' && cases.some((c) => c.split === 'holdout')
   return { status: failing ? 'fail' : 'pass', mode, cases }
 }
@@ -301,13 +299,13 @@ export function evaluateGate(
         `holdout の平均 ${score3(holdout)} が合格基準 ${rubric.passThreshold.toFixed(2)} を下回った`,
       )
     }
-    const passHatK = summary.splits.holdout.passHatK
-    if (repeats > 1 && passHatK !== undefined && passHatK < rubric.passThreshold) {
-      failures.push(
-        `holdout の pass^${repeats} ${score3(passHatK)} が合格基準 ${rubric.passThreshold.toFixed(2)} を下回った（${repeats} 回すべて pass したケースの割合）`,
-      )
-    }
     if (repeats > 1) {
+      const passHatK = summary.splits.holdout.passHatK
+      if (passHatK !== undefined && passHatK < rubric.passThreshold) {
+        failures.push(
+          `holdout の pass^${repeats} ${score3(passHatK)} が合格基準 ${rubric.passThreshold.toFixed(2)} を下回った（${repeats} 回すべて pass したケースの割合）`,
+        )
+      }
       flaky = checkFlaky(result, options.flaky ?? 'fail', repeats)
       if (flaky.status === 'fail') {
         const holdoutCases = flaky.cases.filter((c) => c.split === 'holdout')
@@ -367,8 +365,8 @@ const failureReasons = (result: DatasetResult, record: RecordResult): string[] =
     ? record.runs.flatMap((run, i) => run.reasons.map((reason) => `${i + 1} 回目: ${reason}`))
     : judgementReasons(result.rubric, record)
 
-const passRateCell = (record: RecordResult): string =>
-  record.runs && record.passRate !== undefined ? `${passesOf(record)}/${record.runs.length}` : '—'
+const passRateCell = (record: RecordResult, repeats: number): string =>
+  passCount(record.passRate, repeats) ?? '—'
 
 const rangeCell = (record: RecordResult): string =>
   record.scoreStats ? `${score3(record.scoreStats.min)}〜${score3(record.scoreStats.max)}` : '—'
@@ -410,9 +408,8 @@ const outcomeCell = (outcome: CaseOutcome | undefined, repeats: number): string 
         ? 'pass'
         : 'fail'
       : STATUS_LABELS[outcome.status]
-  const rate =
-    outcome.passRate === undefined ? '' : `、${Math.round(outcome.passRate * repeats)}/${repeats}`
-  return `${score3(outcome.weightedScore)}（${label}${rate}）`
+  const rate = passCount(outcome.passRate, repeats)
+  return `${score3(outcome.weightedScore)}（${label}${rate === undefined ? '' : `、${rate}`}）`
 }
 
 const CASE_MODE_RULES: Record<ActiveCaseMode, string> = {
@@ -465,7 +462,7 @@ const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): str
 
 const FLAKY_MODE_RULES: Record<FlakyMode, string> = {
   fail: 'holdout の不安定なケースで fail。dev は一覧に出すだけ',
-  report: 'レポートのみ。ゲートの判定には使わない',
+  report: '不安定なケースそのものでは fail にしない。holdout の pass^k と転落の判定は残る',
 }
 
 const flakySection = (result: DatasetResult, flaky: FlakyResult): string => {
@@ -481,7 +478,7 @@ const flakySection = (result: DatasetResult, flaky: FlakyResult): string => {
           records.map((r) => [
             r.id,
             r.split,
-            passRateCell(r),
+            passRateCell(r, repeats),
             rangeCell(r),
             (r.runs ?? [])
               .map(
@@ -611,7 +608,7 @@ export function formatEvalReport(
           r.split,
           STATUS_LABELS[r.status],
           score3(r.weightedScore),
-          ...(repeated ? [passRateCell(r), rangeCell(r)] : []),
+          ...(repeated ? [passRateCell(r, repeats), rangeCell(r)] : []),
           verdict(r),
           r.notes.join(' / '),
         ]),
@@ -630,7 +627,7 @@ export function formatEvalReport(
         : failed
             .map((r) =>
               [
-                `### ${cell(r.id)}（${r.split}、${score3(r.weightedScore)}${r.passRate === undefined ? '' : `、pass ${passRateCell(r)}`}）`,
+                `### ${cell(r.id)}（${r.split}、${score3(r.weightedScore)}${r.passRate === undefined ? '' : `、pass ${passRateCell(r, repeats)}`}）`,
                 ...failureReasons(result, r).map((reason) => `- ${cell(reason)}`),
               ].join('\n'),
             )

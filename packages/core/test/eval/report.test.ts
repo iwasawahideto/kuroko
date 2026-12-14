@@ -616,6 +616,22 @@ describe('repeats', () => {
     expect(evaluateGate(devOnly)).toMatchObject({ passed: true, flaky: { status: 'pass' } })
   })
 
+  it('still fails on the holdout pass^k with flaky: report', async () => {
+    const result = await repeatedResult(['ppp', 'pfp', 'ppp', 'pfp', 'ppp', 'ppp'])
+    expect(result.summary.splits.holdout).toMatchObject({ passHatK: 0.6667, average: 0.9833 })
+    expect(evaluateGate(result, { flaky: 'report' })).toMatchObject({
+      passed: false,
+      failures: [
+        'holdout の pass^3 0.667 が合格基準 0.80 を下回った（3 回すべて pass したケースの割合）',
+      ],
+      flaky: {
+        status: 'pass',
+        mode: 'report',
+        cases: [{ id: 'gd-102' }, { id: 'gd-104' }],
+      },
+    })
+  })
+
   it('applies passThreshold to the holdout pass^k and does not count 0/k cases as unstable', async () => {
     const result = await repeatedResult(['ppp', 'fff', 'fff'])
     expect(result.summary.splits.holdout).toMatchObject({
