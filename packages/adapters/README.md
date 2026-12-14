@@ -46,7 +46,7 @@ if (run.status === 'completed') {
 }
 ```
 
-各ポートの契約（失敗の伝え方・楽観的ロック・冪等など）は `@kuroko/core` の README と [docs/architecture.md §6.2](../../docs/architecture.md#62-ポート定義) にあります。`RunStore` を実装するなら、契約テスト（`packages/core/test/adapters/run-store-contract.ts`。CLI のファイル Store も同じ内容を `packages/cli/test/run-store-contract.ts` で通している）と同じ検査を通してください。
+各ポートの契約（失敗の伝え方・楽観的ロック・冪等など）は `@kuroko/core` の README と [docs/architecture.md §6.2](../../docs/architecture.md#62-ポート定義) にあります。`RunStore` を実装するなら、`@kuroko/core/testing` の `describeRunStoreContract()` で契約テストを通してください（コアの `inMemoryStore()` と CLI のファイル Store も同じものを通しています）。使い方は下の「テストの方針」にあります。
 
 ## 追加手順
 
@@ -72,6 +72,29 @@ if (run.status === 'completed') {
 - 認証情報がなくても走る単体テストを必須にする。実サービスを叩く統合テストは別のスクリプトに分け、CI の既定では回さない
 - パイプラインと繋いだ確認は、`@kuroko/core/testing` の `createFakeModel()` と `@kuroko/core/adapters/memory` の `inMemoryStore()` で run を進めて行う（`stdout/test/stdout-exporter.test.ts` が例）
 - コアの内部（`src`）は import しない。テストも利用者と同じ公開 API だけを使う
+- `RunStore` を実装したら、`@kuroko/core/testing` の契約テストを通す。テストランナーの `describe` / `it` を渡すと、`create` / `save` / `appendEvent` / `load` / `list` の契約（楽観的ロック・`snapshot.events` の無視・`seq` の連番・`null` の返し方・オブジェクトを共有しない・絞り込み）を検査するテスト群が登録される。`createStore` はテストごとに呼ばれるので、毎回空の store（Redis ならキーの接頭辞、Postgres ならスキーマを分けるなど）を返す。store 固有のテスト（同時書き込み・ロックなど）には `createRunSnapshot()` を使う
+
+  ```ts
+  import { createRunSnapshot, describeRunStoreContract } from '@kuroko/core/testing'
+  import { describe, expect, it } from 'vitest'
+  import { redisRunStore } from '../src'
+
+  const createStore = () => redisRunStore({ prefix: `test-${crypto.randomUUID()}` })
+
+  describeRunStoreContract(createStore, { describe, it, name: 'redisRunStore' })
+
+  describe('redisRunStore', () => {
+    it('accepts only one of two concurrent saves from the same version', async () => {
+      const store = createStore()
+      await store.create(createRunSnapshot())
+      const results = await Promise.allSettled([
+        store.save(createRunSnapshot({ version: 2, status: 'drafting' }), { expectedVersion: 1 }),
+        store.save(createRunSnapshot({ version: 2, status: 'critiquing' }), { expectedVersion: 1 }),
+      ])
+      expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+    })
+  })
+  ```
 
 ## 守ること
 
@@ -107,4 +130,4 @@ if (run.status === 'completed') {
 - 実装するポート: `RunStore`
 - `save` の版の比較と置き換え、`appendEvent` の `seq` の検査を不可分にする（Redis なら Lua / `WATCH`、Postgres なら行ロックか `UPDATE ... WHERE version = $expected`）
 - `save` は `snapshot.events` を無視し、イベント列は `appendEvent` の結果を正とする
-- 契約テストを通す（上の「実装できるポート」の段落）
+- 契約テスト（`@kuroko/core/testing` の `describeRunStoreContract()`。上の「テストの方針」）を通す
