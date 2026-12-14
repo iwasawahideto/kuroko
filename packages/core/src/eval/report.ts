@@ -1,22 +1,22 @@
 import { z } from 'zod'
+import { checkUniqueIds } from '../contracts/common'
 import type { DatasetResult, RecordResult, RecordStatus } from './dataset'
 import { round } from './number'
 
 const REGRESSION_MAX_DROP = 0.05
 const CASE_REGRESSION_MAX_DROP = 0.1
+const CASE_DROP_POINTS = `${(CASE_REGRESSION_MAX_DROP * 100).toFixed(0)} pt`
 
-const RECORD_STATUSES = [
+const BASELINE_CASE_STATUSES = [
   'scored',
-  'checked',
   'no_spec',
-  'skipped',
   'error',
 ] as const satisfies readonly RecordStatus[]
 
 const EvalBaselineCase = z.object({
   id: z.string().min(1),
   split: z.literal('holdout'),
-  status: z.enum(RECORD_STATUSES),
+  status: z.enum(BASELINE_CASE_STATUSES),
   passed: z.boolean(),
   weightedScore: z.number().min(0).max(1).optional(),
 })
@@ -29,7 +29,10 @@ export const EvalBaseline = z.object({
   holdout: z.object({ average: z.number().min(0).max(1), count: z.number().int().min(1) }),
   dev: z.object({ average: z.number().min(0).max(1).optional(), count: z.number().int().min(0) }),
   dimensions: z.record(z.string(), z.number().min(0).max(4)),
-  cases: z.array(EvalBaselineCase).optional(),
+  cases: z
+    .array(EvalBaselineCase)
+    .superRefine((cases, ctx) => checkUniqueIds(ctx, cases, []))
+    .optional(),
 })
 export type EvalBaseline = z.infer<typeof EvalBaseline>
 
@@ -39,16 +42,20 @@ export type RegressionResult =
 
 export type CaseRegressionMode = 'fail' | 'strict' | 'off'
 
+type ActiveCaseMode = Exclude<CaseRegressionMode, 'off'>
+
+type CaseOutcome = { status: RecordStatus; passed: boolean; weightedScore?: number | undefined }
+
 export interface CaseComparison {
   id: string
   change: 'regressed' | 'improved' | 'declined' | 'unchanged' | 'removed' | 'added'
-  baseline?: { status: RecordStatus; passed: boolean; weightedScore?: number | undefined }
-  current?: { status: RecordStatus; passed: boolean; weightedScore?: number | undefined }
+  baseline?: CaseOutcome
+  current?: CaseOutcome
   delta?: number
 }
 
 export type CaseRegressionResult =
-  | { status: 'pass' | 'fail'; mode: 'fail' | 'strict'; cases: CaseComparison[] }
+  | { status: 'pass' | 'fail'; mode: ActiveCaseMode; cases: CaseComparison[] }
   | { status: 'skipped'; reason: string; cases?: CaseComparison[] }
 
 export interface EvalGateResult {
@@ -81,13 +88,16 @@ export function createEvalBaseline(result: DatasetResult): EvalBaseline | undefi
         d.average === undefined ? [] : [[d.id, d.average]],
       ),
     ),
-    cases: result.records
-      .filter((r) => r.split === 'holdout')
-      .map((r) => ({ id: r.id, split: 'holdout' as const, ...outcomeOf(r) })),
+    cases: result.records.flatMap((r) => {
+      const status = BASELINE_CASE_STATUSES.find((s) => s === r.status)
+      return r.split === 'holdout' && status
+        ? [{ id: r.id, split: 'holdout' as const, ...outcomeOf(r), status }]
+        : []
+    }),
   }
 }
 
-const outcomeOf = (record: RecordResult): NonNullable<CaseComparison['current']> => ({
+const outcomeOf = (record: RecordResult): CaseOutcome => ({
   status: record.status,
   passed: record.passed === true,
   ...(record.weightedScore !== undefined && { weightedScore: record.weightedScore }),
@@ -138,8 +148,8 @@ export function checkRegression(
 
 const compareCase = (
   id: string,
-  baseline: NonNullable<CaseComparison['baseline']>,
-  current: CaseComparison['current'],
+  baseline: CaseOutcome,
+  current: CaseOutcome | undefined,
 ): CaseComparison => {
   if (!current) return { id, change: 'removed', baseline }
   const delta =
@@ -157,7 +167,7 @@ const compareCase = (
   return { id, change, baseline, current, ...(delta !== undefined && { delta }) }
 }
 
-const caseFails = (comparison: CaseComparison, mode: 'fail' | 'strict'): boolean =>
+const caseFails = (comparison: CaseComparison, mode: ActiveCaseMode): boolean =>
   comparison.change === 'regressed' ||
   (mode === 'strict' && (comparison.change === 'removed' || comparison.change === 'declined'))
 
@@ -179,8 +189,7 @@ export function checkCaseRegression(
   if (!baseline.cases) {
     return {
       status: 'skipped',
-      reason:
-        'ケース単位の比較はできない（baseline に cases がない。baseline が古いので --update-baseline で更新する）',
+      reason: 'baseline に cases がない（古い baseline。createEvalBaseline で作り直す）',
     }
   }
   const current = new Map(holdout.map((r) => [r.id, outcomeOf(r)]))
@@ -218,7 +227,7 @@ const caseFailure = (comparison: CaseComparison): string => {
     case 'removed':
       return `${comparison.id} が baseline にあって今回の holdout にない（削除か改名）`
     default:
-      return `${comparison.id} のスコアが前回の ${before} から ${after} に下がった（${points(comparison.delta ?? 0)}。strict では ${(CASE_REGRESSION_MAX_DROP * 100).toFixed(0)} pt 以上の低下で fail）`
+      return `${comparison.id} のスコアが前回の ${before} から ${after} に下がった（${points(comparison.delta ?? 0)}。strict では ${CASE_DROP_POINTS} 以上の低下で fail）`
   }
 }
 
@@ -325,13 +334,13 @@ const listOrNone = (values: readonly string[]): string =>
 const CASE_CHANGE_LABELS: Record<CaseComparison['change'], string> = {
   regressed: '転落（pass → fail）',
   improved: '改善（fail → pass）',
-  declined: `低下（${(CASE_REGRESSION_MAX_DROP * 100).toFixed(0)} pt 以上）`,
+  declined: `低下（${CASE_DROP_POINTS} 以上）`,
   unchanged: '判定は同じ',
   removed: '削除（baseline のみ）',
   added: '追加（今回のみ）',
 }
 
-const outcomeCell = (outcome: CaseComparison['current']): string => {
+const outcomeCell = (outcome: CaseOutcome | undefined): string => {
   if (!outcome) return '—'
   const label =
     outcome.status === 'scored' || outcome.status === 'checked'
@@ -342,9 +351,9 @@ const outcomeCell = (outcome: CaseComparison['current']): string => {
   return `${score3(outcome.weightedScore)}（${label}）`
 }
 
-const CASE_MODE_RULES: Record<'fail' | 'strict', string> = {
+const CASE_MODE_RULES: Record<ActiveCaseMode, string> = {
   fail: 'pass から fail への転落で fail',
-  strict: `pass から fail への転落・削除・${(CASE_REGRESSION_MAX_DROP * 100).toFixed(0)} pt 以上の低下で fail`,
+  strict: `pass から fail への転落・削除・${CASE_DROP_POINTS} 以上の低下で fail`,
 }
 
 const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): string[] => {
@@ -356,6 +365,8 @@ const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): str
   ]
   const { cases } = caseRegression
   if (!cases) return lines
+  const reference = caseRegression.status === 'skipped'
+  if (reference) lines.push('参考: 次の表はゲートの判定には使っていない。')
   lines.push(
     table(
       ['ID', '前回', '今回', '差分', '変化'],
@@ -369,7 +380,7 @@ const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): str
     ),
   )
   const removed = cases.filter((c) => c.change === 'removed').map((c) => c.id)
-  const strict = caseRegression.status !== 'skipped' && caseRegression.mode === 'strict'
+  const strict = !reference && caseRegression.mode === 'strict'
   if (removed.length > 0 && !strict) {
     lines.push(
       `警告: baseline にあって今回の holdout にない ID（削除か改名）: ${removed.join(', ')}。holdout を変えたら baseline を作り直す。`,
@@ -380,7 +391,7 @@ const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): str
     const reasons = record ? failureReasons(result, record) : []
     lines.push(
       [
-        `### ${cell(c.id)} が転落した理由（${score3(c.baseline?.weightedScore)} → ${score3(c.current?.weightedScore)}）`,
+        `### ${cell(c.id)} が転落した理由${reference ? '（参考）' : ''}（${score3(c.baseline?.weightedScore)} → ${score3(c.current?.weightedScore)}）`,
         ...reasons.map((reason) => `- ${cell(reason)}`),
       ].join('\n'),
     )

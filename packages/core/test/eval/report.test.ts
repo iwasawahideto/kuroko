@@ -188,6 +188,26 @@ describe('checkCaseRegression', () => {
     })
   })
 
+  it('counts a drop of exactly 0.10 as declined', async () => {
+    const after = await llmResult([{ grounding: 2, testability: 2 }])
+    expect(after.records.find((r) => r.id === 'gd-101')?.weightedScore).toBe(0.8)
+    const base = casesOf(after)
+    const baseline = {
+      ...base,
+      cases: base.cases?.map((c) => ({ ...c, weightedScore: 0.9 })),
+    }
+    expect(checkCaseRegression(after, baseline)).toMatchObject({
+      cases: [{ id: 'gd-101', change: 'declined', delta: -0.1 }],
+    })
+    const slightly = {
+      ...after,
+      records: after.records.map((r) => (r.id === 'gd-101' ? { ...r, weightedScore: 0.8001 } : r)),
+    }
+    expect(checkCaseRegression(slightly, baseline)).toMatchObject({
+      cases: [{ id: 'gd-101', change: 'unchanged', delta: -0.0999 }],
+    })
+  })
+
   it('treats an errored record as failed against a passing baseline case', async () => {
     const before = await llmResult([{}])
     const errored = await runDataset({
@@ -252,8 +272,7 @@ describe('checkCaseRegression', () => {
     expect(EvalBaseline.parse(old)).toEqual(old)
     expect(checkCaseRegression(result, old)).toEqual({
       status: 'skipped',
-      reason:
-        'ケース単位の比較はできない（baseline に cases がない。baseline が古いので --update-baseline で更新する）',
+      reason: 'baseline に cases がない（古い baseline。createEvalBaseline で作り直す）',
     })
     expect(evaluateGate(result, { baseline: old })).toMatchObject({
       passed: true,
@@ -412,9 +431,16 @@ describe('createEvalBaseline', () => {
       { ...first, weightedScore: 1.5 },
       { ...first, passed: undefined },
       { ...first, id: '' },
+      { ...first, status: 'checked' },
+      { ...first, status: 'skipped' },
     ]) {
       expect(EvalBaseline.safeParse({ ...baseline, cases: [broken] }).success).toBe(false)
     }
+    const duplicated = EvalBaseline.safeParse({ ...baseline, cases: [first, first] })
+    expect(duplicated.success).toBe(false)
+    expect(duplicated.error?.issues).toMatchObject([
+      { message: 'Duplicate id "gd-101"', path: ['cases', 1, 'id'] },
+    ])
   })
 
   it('builds a baseline only from LLM runs with holdout records', async () => {
@@ -465,13 +491,39 @@ describe('formatEvalReport', () => {
     expect(formatEvalReport(result, gate, { baseline })).toMatchSnapshot()
   })
 
+  it('marks the table and the reasons as reference when the case gate is skipped', async () => {
+    const before = casesOf(await llmResult([{}, {}, {}]))
+    const result = await llmResult([{ grounding: 1 }, {}])
+    const gate = evaluateGate(result, { baseline: before })
+    expect(gate).toMatchObject({
+      passed: true,
+      caseRegression: { status: 'skipped' },
+    })
+    expect(gate.caseRegression.cases?.map((c) => c.change)).toEqual([
+      'regressed',
+      'unchanged',
+      'removed',
+    ])
+    const report = formatEvalReport(result, gate, { baseline: before })
+    expect(report).toContain('## 判定: PASS')
+    expect(report).toContain('参考: 次の表はゲートの判定には使っていない。')
+    expect(report).toContain('### gd-101 が転落した理由（参考）（1.000 → 0.850）')
+    const strict = formatEvalReport(
+      result,
+      evaluateGate(result, { baseline: before, caseRegression: 'strict' }),
+      { baseline: before },
+    )
+    expect(strict).not.toContain('参考')
+    expect(strict).toContain('### gd-101 が転落した理由（1.000 → 0.850）')
+  })
+
   it('explains why cases are not compared and warns about removed IDs', async () => {
     const result = await llmResult([{}, {}])
     const { cases: _cases, ...old } = casesOf(result)
     expect(
       formatEvalReport(result, evaluateGate(result, { baseline: old }), { baseline: old }),
     ).toContain(
-      'ケース単位の回帰ゲート: skipped（ケース単位の比較はできない（baseline に cases がない。baseline が古いので --update-baseline で更新する））',
+      'ケース単位の回帰ゲート: skipped（baseline に cases がない（古い baseline。createEvalBaseline で作り直す））',
     )
     const three = casesOf(await llmResult([{}, {}, {}]))
     const report = formatEvalReport(result, evaluateGate(result, { baseline: three }), {
