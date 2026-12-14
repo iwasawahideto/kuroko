@@ -11,25 +11,25 @@
 Issue #18（ケース単位の回帰ゲート）で、`EvalBaseline` に holdout のケースごとの結果 `cases` を足す必要が出た。`baseline.json` はリポジトリにコミットして PR でレビューするファイルで、CI は base ブランチの baseline と PR の baseline の両方を読む（`--base-baseline`）。版の扱いを決めないと、次のどちらかが起きる。
 
 - `'2'` に上げると、`cases` のない既存の baseline（`'1'`）を読むための分岐か移行が要る。読めなければ、base ブランチの baseline を読む CI がライブラリの更新と同時に壊れる
-- 黙って足すと、古い baseline に `cases` がないことを読み手が区別できない
+- 版を上げずに足すと、`cases` を持つ baseline と持たない baseline を版の数字では区別できない（フィールドの有無で区別することになる）
 
-Zod の `z.object` は未知のキーを捨てる（strict にしていない）ので、古いライブラリが新しいフィールドを含む JSON を読んでも検証には落ちない。
+Zod の `z.object` は未知のキーを捨てる（strict にしていない）ので、古いライブラリが新しいフィールドを含む JSON を読んでも検証には落ちない。一方、`z.enum` / `z.literal` は未知の値を拒むので、列挙値を足したデータは古いライブラリでは読めない。
 
 ## 決定
 
 **`schemaVersion` は破壊的変更のときだけ上げる。任意（optional）のフィールドの追加では上げない。**
 
-- 上げる: フィールドの削除・改名、型や値の範囲の変更（列挙値の削除を含む）、任意のフィールドを必須にする、同じフィールドの意味を変える
+- 上げる: フィールドの削除・改名、型や値の範囲の変更、列挙値の追加・削除（`z.enum` は未知の値を拒むため、追加でも古いライブラリが新しいデータを読めなくなる）、任意のフィールドを必須にする、同じフィールドの意味を変える
 - 上げない: 任意のフィールドの追加。読み手は、そのフィールドがないデータ（古いデータ）を正しく扱う責任を持つ（ない理由を利用者に示す）
 
-最初の適用例として、`EvalBaseline.cases`（`{ id, split: 'holdout', status, passed, weightedScore? }[]`）を任意フィールドとして足し、`schemaVersion` は `'1'` のままにする。`cases` がない baseline では、ケース単位の比較を理由つきの `skipped`（「baseline が古い。`--update-baseline` で更新する」）にし、平均の比較は今までどおり続ける。
+最初の適用例として、`EvalBaseline.cases`（`{ id, split: 'holdout', status, passed, weightedScore? }[]`）を任意フィールドとして足し、`schemaVersion` は `'1'` のままにする。`cases` がない baseline では、ケース単位の比較を理由つきの `skipped`（「baseline に cases がない（古い baseline。createEvalBaseline で作り直す）」。リポジトリの `npm run eval` は `--update-baseline` で作り直すよう注記する）にし、平均の比較は今までどおり続ける。
 
 ## 結果
 
 良い面:
 
 - 既存の `baseline.json` と、base ブランチの baseline を読む CI が、ライブラリの更新と同時に壊れない
-- 古いライブラリも新しい baseline を読める（未知のキーを捨てるため）
+- 任意フィールドの追加なら、古いライブラリも新しいデータを読める（未知のキーを捨てるため）。列挙値の追加はこれが成り立たないので版を上げる
 - 版の数字が「読めなくなる変更」だけを表すので、利用者が移行の要否を判断しやすい
 
 悪い面:
