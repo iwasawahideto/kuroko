@@ -57,4 +57,6 @@ npm run eval -- --deterministic-only # 決定論チェックのみ（idealSpec �
 npm run eval -- --dataset 'test/golden/*.jsonl' --rubric default-v1 --out eval-report.md --json eval-result.json
 ```
 
+`--repeats <n>` を付けると、LLM 採点のときに各レコードを生成から n 回ずつ実行し、レコードごとの `passRate`（`2/3` など）とデータセット全体の `pass@n`（1 回でも pass）/ `pass^n`（n 回すべて pass）をレポートに出します。**生成と採点が n 回になるため、コストと所要時間は約 n 倍**です（PR の CI は既定の 1 回のまま）。n 回のうち一部だけ pass したケースは「不安定」として一覧に出し、holdout にあれば既定でゲートが fail します（`--flaky report` でレポートのみ）。baseline と repeats が違うと回帰ゲートは比べない（`skipped`）ので、repeats を変えて比べたいときはその repeats で `--update-baseline` した baseline を使ってください。決定論チェックのみ（`--deterministic-only`）では結果が変わらないため、`--repeats` を付けても 1 回だけ実行し、その旨をレポートに書きます。
+
 グロブはクオートしてください（スクリプト側で展開します）。データセットは位置引数でも渡せます。パスは `packages/core` からの相対パスです。`--update-baseline` は、ゲートが pass で `error`（生成や採点の例外。モデルの一時的な障害を含む）のレコードがない実行でだけ baseline を書き換えます。
