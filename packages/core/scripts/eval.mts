@@ -27,11 +27,11 @@ const USAGE = `Usage: npm run eval -- [options] [dataset...]
   --deterministic-only    LLM を呼ばず、idealSpec の決定論チェックだけを行う
   --baseline <path>       回帰ゲートの基準（既定 test/golden/baseline.json）
   --base-baseline <path>  base ブランチの baseline。--baseline と違えばレポートの冒頭に書く（ファイルがなければ「なし」）
-  --update-baseline       LLM 採点の結果で baseline を書き換える（ゲートが pass で error のレコードがないときだけ）
+  --update-baseline       LLM 採点の結果で baseline を書き換える（ゲートが pass で error のレコードがないときだけ。--repeats が 1 以外なら --baseline で別のファイルを指定する）
   --case-regression <mode>
                           ケース単位の回帰ゲート: fail（既定。pass → fail の転落で fail）/ strict（削除と 0.10 以上の低下でも fail）/ off
   --repeats <n>           各レコードを生成から n 回ずつ実行し、pass@n / pass^n を出す（既定 1。LLM 採点のときだけ。コストと所要時間は約 n 倍）
-  --flaky <mode>          n 回のうち一部だけ pass したケース: fail（既定。holdout にあれば fail）/ report（レポートのみ）
+  --flaky <mode>          n 回のうち一部だけ pass したケース: fail（既定。holdout にあれば fail）/ report（不安定なケースそのものでは fail にしない。holdout の pass^n と転落の判定は残る）
   --out <path>            Markdown レポートの出力先（標準出力にも出す）
   --json <path>           結果の JSON の出力先
   --model <id>            生成モデル（既定 KUROKO_EVAL_MODEL か claude-haiku-5-5）
@@ -42,6 +42,8 @@ ANTHROPIC_API_KEY がなければ --deterministic-only として動く。
 
 class UsageError extends Error {}
 
+const DEFAULT_BASELINE = 'test/golden/baseline.json'
+
 const parseCommandLine = () => {
   try {
     return parseArgs({
@@ -50,7 +52,7 @@ const parseCommandLine = () => {
         dataset: { type: 'string', multiple: true },
         rubric: { type: 'string', default: 'default-v1' },
         'deterministic-only': { type: 'boolean', default: false },
-        baseline: { type: 'string', default: 'test/golden/baseline.json' },
+        baseline: { type: 'string', default: DEFAULT_BASELINE },
         'base-baseline': { type: 'string' },
         'update-baseline': { type: 'boolean', default: false },
         'case-regression': { type: 'string', default: 'fail' },
@@ -239,6 +241,11 @@ async function main(): Promise<number> {
   const records = loadRecords(files)
   const rubric = loadRubric(args.rubric)
   const baselinePath = resolve(args.baseline)
+  if (args['update-baseline'] && repeats !== 1 && baselinePath === resolve(DEFAULT_BASELINE)) {
+    throw new UsageError(
+      `--update-baseline with --repeats ${repeats} would overwrite the default baseline used by CI (repeats 1); write a baseline with repeats other than 1 to another file with --baseline`,
+    )
+  }
   const baseline = loadBaseline(baselinePath)
   const apiKey = process.env.ANTHROPIC_API_KEY?.trim()
   const notes: string[] = []
