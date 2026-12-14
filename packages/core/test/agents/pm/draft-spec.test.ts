@@ -244,6 +244,31 @@ describe('draftSpec: checks after generation', () => {
     ])
   })
 
+  it('rejects unsourced numbers in the statement and reason of prohibitions', async () => {
+    const invented = respond({
+      prohibitions: [
+        {
+          id: 'PH-1',
+          statement: '応答時間を300ms以上にしない',
+          reason: '利用者の1割が待てないため',
+        },
+      ],
+    })
+    const { outcome } = await run([invented, invented])
+    if (outcome.kind !== 'rejected') throw new Error(outcome.kind)
+    expect(outcome.issues.filter((i) => i.code === 'NUMBER_UNSOURCED').map((i) => i.path)).toEqual([
+      ['prohibitions', 0, 'statement'],
+    ])
+    const percent = respond({
+      prohibitions: [{ id: 'PH-1', statement: '既存の列を消さない', reason: '利用者の10%が使う' }],
+    })
+    const second = await run([percent, percent])
+    if (second.outcome.kind !== 'rejected') throw new Error(second.outcome.kind)
+    expect(second.outcome.issues.map((i) => [i.code, i.path])).toEqual([
+      ['NUMBER_UNSOURCED', ['prohibitions', 0, 'reason']],
+    ])
+  })
+
   it('accepts numbers with a unit that appear in the feedback and numbers without a unit', async () => {
     const { model, outcome } = await run([
       respond({
@@ -279,6 +304,30 @@ describe('draftSpec: checks after generation', () => {
       kind: 'rejected',
       issues: [expect.objectContaining({ code: 'TEXT_TOO_LONG', path: ['goals', 0, 'statement'] })],
     })
+  })
+
+  it('requires short prohibitions, and accepts a draft without them or without a reason', async () => {
+    const long = 'あ'.repeat(PM_MAX_SHORT_TEXT_LENGTH + 1)
+    const tooLong = respond({
+      prohibitions: [{ id: 'PH-1', statement: long, reason: long }],
+    })
+    const { outcome } = await run([tooLong, tooLong])
+    if (outcome.kind !== 'rejected') throw new Error(outcome.kind)
+    expect(outcome.issues.map((i) => [i.code, i.path])).toEqual([
+      ['TEXT_TOO_LONG', ['prohibitions', 0, 'statement']],
+      ['TEXT_TOO_LONG', ['prohibitions', 0, 'reason']],
+    ])
+    const { prohibitions: _prohibitions, ...without } = pmOutput()
+    const omitted = await run([{ object: without }])
+    if (omitted.outcome.kind !== 'drafted') throw new Error(omitted.outcome.kind)
+    expect(omitted.outcome.draft.prohibitions).toBeUndefined()
+    const noReason = await run([
+      respond({ prohibitions: [{ id: 'PH-1', statement: '既存の CSV の列名を変えない' }] }),
+    ])
+    if (noReason.outcome.kind !== 'drafted') throw new Error(noReason.outcome.kind)
+    expect(noReason.outcome.draft.prohibitions).toEqual([
+      { id: 'PH-1', statement: '既存の CSV の列名を変えない' },
+    ])
   })
 
   it('rejects an inferred assumption that does not ask for confirmation', async () => {

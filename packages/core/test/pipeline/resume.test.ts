@@ -341,6 +341,9 @@ describe('resume(): runs saved before prohibitions existed', () => {
       'completed',
     )
     expect(result.spec.prohibitions).toEqual(prohibitions)
+    expect(formatSpecMarkdown(result.spec)).toContain(
+      '## 禁止事項\n\n- **PH-1** 既存の CSV の列名を変えない\n',
+    )
   })
 })
 

@@ -279,9 +279,35 @@ describe('specLint', () => {
       expect(issues[0]?.message).toContain('BOM')
     })
 
+    it('looks at the statement and reason of prohibitions', () => {
+      const issues = specLint(
+        {
+          ...spec(),
+          risks: [],
+          prohibitions: [
+            { id: 'PH-1', statement: 'SDK を足さない', reason: 'API の形を変えないため' },
+            { id: 'PH-2', statement: '既存の列名を変えない' },
+          ],
+        },
+        { glossary: ['csv'] },
+      )
+      expect(issues.map((issue) => [issue.code, issue.path])).toEqual([
+        ['TERM_UNDEFINED', ['prohibitions', 0, 'statement']],
+        ['TERM_UNDEFINED', ['prohibitions', 0, 'reason']],
+      ])
+    })
+
     it('is skipped without a glossary', () => {
       expect(specLint(spec())).toEqual([])
     })
+  })
+})
+
+describe('specLint: prohibitions', () => {
+  it('reports nothing for a spec without prohibitions or with an empty list', () => {
+    const { prohibitions: _prohibitions, ...without } = spec()
+    expect(specLint(without)).toEqual([])
+    expect(specLint({ ...spec(), prohibitions: [] })).toEqual([])
   })
 })
 

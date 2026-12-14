@@ -78,6 +78,10 @@ const textFields = (spec: SpecDraft): [string, Path][] => [
     [oos.reason, ['outOfScope', i, 'reason']],
   ]),
   ...spec.constraints.map((c, i): [string, Path] => [c.statement, ['constraints', i, 'statement']]),
+  ...(spec.prohibitions ?? []).flatMap((p, i): [string, Path][] => [
+    [p.statement, ['prohibitions', i, 'statement']],
+    [p.reason ?? '', ['prohibitions', i, 'reason']],
+  ]),
   ...spec.priorityRules.flatMap((rule, i): [string, Path][] => [
     [rule.when, ['priorityRules', i, 'when']],
     [rule.prefer, ['priorityRules', i, 'prefer']],

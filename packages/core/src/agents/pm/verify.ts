@@ -42,6 +42,12 @@ export const assembleDraft = (output: PmModelOutput, ids: DraftIds): SpecDraft =
 
 type Path = DraftIssue['path']
 
+const prohibitionTexts = (draft: SpecDraft): [string, Path][] =>
+  (draft.prohibitions ?? []).flatMap((p, i): [string, Path][] => [
+    [p.statement, ['prohibitions', i, 'statement']],
+    [p.reason ?? '', ['prohibitions', i, 'reason']],
+  ])
+
 const shortTexts = (draft: SpecDraft): [string, Path][] => [
   ...draft.goals.map((g, i): [string, Path] => [g.statement, ['goals', i, 'statement']]),
   ...draft.acceptanceCriteria.flatMap((ac, i): [string, Path][] => [
@@ -63,6 +69,7 @@ const shortTexts = (draft: SpecDraft): [string, Path][] => [
     c.statement,
     ['constraints', i, 'statement'],
   ]),
+  ...prohibitionTexts(draft),
   ...draft.affectedAreas.map((a, i): [string, Path] => [a, ['affectedAreas', i]]),
   ...draft.priorityRules.flatMap((r, i): [string, Path][] => [
     [r.when, ['priorityRules', i, 'when']],
@@ -98,6 +105,7 @@ const numberedTexts = (draft: SpecDraft): [string, Path][] => [
     c.statement,
     ['constraints', i, 'statement'],
   ]),
+  ...prohibitionTexts(draft),
 ]
 
 const checkNumbers = (draft: SpecDraft, feedbackText: string): DraftIssue[] => {
