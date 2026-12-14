@@ -263,7 +263,7 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 
 ### `@kuroko/core/testing`
 
-モデルを呼ばずにパイプラインを決定的にテストするためのフェイクです。
+モデルを呼ばずにパイプラインを決定的にテストするためのフェイクと、自作の `RunStore` を検査する契約テストです。
 
 ```ts
 import { KurokoError } from '@kuroko/core'
@@ -285,6 +285,34 @@ model.remaining  // 残りの応答数
 | `FakeModel` | `ModelPort` に `calls`（呼び出し履歴。`abortSignal` は含まない）と `remaining` を加えた型 |
 | `FakeModelResponse`, `FakeModelCall` | 応答と呼び出し履歴の要素の型 |
 | `autoApprove(options?)` | ゲートで推奨の選択肢を選ぶテスト用の `HumanGateHandler`（`decidedBy` の既定は `'autoApprove'`）。`risk` ゲート・推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）・推奨が `approve` で草案に確認待ちの推測の前提（`inferred` かつ `needsConfirmation: true`）があるゲートは選ばずに `undefined` を返すため、run は `awaiting_human` で止まる（期限切れの自動決定と同じ除外）。`resume()` の後に開いたゲートでも同じ |
+| `describeRunStoreContract(createStore, options)` | 自作の `RunStore` が契約（`create` の重複と `version !== 1`・`save` の楽観的ロックと `snapshot.events` の無視・`appendEvent` の連番・`load` の `null`・呼び出し側とオブジェクトを共有しない・`list` の絞り込み）を満たすかを検査するテスト群を登録する。`options.describe` / `options.it` に使っているテストランナーの関数を渡す（コアはテストランナーに依存しない）。`createStore` はテストごとに呼ばれ、空の store を返すこと（`Promise` も可） |
+| `RunStoreContractOptions` | `describeRunStoreContract` の第2引数（`describe` / `it` 必須、`name` は suite 名 `RunStore contract: <name>` に使う） |
+| `createRunSnapshot(patch?)` | 契約テストが使う有効な `RunSnapshot`（`id: 'run-1'`・`version: 1`・`status: 'awaiting_human'`・`seq` 0 のイベント1件）に `patch` を浅く重ねて返す。ロックや同時書き込みなど、store 固有のテストを足すときに使う |
+
+#### RunStore の契約テスト
+
+`RunStore` を自作したら、コアと同梱の store（`inMemoryStore()`）・`@kuroko/cli` のファイル Store が通しているのと同じ契約テストで検査してください。`describe(name, fn)` / `it(name, fn)` の形のテストランナー（vitest・Jest・`node:test` など）の関数を渡します。判定はコア側で行うため、ランナーの `expect` は使いません（失敗はメッセージつきの `Error` を投げます）。
+
+```ts
+import { createRunSnapshot, describeRunStoreContract } from '@kuroko/core/testing'
+import { describe, expect, it } from 'vitest'
+import { redisRunStore } from '../src'
+
+describeRunStoreContract(async () => redisRunStore({ prefix: `test-${crypto.randomUUID()}` }), {
+  describe,
+  it,
+  name: 'redisRunStore',
+})
+
+describe('redisRunStore', () => {
+  it('shares runs between instances', async () => {
+    await redisRunStore({ prefix: 'shared' }).create(createRunSnapshot())
+    await expect(redisRunStore({ prefix: 'shared' }).load('run-1')).resolves.toEqual(
+      createRunSnapshot(),
+    )
+  })
+})
+```
 
 ## サンプル
 
