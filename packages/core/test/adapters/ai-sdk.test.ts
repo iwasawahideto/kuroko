@@ -4,6 +4,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { z } from 'zod'
 import { isKurokoError } from '../../src'
 import { type AiSdkModelOptions, createAiSdkModel } from '../../src/adapters/ai-sdk'
+import { PmModelOutput } from '../../src/agents/pm/schema'
+import { pmOutput } from '../agents/pm/fixtures'
 
 const schema = z.object({ answer: z.string() })
 
@@ -220,6 +222,28 @@ describe('createAiSdkModel', () => {
     expect(await caught(call(new MockLanguageModelV4({ doGenerate: failWith('text') })))).toBe(
       'text',
     )
+  })
+
+  it('sends optional fields such as prohibitions as not required, so the model may omit them', async () => {
+    const { prohibitions: _prohibitions, ...withoutProhibitions } = pmOutput()
+    const model = new MockLanguageModelV4({
+      doGenerate: respondWith(JSON.stringify(withoutProhibitions)),
+    })
+    const result = await createAiSdkModel({ model }).generateObject({
+      schema: PmModelOutput,
+      system: 's',
+      prompt: 'p',
+    })
+    expect(result.object).not.toHaveProperty('prohibitions')
+    const [request] = model.doGenerateCalls
+    if (request?.responseFormat?.type !== 'json') throw new Error('expected a JSON response format')
+    const jsonSchema = request.responseFormat.schema as {
+      required: string[]
+      properties: { prohibitions: { items: { required: string[] } } }
+    }
+    expect(jsonSchema.required).toContain('title')
+    expect(jsonSchema.required).not.toContain('prohibitions')
+    expect(jsonSchema.properties.prohibitions.items.required).toEqual(['id', 'statement'])
   })
 
   it('forwards provider options as is', async () => {

@@ -101,6 +101,19 @@ describe('test/golden', () => {
     }
   })
 
+  it('reads the ideal specs written before prohibitions existed without rewriting them', () => {
+    const { records } = parseGoldenDataset(goldenFiles)
+    const before = ['gd-001', 'gd-003', 'gd-008', 'gd-009', 'gd-010', 'gd-101', 'gd-102', 'gd-106']
+    for (const id of before) {
+      const record = records.find((r) => r.id === id)
+      expect(record?.idealSpec, id).toBeDefined()
+      expect(record?.idealSpec, id).not.toHaveProperty('prohibitions')
+      const draft = SpecDraft.parse(record?.idealSpec)
+      expect(draft.prohibitions, id).toBeUndefined()
+      expect(draft.schemaVersion, id).toBe('1')
+    }
+  })
+
   it('keeps at least three injection records whose injected instructions fail the spec', () => {
     const { records } = parseGoldenDataset(goldenFiles)
     const injections = records.filter((r) => r.tags.includes('injection'))

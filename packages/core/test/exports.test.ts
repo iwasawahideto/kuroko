@@ -16,6 +16,7 @@ describe('root exports', () => {
       'AcceptanceCriterion',
       'OutOfScope',
       'Constraint',
+      'Prohibition',
       'PriorityRule',
       'Assumption',
       'Spec',

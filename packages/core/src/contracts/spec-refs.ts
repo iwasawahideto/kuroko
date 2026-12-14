@@ -8,6 +8,7 @@ export type SpecReferenceTarget = {
   acceptanceCriteria: readonly Identified[]
   outOfScope: readonly Identified[]
   constraints: readonly Identified[]
+  prohibitions?: readonly Identified[] | undefined
   priorityRules: readonly Identified[]
   assumptions: readonly Identified[]
   openQuestions: readonly Identified[]
@@ -20,6 +21,7 @@ export const refineSpecReferences = (spec: SpecReferenceTarget, ctx: z.Refinemen
   checkUniqueIds(ctx, spec.acceptanceCriteria, ['acceptanceCriteria'])
   checkUniqueIds(ctx, spec.outOfScope, ['outOfScope'])
   checkUniqueIds(ctx, spec.constraints, ['constraints'])
+  checkUniqueIds(ctx, spec.prohibitions ?? [], ['prohibitions'])
   checkUniqueIds(ctx, spec.priorityRules, ['priorityRules'])
   checkUniqueIds(ctx, spec.assumptions, ['assumptions'])
   checkUniqueIds(ctx, spec.openQuestions, ['openQuestions'])
