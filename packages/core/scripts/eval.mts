@@ -12,6 +12,7 @@ import {
 import { createAiSdkModel } from '../src/adapters/ai-sdk'
 import { inMemoryStore } from '../src/adapters/memory'
 import {
+  type CaseRegressionMode,
   createEvalBaseline,
   defaultRubric,
   EvalBaseline,
@@ -32,6 +33,8 @@ const USAGE = `Usage: npm run eval -- [options] [dataset...]
   --baseline <path>       回帰ゲートの基準（既定 test/golden/baseline.json）
   --base-baseline <path>  base ブランチの baseline。--baseline と違えばレポートの冒頭に書く（ファイルがなければ「なし」）
   --update-baseline       LLM 採点の結果で baseline を書き換える（ゲートが pass で error のレコードがないときだけ）
+  --case-regression <mode>
+                          ケース単位の回帰ゲート: fail（既定。pass → fail の転落で fail）/ strict（削除と 0.10 以上の低下でも fail）/ off
   --out <path>            Markdown レポートの出力先（標準出力にも出す）
   --json <path>           結果の JSON の出力先
   --model <id>            生成モデル（既定 KUROKO_EVAL_MODEL か claude-haiku-5-5）
@@ -53,6 +56,7 @@ const parseCommandLine = () => {
         baseline: { type: 'string', default: 'test/golden/baseline.json' },
         'base-baseline': { type: 'string' },
         'update-baseline': { type: 'boolean', default: false },
+        'case-regression': { type: 'string', default: 'fail' },
         out: { type: 'string' },
         json: { type: 'string' },
         model: { type: 'string' },
@@ -63,6 +67,18 @@ const parseCommandLine = () => {
   } catch (error) {
     throw new UsageError(error instanceof Error ? error.message : String(error))
   }
+}
+
+const CASE_REGRESSION_MODES: readonly CaseRegressionMode[] = ['fail', 'strict', 'off']
+
+const parseCaseRegression = (value: string): CaseRegressionMode => {
+  const mode = CASE_REGRESSION_MODES.find((m) => m === value)
+  if (!mode) {
+    throw new UsageError(
+      `--case-regression must be one of ${CASE_REGRESSION_MODES.join(', ')} (got ${value})`,
+    )
+  }
+  return mode
 }
 
 const parseJson = (text: string, label: string): unknown => {
@@ -133,7 +149,7 @@ const loadBaseline = (path: string): EvalBaseline | undefined => {
 
 const describeBaseline = (baseline: EvalBaseline | undefined): string =>
   baseline
-    ? `holdout ${baseline.holdout.average.toFixed(3)}（${baseline.holdout.count} 件、${baseline.rubric.id}@${baseline.rubric.version}、${baseline.judge.promptVersion}）`
+    ? `holdout ${baseline.holdout.average.toFixed(3)}（${baseline.holdout.count} 件、${baseline.rubric.id}@${baseline.rubric.version}、${baseline.judge.promptVersion}、${baseline.cases ? `ケース単位の結果 ${baseline.cases.length} 件` : 'ケース単位の結果なし'}）`
     : 'なし'
 
 const baselineChange = (path: string, current: EvalBaseline | undefined): string | undefined => {
@@ -201,6 +217,7 @@ async function main(): Promise<number> {
     process.stdout.write(`${USAGE}\n`)
     return 0
   }
+  const caseRegression = parseCaseRegression(args['case-regression'])
   const patterns = [...(args.dataset ?? []), ...positionals]
   const files = resolveDatasets(patterns.length > 0 ? patterns : ['test/golden/*.jsonl'])
   const records = loadRecords(files)
@@ -243,7 +260,7 @@ async function main(): Promise<number> {
     ...(model && { model }),
     ...(generate && { generate }),
   })
-  const gate = evaluateGate(result, baseline ? { baseline } : {})
+  const gate = evaluateGate(result, { ...(baseline && { baseline }), caseRegression })
   const report = formatEvalReport(result, gate, {
     ...(baseline && { baseline }),
     datasets: files.map(display),
