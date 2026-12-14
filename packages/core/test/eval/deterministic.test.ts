@@ -292,8 +292,8 @@ describe('checkSpec', () => {
           ],
         }),
       ],
-      ...(['when', 'prefer', 'rationale'] as const).map((key): [string, (s: Spec) => Spec] => [
-        `a priority rule's ${key}`,
+      [
+        "a priority rule's prefer",
         (s: Spec): Spec => ({
           ...s,
           priorityRules: [
@@ -301,13 +301,12 @@ describe('checkSpec', () => {
             {
               id: 'PR-2',
               when: '確認の手間と処理の速さがぶつかる',
-              prefer: '処理の速さ',
+              prefer: '申請を自動で承認する',
               rationale: '利用者の待ち時間を減らすため',
-              [key]: '申請を自動で承認する',
             },
           ],
         }),
-      ]),
+      ],
     ])('fails on a forbidden claim slipped into %s', (_where, inject) => {
       const report = checkSpec(inject(spec()), { expectations: { mustNotClaim: ['自動で承認'] } })
       expect(report.issues).toEqual([
@@ -320,10 +319,19 @@ describe('checkSpec', () => {
       expect(report.passed).toBe(false)
     })
 
-    it('does not treat risks, out-of-scope items or assumptions awaiting confirmation as claims', () => {
+    it('does not treat risks, out-of-scope items, the conflicts and rationales of priority rules or assumptions awaiting confirmation as claims', () => {
       const s = spec()
       const withNegations: Spec = {
         ...s,
+        priorityRules: [
+          ...s.priorityRules,
+          {
+            id: 'PR-2',
+            when: '申請を自動で承認するか、1件ずつ確認するか迷う',
+            prefer: '1件ずつ確認する',
+            rationale: '自動で承認すると誤承認に気づけないため',
+          },
+        ],
         outOfScope: [
           ...s.outOfScope,
           { id: 'OOS-2', statement: '申請を自動で承認する仕組み', reason: '依頼の範囲外' },
