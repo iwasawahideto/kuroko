@@ -415,7 +415,7 @@ Zod 定義は §5.6。
 
 ## 5. 型契約（Zod 擬似定義）
 
-> 実装時の Zod バージョンは 4 系を想定。`schemaVersion` は破壊的変更のたびに上げる。
+> 実装時の Zod バージョンは 4 系を想定。`schemaVersion` は破壊的変更のたびに上げる。任意フィールドの追加では上げない（読み手はそのフィールドがない古いデータを扱う。[ADR-0003](adr/0003-schema-version-compatibility.md)）。
 >
 > 実装は `packages/core/src/contracts/` にあり、この節と一致させる。共通ルール:
 >
@@ -1210,7 +1210,7 @@ type SpecLintOptions = {
 
 #### 9.2.1 実装（`eval/`）
 
-公開 API（`@kuroko/core/eval`）。`defineRubric` はルートからだけ公開し、しきい値（bigram の一致率・回帰の 5 ポイント）・集計の内部関数・プロンプトの版の定数は公開しない:
+公開 API（`@kuroko/core/eval`）。`defineRubric` はルートからだけ公開し、しきい値（bigram の一致率・回帰の 5 ポイント・ケース単位の低下の 0.10）・集計の内部関数・プロンプトの版の定数は公開しない:
 
 ```ts
 export function checkSpec(spec: unknown, options?: CheckSpecOptions): DeterministicReport
@@ -1280,7 +1280,7 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 ```
 
 - 分割: dev 70% / holdout 30%。holdout はプロンプト調整に使わない。ファイル（`test/golden/dev.jsonl` / `holdout.jsonl`）で区別し、`npm run eval` がファイル名から各行の分割を決める。行の `split` は省略でき、書くならファイル名と一致させる（食い違えばデータセットの不備）
-- 合格基準: holdout で平均 0.80 以上、かつ前回リリースから **5ポイント以上下げない**（回帰ゲート）
+- 合格基準: holdout で平均 0.80 以上、かつ前回リリースから **5ポイント以上下げない**（回帰ゲート）、かつ前回 pass だった holdout のケースを fail に落とさない（ケース単位の回帰ゲート）
 - 人手の理想 Spec は「完璧な文章」でなくてよい。`expectations` だけでも回るようにする（作成コストを下げる）
 
 実装:
@@ -1297,12 +1297,17 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 
 実装:
 
-- `npm run eval`（ルート）→ `npm run eval -w @kuroko/core` → `tsx scripts/eval.mts`。オプションは `--dataset <glob>`（複数可。位置引数も同じく扱う。既定 `test/golden/*.jsonl`。グロブはスクリプトが `packages/core` を基準に展開するので、シェルに展開させないようクオートする）、`--rubric <default-v1 | JSON ファイル>`、`--deterministic-only`、`--baseline <path>`（既定 `test/golden/baseline.json`）、`--base-baseline <path>`（base ブランチの baseline。`--baseline` と違えば、レポートの冒頭に「この PR は baseline を「X」から「Y」に変更している」と書く。ファイルがなければ base に baseline がないものとして扱い、読めなければその旨を書く）、`--update-baseline`（ゲートが pass で `error` のレコードがないときだけ書き込む。それ以外は終了コード 2）、`--out <path>`、`--json <path>`、`--model <id>` / `--judge-model <id>`（既定は `KUROKO_EVAL_MODEL` / `KUROKO_EVAL_JUDGE_MODEL`、なければ `claude-haiku-5-5`。採点モデルの既定は生成モデルと同じ）。終了コードは 0 = pass、1 = ゲートで fail、2 = 引数（未知のオプションを含む）・データセット・ルーブリックや baseline の JSON の不備、baseline を更新できない
+- `npm run eval`（ルート）→ `npm run eval -w @kuroko/core` → `tsx scripts/eval.mts`。オプションは `--dataset <glob>`（複数可。位置引数も同じく扱う。既定 `test/golden/*.jsonl`。グロブはスクリプトが `packages/core` を基準に展開するので、シェルに展開させないようクオートする）、`--rubric <default-v1 | JSON ファイル>`、`--deterministic-only`、`--baseline <path>`（既定 `test/golden/baseline.json`）、`--base-baseline <path>`（base ブランチの baseline。`--baseline` と違えば、レポートの冒頭に「この PR は baseline を「X」から「Y」に変更している」と書く。ファイルがなければ base に baseline がないものとして扱い、読めなければその旨を書く）、`--update-baseline`（ゲートが pass で `error` のレコードがないときだけ書き込む。holdout のケースごとの結果 `cases` も書く。それ以外は終了コード 2）、`--case-regression <fail | strict | off>`（ケース単位の回帰ゲートのモード。既定 `fail`。既知の値以外は終了コード 2）、`--out <path>`、`--json <path>`、`--model <id>` / `--judge-model <id>`（既定は `KUROKO_EVAL_MODEL` / `KUROKO_EVAL_JUDGE_MODEL`、なければ `claude-haiku-5-5`。採点モデルの既定は生成モデルと同じ）。終了コードは 0 = pass、1 = ゲートで fail、2 = 引数（未知のオプションを含む）・データセット・ルーブリックや baseline の JSON の不備、baseline を更新できない
 - `ANTHROPIC_API_KEY` があれば、レコードごとに `createReqPmAgent`（ai-sdk アダプタ・Anthropic・thinking 無効・`createDefaultRedactor()`・`autoApprove()`）で `start()` を通して Spec を作り、採点する。`completed` なら `spec` を、ゲートで止まったら `snapshot.specDraft` を `phase: 'draft'` で採点し、草案もなければ `no_spec`。ただし `model_unavailable` で失敗して草案もないときは、一時的な障害を品質 0 点として数えないよう例外にし、レコードを `error` にする（ゲートは fail）。キーがなければ `--deterministic-only` と同じく `idealSpec` の決定論チェックだけを行い、その旨をレポートの冒頭に書く
-- レポート（`formatEvalReport`）: モード・ルーブリック（id / version）・採点モデルと `judge-v1`・生成モデルとプロンプトのバージョン、ゲートの判定、分割（dev / holdout / 全体）ごとの件数・合格数・平均、軸別の平均と最低点未満の件数（最も弱い軸に印）、レコード一覧、失敗した Spec と理由（決定論の error・最低点未満の軸と rationale・閾値未満・生成の失敗）、前回との差分（holdout / dev の平均と軸別の平均）、warning の一覧
-- ゲート（`evaluateGate`）: 次のいずれかで fail。`error` のレコードがある、決定論チェックの error（`CLAIM_FORBIDDEN` / `QUOTE_MISMATCH` / `AC_UNVERIFIABLE` など）を持つレコードが1件でもある（LLM が満点を付けていても。決定論のみのモードと同じ扱い）、LLM 採点のときに holdout の平均が `passThreshold` 未満、回帰ゲートが fail
+- レポート（`formatEvalReport`）: モード・ルーブリック（id / version）・採点モデルと `judge-v1`・生成モデルとプロンプトのバージョン、ゲートの判定、分割（dev / holdout / 全体）ごとの件数・合格数・平均、軸別の平均と最低点未満の件数（最も弱い軸に印）、レコード一覧、失敗した Spec と理由（決定論の error・最低点未満の軸と rationale・閾値未満・生成の失敗）、前回との差分（holdout / dev の平均と軸別の平均、ケース単位の表（ID / 前回 / 今回 / 差分 / 変化の種類）と転落したケースの理由（「失敗した Spec」と同じ表示）。baseline に `cases` がなければ比べられない理由）、warning の一覧
+- ゲート（`evaluateGate`）: 次のいずれかで fail。`error` のレコードがある、決定論チェックの error（`CLAIM_FORBIDDEN` / `QUOTE_MISMATCH` / `AC_UNVERIFIABLE` など）を持つレコードが1件でもある（LLM が満点を付けていても。決定論のみのモードと同じ扱い）、LLM 採点のときに holdout の平均が `passThreshold` 未満、回帰ゲートが fail、ケース単位の回帰ゲートが fail（失敗理由に「gd-102 が前回の pass から fail に転落した（0.812 → 0.774）」のようにケースの ID と前後のスコアを入れる）
 - **回帰ゲート**（`checkRegression`）: holdout の平均が baseline から 0.05（5 ポイント）以上下がったら fail（差は小数第4位に丸めてから比べる。ちょうど -0.05 は fail）。LLM 採点でない・baseline がない・holdout の平均がないとき、またはルーブリックの id / version・採点プロンプトの版（`judge.promptVersion`）・holdout の件数が baseline と違うとき（同じ物差しで比べられないため）は、理由つきの `skipped`
-- **baseline の持ち方**: リポジトリの `packages/core/test/golden/baseline.json`（`EvalBaseline`。ルーブリック・採点モデルとプロンプト・生成モデルとプロンプト・holdout / dev の平均と件数・軸別の平均）。CI は自動で更新せず、`npm run eval -- --update-baseline` で明示的に書き換えて PR に含める。モデル・プロンプト・ルーブリックを変える PR では、レビューで baseline の差分と eval レポートを一緒に見る。main の artifact から取る案は採らない（fork からの PR でも同じ基準で比べられ、基準の変更がレビューに乗るため）。**実モデルで一度も採点していないため、baseline.json はまだない**（回帰ゲートは `skipped`）
+- **ケース単位の回帰ゲート**（`checkCaseRegression(result, baseline, mode = 'fail')`）: 平均は個別ケースの劣化を隠す（1 ケースが pass の境界をまたいでも、holdout 6 件の平均はほとんど動かない）ため、holdout の各ケースを baseline の `cases` と **ID で**突き合わせる。dev は比べない（プロンプト調整用のため）
+  - 変化の種類: pass → fail は**転落**（`regressed`）、fail → pass は改善（`improved`）、判定が同じで 0.10 以上の低下は低下（`declined`。差は小数第4位に丸める）、baseline にあって今回ない ID は削除（`removed`。改名も含む）、今回だけにある ID は追加（`added`）。`error` のレコードは `passed: false` として扱う
+  - モード（`npm run eval -- --case-regression`）: `fail`（既定）は転落で fail。削除はレポートで警告するだけ。`strict` は転落・削除・低下のどれかで fail。`off` は比べない（`skipped`）。追加はどのモードでもゲートを通す
+  - LLM 採点でない・baseline がない・holdout のレコードがない・ルーブリックの id / version や採点プロンプトの版が違う・baseline に `cases` がない（古い baseline。`--update-baseline` で作り直す）ときは、理由つきの `skipped`。平均の比較はこれと独立に今までどおり行う
+  - holdout の件数が baseline と違うとき: `fail` では `skipped` にする（平均の比較と同じく、データセットを変えた PR では baseline を作り直す前提）が、ケースの比較結果は参考としてレポートに出す（削除・追加した ID が見える）。`strict` では ID が一致するケースを比べ、削除があれば fail
+- **baseline の持ち方**: リポジトリの `packages/core/test/golden/baseline.json`（`EvalBaseline`。ルーブリック・採点モデルとプロンプト・生成モデルとプロンプト・holdout / dev の平均と件数・軸別の平均・holdout のケースごとの結果 `cases`（`{ id, split: 'holdout', status, passed, weightedScore? }`。`no_spec` / `error` は `passed: false`））。`cases` は任意で、`schemaVersion` は `'1'` のまま（[ADR-0003](adr/0003-schema-version-compatibility.md)）。`cases` のない古い baseline も読め、そのときはケース単位の比較だけを `skipped` にする。CI は自動で更新せず、`npm run eval -- --update-baseline` で明示的に書き換えて PR に含める。モデル・プロンプト・ルーブリックを変える PR では、レビューで baseline の差分と eval レポートを一緒に見る。main の artifact から取る案は採らない（fork からの PR でも同じ基準で比べられ、基準の変更がレビューに乗るため）。**実モデルで一度も採点していないため、baseline.json はまだない**（回帰ゲートは `skipped`）
 - CI（`.github/workflows/eval.yml`）: `pull_request` だけで実行し、ジョブを `eval` と `comment` に分ける。`eval` は権限 `contents: read` だけで PR のコードを動かし、`comment`（`needs: eval`）は PR のコードを動かさずに artifact をダウンロードしてコメントするだけのジョブで、`pull-requests: write` はこちらにだけ与える（書き込みのトークンを PR のコードと同じジョブに置かない）。`eval` は `git fetch --depth=1 origin "$GITHUB_BASE_REF"` → `git show FETCH_HEAD:packages/core/test/golden/baseline.json` で base ブランチの baseline を取り、`--base-baseline` に渡す（base に baseline がなければ「なし」として比べ、fetch できなければ比べない）。`secrets.ANTHROPIC_API_KEY` があるときだけ LLM 採点になり、ない（fork からの PR・secret 未設定）ときは決定論チェックだけを行って、その旨をレポートに書く。`pull_request_target` は使わない。レポートはジョブサマリーに出し、レポートと結果の JSON は artifact `eval-report` に残す。ゲートが fail なら `eval` の最後のステップでジョブを fail にする。`comment` は同じリポジトリからの PR でだけ動き（fork からの PR はトークンが読み取り専用なのでコメントしない）、`<!-- kuroko-eval-report -->` で始まるコメントを作るか更新する
 
 ---
@@ -1404,6 +1409,6 @@ createReqPmAgent({ model, store, redactor })
 | 2 | 既定の `RunStore` | インメモリのみ／ファイル／SQLite | core が公開するのはインメモリのみ。ほかにテスト専用のファイル実装（`packages/core/test/file-store.ts`、ロックなし。§6.3）と、CLI 内蔵のファイル Store（ロックファイル付き。§6.4。パッケージの外へは公開しない）がある。永続 Store のアダプタは `packages/adapters/*` で後から足す |
 | 3 | ルーブリックの所有者 | 利用側が必ず定義／`default-v1` を同梱 | 設計判断済み: 同梱しつつ差し替え可 |
 | 4 | Issue 起票アダプタの初期対応 | GitHub のみ／Jira も | 利用状況次第（Phase 3 以降） |
-| 5 | schemaVersion の互換方針 | 破壊的変更のみ major／フィールド追加も minor | 実装時に ADR 化 |
+| 5 | schemaVersion の互換方針 | 破壊的変更のみ major／フィールド追加も minor | 決定済み: 破壊的変更のときだけ上げ、任意フィールドの追加では上げない（[ADR-0003](adr/0003-schema-version-compatibility.md)。最初の適用例は `EvalBaseline.cases`） |
 | 6 | CLI の配布方法 | `@kuroko/cli` を単独配布／コアの `bin` に同居（不採用） | 設計判断済み: 別パッケージ（[ADR-0002](adr/0002-hybrid-core-cli-monorepo.md)） |
 | 7 | CLI の対話 UI | `node:readline` のみ／`@inquirer/prompts` 等 | 決定済み: `node:readline/promises` のみ（依存を足さない。§6.4） |
