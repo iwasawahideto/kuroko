@@ -40,6 +40,9 @@ export {
   type EvalGateResult,
   type EvalReportOptions,
   evaluateGate,
+  type FlakyCase,
+  type FlakyMode,
+  type FlakyResult,
   formatEvalReport,
   type RegressionResult,
 } from './report'

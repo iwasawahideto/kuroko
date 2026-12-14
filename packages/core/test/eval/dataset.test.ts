@@ -318,7 +318,33 @@ describe('runDataset', () => {
         generate: async () => generated(),
         ...(repeats !== undefined && { repeats }),
       })
-    expect(JSON.stringify(await run(1))).toBe(JSON.stringify(await run()))
+    const result = await run(1)
+    expect(JSON.stringify(result)).toBe(JSON.stringify(await run()))
+    expect(Object.keys(result)).toEqual([
+      'mode',
+      'rubric',
+      'judge',
+      'generator',
+      'records',
+      'summary',
+    ])
+    expect(Object.keys(result.summary)).not.toContain('repeats')
+    expect(Object.keys(result.summary.overall)).toEqual(['count', 'scored', 'passed', 'average'])
+    for (const r of result.records) {
+      expect(Object.keys(r)).toEqual([
+        'id',
+        'split',
+        'tags',
+        'issues',
+        'notes',
+        'generator',
+        'status',
+        'passed',
+        'weightedScore',
+        'score',
+        'deterministic',
+      ])
+    }
   })
 
   it('rejects repeats that are not positive integers', async () => {

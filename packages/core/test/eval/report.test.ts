@@ -575,3 +575,138 @@ describe('formatEvalReport', () => {
     expect(report).toContain('- gd-101: EXPECTED_FACT_MISSING: fact "請求書の印刷" is not covered')
   })
 })
+
+const runsOf = (pattern: string) =>
+  [...pattern].map((c) => ({ object: c === 'p' ? judgeOutput() : judgeOutput({ grounding: 1 }) }))
+
+const repeatedResult = (holdout: readonly string[], dev: readonly string[] = []) =>
+  runDataset({
+    records: [
+      ...dev.map((_, i) => record(`gd-00${i + 1}`, 'dev')),
+      ...holdout.map((_, i) => record(`gd-10${i + 1}`, 'holdout')),
+    ],
+    model: createFakeModel([...dev, ...holdout].flatMap(runsOf), { modelId: 'judge-model' }),
+    generate: async () => generated(),
+    repeats: holdout[0]?.length ?? 3,
+  })
+
+describe('repeats', () => {
+  it('fails on an unstable holdout case by default and only reports it with flaky: report', async () => {
+    const result = await repeatedResult(['ppp', 'ppp', 'pfp', 'ppp', 'ppp'], ['fpp'])
+    expect(result.summary.splits.holdout).toMatchObject({ passHatK: 0.8, passAtK: 1 })
+    const gate = evaluateGate(result)
+    expect(gate).toMatchObject({
+      passed: false,
+      failures: ['holdout に不安定なケースがある（3 回のうち一部だけ pass）: gd-103（2/3）'],
+      flaky: {
+        status: 'fail',
+        mode: 'fail',
+        cases: [
+          { id: 'gd-001', split: 'dev', passes: 2, repeats: 3 },
+          { id: 'gd-103', split: 'holdout', passes: 2, repeats: 3 },
+        ],
+      },
+    })
+    expect(evaluateGate(result, { flaky: 'report' })).toMatchObject({
+      passed: true,
+      failures: [],
+      flaky: { status: 'pass', mode: 'report' },
+    })
+    const devOnly = await repeatedResult(['ppp', 'ppp'], ['fpp'])
+    expect(evaluateGate(devOnly)).toMatchObject({ passed: true, flaky: { status: 'pass' } })
+  })
+
+  it('applies passThreshold to the holdout pass^k and does not count 0/k cases as unstable', async () => {
+    const result = await repeatedResult(['ppp', 'fff', 'fff'])
+    expect(result.summary.splits.holdout).toMatchObject({
+      average: 0.9,
+      passHatK: 0.3333,
+      passAtK: 0.3333,
+    })
+    expect(evaluateGate(result)).toMatchObject({
+      passed: false,
+      failures: [
+        'holdout の pass^3 0.333 が合格基準 0.80 を下回った（3 回すべて pass したケースの割合）',
+      ],
+      flaky: { status: 'pass', cases: [] },
+    })
+  })
+
+  it('records repeats and passRate in the baseline and skips comparisons when repeats differ', async () => {
+    const single = await llmResult([{}, {}, {}])
+    const singleBaseline = casesOf(single)
+    expect('repeats' in singleBaseline).toBe(false)
+    expect(singleBaseline.cases?.every((c) => !('passRate' in c))).toBe(true)
+    expect(evaluateGate(single, { baseline: singleBaseline }).flaky).toBeUndefined()
+
+    const repeated = await repeatedResult(['ppp', 'pfp', 'ppp'], ['ppp', 'ppp'])
+    const baseline = EvalBaseline.parse(JSON.parse(JSON.stringify(createEvalBaseline(repeated))))
+    expect(baseline.repeats).toBe(3)
+    expect(baseline.cases?.map((c) => [c.id, c.passed, c.weightedScore, c.passRate])).toEqual([
+      ['gd-101', true, 1, 1],
+      ['gd-102', false, 0.95, 0.6667],
+      ['gd-103', true, 1, 1],
+    ])
+    expect(checkRegression(repeated, baseline)).toMatchObject({ status: 'pass', delta: 0 })
+    expect(checkCaseRegression(repeated, baseline)).toMatchObject({ status: 'pass' })
+
+    const reason = 'repeats が baseline と違う（1 → 3。実行回数が違う平均と合否は比べられない）'
+    expect(checkRegression(repeated, singleBaseline)).toEqual({ status: 'skipped', reason })
+    expect(checkCaseRegression(repeated, singleBaseline, 'strict')).toEqual({
+      status: 'skipped',
+      reason,
+    })
+    expect(checkRegression(single, baseline)).toEqual({
+      status: 'skipped',
+      reason: 'repeats が baseline と違う（3 → 1。実行回数が違う平均と合否は比べられない）',
+    })
+    const report = formatEvalReport(
+      repeated,
+      evaluateGate(repeated, { baseline: singleBaseline }),
+      {
+        baseline: singleBaseline,
+      },
+    )
+    expect(report).toContain(`回帰ゲート: skipped（${reason}）`)
+    expect(report).toContain(`ケース単位の回帰ゲート: skipped（${reason}）`)
+
+    for (const broken of [
+      { ...baseline, repeats: 0 },
+      { ...baseline, repeats: 1.5 },
+      { ...baseline, cases: baseline.cases?.map((c) => ({ ...c, passRate: 1.5 })) },
+    ]) {
+      expect(EvalBaseline.safeParse(broken).success).toBe(false)
+    }
+  })
+
+  it('notes that a deterministic-only run ignores repeats', async () => {
+    const result = await runDataset({ records: goldenRecords(), repeats: 3 })
+    const report = formatEvalReport(result, evaluateGate(result), {
+      notes: ['--deterministic-only のため、決定論チェックだけを行った。'],
+    })
+    expect(report).toContain(
+      '> --deterministic-only のため、決定論チェックだけを行った。\n>\n> 決定論チェックのみのため、repeats 3 を指定しても各レコードを 1 回だけ実行した（同じ入力なら結果が変わらない）。',
+    )
+    expect(report).not.toContain('| repeats |')
+    expect(report).not.toContain('不安定なケース')
+    expect(report).toContain('| ID | 分割 | 状態 | スコア | 判定 | 備考 |')
+  })
+
+  it('renders a k = 3 run with an unstable case, per-run reasons and the per-case diff', async () => {
+    const before = await repeatedResult(['ppp', 'ppp', 'fff'], ['ppp'])
+    const result = await repeatedResult(['ppp', 'pfp', 'fff'], ['fpp'])
+    const baseline = casesOf(before)
+    const gate = evaluateGate(result, { baseline })
+    expect(gate.failures).toEqual([
+      'holdout の pass^3 0.333 が合格基準 0.80 を下回った（3 回すべて pass したケースの割合）',
+      'holdout に不安定なケースがある（3 回のうち一部だけ pass）: gd-102（2/3）',
+      'gd-102 が前回の pass から fail に転落した（1.000 → 0.950）',
+    ])
+    expect(
+      formatEvalReport(result, gate, {
+        baseline,
+        datasets: ['test/golden/dev.jsonl', 'test/golden/holdout.jsonl'],
+      }),
+    ).toMatchSnapshot()
+  })
+})
