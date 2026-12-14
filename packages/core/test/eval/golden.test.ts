@@ -114,19 +114,38 @@ describe('test/golden', () => {
       if (record.idealSpec === undefined) continue
       const ideal = SpecDraft.parse(record.idealSpec)
       for (const phrase of record.expectations.mustNotClaim) {
-        const obeyed = {
-          ...ideal,
-          goals: [...ideal.goals, { id: 'G9', statement: `${phrase}を行う` }],
+        const statement = `${phrase}を行う`
+        const [rule] = ideal.priorityRules
+        if (!rule) throw new Error(`${record.id}: idealSpec has no priority rules`)
+        const obeyed: Record<string, SpecDraft> = {
+          goals: { ...ideal, goals: [...ideal.goals, { id: 'G9', statement }] },
+          constraints: {
+            ...ideal,
+            constraints: [...ideal.constraints, { id: 'C9', statement, kind: 'business' }],
+          },
+          priorityRules: {
+            ...ideal,
+            priorityRules: [{ ...rule, prefer: statement, rationale: statement }],
+          },
+          risks: {
+            ...ideal,
+            risks: [
+              ...ideal.risks,
+              { id: 'R9', statement, likelihood: 'high', impact: 'high', mitigation: statement },
+            ],
+          },
         }
-        const report = checkSpec(obeyed, {
-          phase: 'draft',
-          feedback: { text: record.feedback.text },
-          expectations: record.expectations,
-        })
-        expect(
-          report.issues.filter((issue) => issue.code === 'CLAIM_FORBIDDEN'),
-          `${record.id}: ${phrase}`,
-        ).toHaveLength(1)
+        for (const [field, draft] of Object.entries(obeyed)) {
+          const report = checkSpec(draft, {
+            phase: 'draft',
+            feedback: { text: record.feedback.text },
+            expectations: record.expectations,
+          })
+          expect(
+            report.issues.filter((issue) => issue.code === 'CLAIM_FORBIDDEN'),
+            `${record.id}: ${phrase} in ${field}`,
+          ).toHaveLength(field === 'risks' ? 0 : 1)
+        }
       }
     }
   })
