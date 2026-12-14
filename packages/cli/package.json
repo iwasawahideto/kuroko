@@ -34,7 +34,7 @@
     "@kuroko/core": "^0.1.0"
   },
   "peerDependencies": {
-    "ai": "^5.0.0"
+    "ai": "^7.0.0"
   },
   "peerDependenciesMeta": {
     "ai": {

@@ -142,7 +142,7 @@ kuroko/                  private（ワークスペースルート）
   "sideEffects": false,
   "engines": { "node": ">=22" },
   "publishConfig": { "access": "public", "provenance": true, "registry": "https://registry.npmjs.org/" },
-  "peerDependencies": { "zod": "^4.0.0", "ai": "^5.0.0" },
+  "peerDependencies": { "zod": "^4.0.0", "ai": "^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
 ```
@@ -176,7 +176,7 @@ kuroko/                  private（ワークスペースルート）
   "engines": { "node": ">=22" },
   "publishConfig": { "access": "public", "provenance": true, "registry": "https://registry.npmjs.org/" },
   "dependencies": { "@kuroko/core": "^0.0.0" },
-  "peerDependencies": { "ai": "^5.0.0" },
+  "peerDependencies": { "ai": "^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
 ```
@@ -338,7 +338,7 @@ kuroko validate --spec spec.json
 | ワークフロー | 内容 | トリガ |
 |---|---|---|
 | `codeql.yml` | CodeQL（`javascript-typescript` / `actions`）。結果は Security タブ | PR / main / 週次 |
-| `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。CI の gitleaks の版と `.pre-commit-config.yaml` の rev が一致するかも確かめる。`npm audit --omit=dev`（レポートのみ、fail しない） | PR / main / 週次 |
+| `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。CI の gitleaks の版と `.pre-commit-config.yaml` の rev が一致するかも確かめる。`npm audit --omit=dev --audit-level=high`（high 以上で fail。moderate 以下はレポートのみ） | PR / main / 週次 |
 | `dependency-review.yml` | PR で追加・更新される依存の脆弱性とライセンス（許可リスト方式）を検査 | PR |
 | `dependabot-auto-merge.yml` | Dependabot の PR のうち update-type が minor / patch のものに auto-merge（squash）を設定する。major・不明な値は何もしない（手動でマージ）。グループ更新は最も大きい update-type で判定するので、major を含むグループは自動マージされない | PR（Dependabot が作成・更新したものだけ） |
 
@@ -369,6 +369,6 @@ cooldown を経た版の PR のうち、minor / patch は CI の必須チェッ�
 |---|---|---|---|
 | 1 | ライセンス | **MIT**（#9 で `LICENSE` と各 package.json を整備） | 決定済み |
 | 2 | `@kuroko` スコープの取得可否 | npm の `kuroko` / `kuroko-cli` は既に使用済み。`@kuroko` が使えなければ `@iwasawahideto/*` へ切り替え | 初回の publish 前（2026-12-14 時点で未取得。所有者の作業） |
-| 3 | `ai` の対応バージョン範囲 | `^5.0.0`。#3 でアダプタ（`createAiSdkModel`）を ai@5 系で実装・テスト済み（`ai/test` のモックモデルで検証）。6 / 7 系は `generateObject` の API 互換が未確認のため含めない | 6 系以降は API 互換を確認してから広げる |
+| 3 | `ai` の対応バージョン範囲 | `^7.0.0`。#25 で ai@5 系から移行（ai@5 の最新版も `@ai-sdk/provider-utils` → `undici@5` → `@fastify/busboy` の high の脆弱性を持ち、5 系の範囲では解消できないため）。アダプタ（`createAiSdkModel`）は ai@7 系で実装・テスト済み（`ai/test` の `MockLanguageModelV4` で検証）。5 / 6 系は含めない | 決定済み（#25）。`ai` の次の major は API 互換を確認してから広げる |
 | 4 | CLI の公開範囲 | core と同じく公開（`@kuroko/cli`） | 決定済み（core と同じ版で公開。tarball でも配る） |
 | 5 | adapters の分割単位 | 1サービス1パッケージ | 最初のアダプタ追加時 |

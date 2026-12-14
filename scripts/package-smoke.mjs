@@ -250,7 +250,7 @@ try {
       coreTarball,
       cliTarball,
       'zod@^4',
-      'ai@^5',
+      'ai@^7',
       `typescript@${typescriptVersion()}`,
     ],
     { cwd: project, env: { npm_config_allow_file: 'root' } },

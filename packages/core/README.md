@@ -18,7 +18,7 @@ npm install ai @ai-sdk/openai
 ```
 
 - 対応 Node.js: 22 以上
-- peer: `zod` 4 系（必須）、`ai` 5 系（`@kuroko/core/adapters/ai-sdk` を使う場合のみ）
+- peer: `zod` 4 系（必須）、`ai` 7 系（`@kuroko/core/adapters/ai-sdk` を使う場合のみ。プロバイダも ai@7 に対応する版を入れる。例: `@ai-sdk/anthropic` 4 系）
 - ESM / CommonJS の両方に対応しています（`require('@kuroko/core')` も可）。TypeScript では `moduleResolution` を `bundler` / `node16` / `nodenext` のいずれかにしてください
 
 ## 使い方
@@ -212,10 +212,12 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 
 | シンボル | 説明 |
 |---|---|
-| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 5 系）の `generateObject` を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateObject` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
-| `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 5 のモデル（`specificationVersion: 'v2'`）か、ゲートウェイのモデル ID 文字列 |
+| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 7 系）の `generateText`（`output: Output.object({ schema })`）を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateText` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
+| `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 7 が受け付けるモデル（`specificationVersion` が `'v2'` / `'v3'` / `'v4'`）か、ゲートウェイのモデル ID 文字列 |
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。
+
+- `ai` 7 系は ESM のみで配布されています。このサブパスを CommonJS（`require`）で読む場合は、ESM の `require` に対応した Node.js 22.12 以上が必要です
 
 ### `@kuroko/core/adapters/memory`
 

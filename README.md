@@ -226,7 +226,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 | subpath | 内容 | ランタイム依存 |
 |---|---|---|
 | `@kuroko/core` | コア（型・Zod スキーマ・パイプライン・状態機械・検証・Spec Critic） | `zod` のみ |
-| `@kuroko/core/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateObject` ベース） | peer: `ai`（任意） |
+| `@kuroko/core/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateText` の `Output.object` ベース） | peer: `ai` 7 系（任意） |
 | `@kuroko/core/adapters/memory` | インメモリの `RunStore`（`inMemoryStore()`。テスト・ローカル実行用） | なし |
 | `@kuroko/core/eval` | 既定ルーブリック `default-v1`・決定論チェック + LLM 採点・Golden Dataset の解析と実行・回帰ゲート・Markdown レポート | `zod` |
 | `@kuroko/core/testing` | フェイクモデル（`createFakeModel()`）とテスト用のゲートハンドラ（`autoApprove()`） | なし |
@@ -269,7 +269,7 @@ PM エージェントの出力は、次の3つが空だと「仕様に見える�
 |---|---|---|
 | 言語 | TypeScript 5.x（`strict`） | 型がそのまま仕様の契約になる |
 | スキーマ | Zod 4 | 実行時検証と型推論を1つで。Spec を「実行可能な型」にする |
-| モデル | コアは非依存 / アダプタで Vercel AI SDK | `generateObject` による構造化出力が素直。フレームワーク非依存を保つ |
+| モデル | コアは非依存 / アダプタで Vercel AI SDK | `Output.object` による構造化出力が素直。フレームワーク非依存を保つ |
 | 状態管理 | 自前の明示的 reducer（状態 + イベント） | 依存を増やさず、遷移を全部テストできる。複雑化したら xstate を再検討 |
 | モノレポ | npm workspaces | 追加ツール不要（Node 同梱）。2〜3パッケージなら十分 |
 | ビルド | tsup（ESM + CJS + d.ts） | 設定が薄く、ライブラリ配布に必要なものが揃う |

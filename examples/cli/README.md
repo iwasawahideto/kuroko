@@ -10,7 +10,7 @@ npm install   # npm 公開後
 
 npm 公開前は core と cli の tarball を両方入れます（[入れ方](../../docs/release.md#6-tarball-での入れ方npm-を使わない場合)）。
 
-`ai`（5 系）と `@ai-sdk/anthropic` も入ります（実モデルを使うときに必要。`fake:` だけなら不要）。
+`ai`（7 系）と `@ai-sdk/anthropic`（4 系）も入ります（実モデルを使うときに必要。`fake:` だけなら不要）。
 
 ## モデルを呼ばずに試す
 

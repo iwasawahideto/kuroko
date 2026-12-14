@@ -47,7 +47,7 @@ npm run start:mock          # 対話する
 echo 1 | npm run start:mock # 1（確定）を標準入力から渡す
 ```
 
-`--mock`（または `ANTHROPIC_API_KEY` がないとき）は AI SDK のモックモデル（`ai/test` の `MockLanguageModelV2`）が `mock-model.ts` の応答を返します。`2`（差し戻し）を選ぶと、作り直した草案でもう一度 `risk` ゲートが開きます。
+`--mock`（または `ANTHROPIC_API_KEY` がないとき）は AI SDK のモックモデル（`ai/test` の `MockLanguageModelV4`）が `mock-model.ts` の応答を返します。`2`（差し戻し）を選ぶと、作り直した草案でもう一度 `risk` ゲートが開きます。
 
 ## 保留した run を続けるには
 
