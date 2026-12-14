@@ -313,3 +313,11 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 ## 状態
 
 `0.x`（`1.0.0` 前）。公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・人間ゲートの中断と再開・回答期限・ルーブリック採点と Golden Dataset（`@kuroko/core/eval`）・サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）まで実装済みです。`1.0.0` までは minor で破壊的な変更がありえます（`CHANGELOG.md` に書きます）。契約の破壊的な変更では `schemaVersion` も上げます。
+
+## セキュリティ
+
+脆弱性の報告は [SECURITY.md](https://github.com/iwasawahideto/kuroko/blob/main/SECURITY.md) の手順で、公開の Issue ではなく非公開で行ってください。
+
+## ライセンス
+
+[MIT](https://github.com/iwasawahideto/kuroko/blob/main/LICENSE)

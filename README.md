@@ -245,7 +245,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 - `sideEffects: false`、`files: ["dist", "README.md", "LICENSE", "CHANGELOG.md"]`、`engines.node >= 22`
 - ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets` + GitHub Actions（タグで core → cli の順に Trusted Publishing。[docs/release.md](docs/release.md)）
 - 公開範囲: このリポジトリは **Public（MIT）**。npm 公共レジストリに公開する（決定済み）。`@kuroko` スコープの取得までは tarball で配る（[§11](#11-現状と公開範囲)）
-- ライセンス: MIT（[#9](https://github.com/iwasawahideto/kuroko/issues/9) で `LICENSE`・`SECURITY.md`・Dependabot・CodeQL・provenance を整備）
+- ライセンス: [MIT](LICENSE)。脆弱性の報告窓口は [§14](#14-セキュリティ)
 
 詳細は [docs/package.md](docs/package.md)。
 
@@ -325,6 +325,7 @@ kuroko/
 | [docs/roadmap.md](docs/roadmap.md) | Phase 0〜3 のスケジュール、各フェーズの完了条件、実装エージェントへの引き渡しルール |
 | [docs/release.md](docs/release.md) | リリース手順（版の決め方・タグ・publish 順・ドライラン・ロールバック）、公開範囲の判断、`1.0.0` を切らない理由と条件 |
 | [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成） |
+| [SECURITY.md](SECURITY.md) | 脆弱性の報告方法・対象バージョン・対応と開示の方針・データの扱い |
 | [packages/core/README.md](packages/core/README.md) | `@kuroko/core` の使い方と API 一覧（公開シンボル全件） |
 | [packages/cli/README.md](packages/cli/README.md) | `@kuroko/cli` のコマンド・フラグ・終了コード |
 | [packages/adapters/README.md](packages/adapters/README.md) | アダプタ（Slack / GitHub Issue / 永続 Store など）の追加ガイド |
@@ -355,7 +356,7 @@ kuroko/
 | `@kuroko/cli` | 実装済み: `kuroko spec` / `resume` / `score` / `validate`、対話ゲート、ファイルの `RunStore` による別プロセスからの再開 |
 | `packages/adapters/*` | 追加ガイドと参照実装（`stdout`。非公開）だけ。Slack / GitHub / 永続 Store は未実装 |
 | examples | `ai-sdk-auto` / `ai-sdk-human` / `cli`。CI（`examples-smoke`）で tarball から入れて動くことを確かめている |
-| 評価 | Golden Dataset は合成データ 13 件。実データ・実モデルでの評価と `baseline.json` はまだ |
+| 評価 | Golden Dataset は合成データ 16 件（うちプロンプトインジェクションの攻撃ケース 4 件）。実データ・実モデルでの評価と `baseline.json` はまだ |
 
 ### 公開範囲
 
@@ -380,3 +381,15 @@ npm に公開されるまでは tarball で配る。GitHub Release の添付フ�
 | 仕様を作り切る前に、まだ意見を反映できる段階で人間に聞く | [@hirokaji_](https://x.com/hirokaji_/status/2131692532077605341)（2026-12-12） |
 | 長文 PRD より、エージェントがそのまま動ける構造化出力・動くデモが仕様になる | [@mushroombiii](https://x.com/mushroombiii/status/2090164312879067552)（2026-08-19） |
 | 仕様書の抜け穴を別の目で潰すレビュー工程が効く | [@kazunori_279](https://x.com/kazunori_279/status/2131957244220858591)（2026-12-13） |
+
+---
+
+## 13. ライセンス
+
+[MIT](LICENSE)。配布パッケージ（`@kuroko/core` / `@kuroko/cli`）にも同梱する。
+
+---
+
+## 14. セキュリティ
+
+脆弱性は公開の Issue ではなく、[SECURITY.md](SECURITY.md) の手順（GitHub Security Advisories の private reporting）で報告してください。自動チェックの一覧は [docs/package.md §9](docs/package.md#9-cigithub-actions)、モデル・保存先・ログ・アダプタへ何が送られるかは [docs/architecture.md §10.1](docs/architecture.md#101-何がどこへ送られるか)。
