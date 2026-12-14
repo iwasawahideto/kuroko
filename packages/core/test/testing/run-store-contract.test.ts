@@ -52,6 +52,13 @@ describe('createRunSnapshot', () => {
     })
   })
 
+  it('includes a triage so that nested and optional fields go through the store', () => {
+    expect(createRunSnapshot().triage?.facts[0]?.evidence[0]).toEqual({
+      quote: 'CSVをダウンロードしてExcelで開くと日本語が文字化けします',
+      offset: 0,
+    })
+  })
+
   it('returns a fresh object on every call', () => {
     const first = createRunSnapshot()
     first.events.push(first.events[0] as never)
@@ -72,6 +79,23 @@ describe('describeRunStoreContract', () => {
   it('passes for inMemoryStore, from a sync or an async factory', async () => {
     await expect(failures(inMemoryStore)).resolves.toEqual({})
     for (const test of collect(async () => inMemoryStore())) await test.run()
+  })
+
+  it('passes for a store that validates every snapshot on the way in', async () => {
+    const failed = await failures(
+      broken((base) => ({
+        create: (snapshot) => base.create(RunSnapshot.parse(snapshot)),
+        save: (snapshot, options) => base.save(RunSnapshot.parse(snapshot), options),
+      })),
+    )
+    expect(failed).toEqual({})
+  })
+
+  it('does not depend on the order of list()', async () => {
+    const failed = await failures(
+      broken((base) => ({ list: async (filter) => (await base.list(filter)).reverse() })),
+    )
+    expect(failed).toEqual({})
   })
 
   it('creates a fresh store for every test', async () => {
@@ -97,20 +121,57 @@ describe('describeRunStoreContract', () => {
     expect(failed['returns null for an unknown run']).toContain('expected: null')
   })
 
-  it('fails a store that rejects with the wrong error code', async () => {
+  it('fails a store whose load loses a nested field', async () => {
     const failed = await failures(
       broken((base) => ({
-        create: async (snapshot) => {
-          if (await base.load(snapshot.id)) throw new KurokoError('invalid_input', 'duplicate')
-          await base.create(snapshot)
+        load: async (runId) => {
+          const loaded = await base.load(runId)
+          if (!loaded) return loaded
+          const { id: _id, ...source } = loaded.input.source
+          return { ...loaded, input: { ...loaded.input, source } }
         },
       })),
     )
     expect(failed).toEqual({
-      'rejects a second create with the same id as version_conflict': expect.stringContaining(
+      'creates a run and loads it back with its initial events': expect.stringContaining(
+        'load() must return the created snapshot',
+      ),
+    })
+  })
+
+  it('names the type when the values look the same in JSON', async () => {
+    const failed = await failures(
+      broken((base) => ({
+        load: async (runId) => {
+          const loaded = await base.load(runId)
+          return loaded && { ...loaded, createdAt: new Date(loaded.createdAt) as never }
+        },
+      })),
+    )
+    expect(failed).toEqual({
+      'creates a run and loads it back with its initial events': expect.stringContaining(
+        'differs at $.createdAt: expected string, received Date',
+      ),
+    })
+  })
+
+  it('fails a store that rejects with the wrong error code and keeps the error as the cause', async () => {
+    const duplicate = new KurokoError('invalid_input', 'duplicate')
+    const createStore = broken((base) => ({
+      create: async (snapshot) => {
+        if (await base.load(snapshot.id)) throw duplicate
+        await base.create(snapshot)
+      },
+    }))
+    const failed = await failures(createStore)
+    const name = 'rejects a second create with the same id as version_conflict'
+    expect(failed).toEqual({
+      [name]: expect.stringContaining(
         "expected: KurokoError('version_conflict')\n  received: KurokoError('invalid_input')",
       ),
     })
+    const test = collect(createStore).find((registered) => registered.name === name)
+    await expect(test?.run()).rejects.toHaveProperty('cause', duplicate)
   })
 
   it('fails a store that accepts an event out of sequence', async () => {

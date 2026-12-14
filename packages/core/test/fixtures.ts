@@ -8,6 +8,7 @@ import type {
   Spec,
   TriageResult,
 } from '../src'
+import { createRunSnapshot } from '../src/testing'
 
 export const feedbackText =
   'CSVをダウンロードしてExcelで開くと日本語が文字化けします。毎週3回は手で直しています。管理画面のデザインは今のままで構いません。'
@@ -17,50 +18,11 @@ export const feedbackInput = (): FeedbackInputInit => ({
   text: feedbackText,
 })
 
-export const triageResult = (): TriageResult => ({
-  schemaVersion: '1',
-  summary: 'CSV を Excel で開くと日本語が文字化けする',
-  facts: [
-    {
-      id: 'F1',
-      statement: 'CSV を Excel で開くと日本語が文字化けする',
-      evidence: [{ quote: 'CSVをダウンロードしてExcelで開くと日本語が文字化けします', offset: 0 }],
-    },
-    {
-      id: 'F2',
-      statement: '週に3回手作業で修正している',
-      evidence: [{ quote: '毎週3回は手で直しています' }],
-    },
-  ],
-  problems: [
-    {
-      id: 'P1',
-      who: '経理担当者',
-      what: 'CSVをExcelで開くと日本語が文字化けする',
-      reproductionSteps: ['CSV をダウンロードする', 'Excel で開く'],
-      frequency: 'always',
-      impact: 'high',
-      factIds: ['F1', 'F2'],
-    },
-  ],
-  expectedOutcomes: [
-    { id: 'E1', statement: 'CSVをExcelで開いても日本語が文字化けしない', evidenceIds: ['F1'] },
-  ],
-  requestedSolutions: [],
-  affectedSegments: ['enterprise'],
-  outOfScopeHints: ['管理画面のデザイン変更'],
-  unknowns: [
-    {
-      id: 'U1',
-      question: '対象の Excel のバージョンは何ですか？',
-      whyItMatters: '文字コードの扱いが変わるため',
-      blocking: false,
-      suggestedOptions: ['Microsoft 365', 'Excel 2016'],
-    },
-  ],
-  sentiment: 'frustrated',
-  confidence: 0.85,
-})
+export const triageResult = (): TriageResult => {
+  const { triage } = createRunSnapshot()
+  if (!triage) throw new Error('createRunSnapshot() must include a triage')
+  return triage
+}
 
 export const spec = (): Spec => ({
   schemaVersion: '1',
@@ -121,26 +83,11 @@ export const spec = (): Spec => ({
   },
 })
 
-export const humanGate = (): HumanGate => ({
-  schemaVersion: '1',
-  id: 'gate-1',
-  runId: 'run-1',
-  kind: 'decision',
-  blocking: true,
-  title: '文字コードの方針',
-  contextSummary: '文字コードを決めると実装が確定します',
-  question: 'CSV の文字コードをどうしますか？',
-  options: [
-    {
-      id: 'A',
-      label: 'UTF-8 (BOM 付き)',
-      consequences: '既存処理の変更が小さい',
-      recommended: true,
-    },
-    { id: 'B', label: 'Shift_JIS', consequences: '絵文字が失われる', recommended: false },
-  ],
-  evidence: ['F1'],
-})
+export const humanGate = (): HumanGate => {
+  const { gate } = createRunSnapshot()
+  if (!gate) throw new Error('createRunSnapshot() must include a gate')
+  return gate
+}
 
 const dimension = (id: string, weight: number): RubricDimension => ({
   id,
@@ -184,28 +131,4 @@ export const evalScore = (): EvalScore => ({
   judge: { modelId: 'judge-model', promptVersion: 'judge-v1' },
 })
 
-export const runSnapshot = (): RunSnapshot => ({
-  schemaVersion: '1',
-  id: 'run-1',
-  version: 1,
-  status: 'awaiting_human',
-  input: { source: { kind: 'support_ticket', id: 'TCK-1042' }, attachments: [] },
-  inputHash: 'sha256:abc',
-  triage: triageResult(),
-  gate: humanGate(),
-  decisions: [],
-  events: [
-    {
-      schemaVersion: '1',
-      seq: 0,
-      runId: 'run-1',
-      at: '2026-12-01T00:00:00.000Z',
-      type: 'run_started',
-      payload: {},
-      inputHash: 'sha256:abc',
-    },
-  ],
-  attempts: { intake: 1, pm: 1, critic: 1 },
-  createdAt: '2026-12-01T00:00:00.000Z',
-  updatedAt: '2026-12-01T00:00:01.000Z',
-})
+export const runSnapshot = (): RunSnapshot => createRunSnapshot()

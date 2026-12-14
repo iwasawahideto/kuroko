@@ -8,7 +8,7 @@ export interface RunStoreContractOptions {
   name?: string
 }
 
-/** 有効な RunSnapshot（id: 'run-1'・version: 1・status: 'awaiting_human'・seq 0 のイベント1件）に patch を浅く重ねて返す */
+/** 有効な RunSnapshot（id: 'run-1'・version: 1・status: 'awaiting_human'・triage と gate つき・seq 0 のイベント1件）に patch を浅く重ねて返す */
 export function createRunSnapshot(patch: Partial<RunSnapshot> = {}): RunSnapshot {
   return {
     schemaVersion: '1',
@@ -17,6 +17,52 @@ export function createRunSnapshot(patch: Partial<RunSnapshot> = {}): RunSnapshot
     status: 'awaiting_human',
     input: { source: { kind: 'support_ticket', id: 'TCK-1042' }, attachments: [] },
     inputHash: 'sha256:abc',
+    triage: {
+      schemaVersion: '1',
+      summary: 'CSV を Excel で開くと日本語が文字化けする',
+      facts: [
+        {
+          id: 'F1',
+          statement: 'CSV を Excel で開くと日本語が文字化けする',
+          evidence: [
+            { quote: 'CSVをダウンロードしてExcelで開くと日本語が文字化けします', offset: 0 },
+          ],
+        },
+        {
+          id: 'F2',
+          statement: '週に3回手作業で修正している',
+          evidence: [{ quote: '毎週3回は手で直しています' }],
+        },
+      ],
+      problems: [
+        {
+          id: 'P1',
+          who: '経理担当者',
+          what: 'CSVをExcelで開くと日本語が文字化けする',
+          reproductionSteps: ['CSV をダウンロードする', 'Excel で開く'],
+          frequency: 'always',
+          impact: 'high',
+          factIds: ['F1', 'F2'],
+        },
+      ],
+      expectedOutcomes: [
+        { id: 'E1', statement: 'CSVをExcelで開いても日本語が文字化けしない', evidenceIds: ['F1'] },
+      ],
+      requestedSolutions: [],
+      affectedSegments: ['enterprise'],
+      outOfScopeHints: ['管理画面のデザイン変更'],
+      unknowns: [
+        {
+          id: 'U1',
+          question: '対象の Excel のバージョンは何ですか？',
+          whyItMatters: '文字コードの扱いが変わるため',
+          blocking: false,
+          suggestedOptions: ['Microsoft 365', 'Excel 2016'],
+        },
+      ],
+      sentiment: 'frustrated',
+      confidence: 0.85,
+    },
     gate: {
       schemaVersion: '1',
       id: 'gate-1',
@@ -67,34 +113,60 @@ const event = (seq: number, runId = 'run-1'): RunEvent => ({
 
 const show = (value: unknown): string => JSON.stringify(value) ?? String(value)
 
-const isDeepEqual = (a: unknown, b: unknown): boolean => {
-  if (Object.is(a, b)) return true
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+const typeOf = (value: unknown): string =>
+  value === null
+    ? 'null'
+    : Array.isArray(value)
+      ? 'array'
+      : typeof value === 'object'
+        ? Object.prototype.toString.call(value).slice(8, -1)
+        : typeof value
+
+const prototypeOf = (value: object): object => Object.getPrototypeOf(value) ?? Object.prototype
+
+type Difference = { path: string; actual: unknown; expected: unknown }
+
+const differenceAt = (actual: unknown, expected: unknown, path: string): Difference | undefined => {
+  if (Object.is(actual, expected)) return undefined
+  const here = { path, actual, expected }
+  const [a, b] = [actual, expected]
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return here
   if (Array.isArray(a) || Array.isArray(b)) {
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, i) => isDeepEqual(item, b[i]))
-    )
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return here
+    for (const [i, item] of a.entries()) {
+      const found = differenceAt(item, b[i], `${path}[${i}]`)
+      if (found) return found
+    }
+    return undefined
   }
+  if (prototypeOf(a) !== prototypeOf(b)) return here
   const definedKeys = (value: object) =>
     Object.entries(value)
       .filter(([, v]) => v !== undefined)
       .map(([key]) => key)
   const keys = definedKeys(a)
-  return (
-    keys.length === definedKeys(b).length &&
-    keys.every((key) =>
-      isDeepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]),
+  if (keys.length !== definedKeys(b).length) return here
+  for (const key of keys) {
+    const found = differenceAt(
+      (a as Record<string, unknown>)[key],
+      (b as Record<string, unknown>)[key],
+      `${path}.${key}`,
     )
-  )
+    if (found) return found
+  }
+  return undefined
 }
 
 const assertEqual = (actual: unknown, expected: unknown, what: string): void => {
-  if (!isDeepEqual(actual, expected)) {
-    throw new Error(`${what}\n  expected: ${show(expected)}\n  received: ${show(actual)}`)
+  const difference = differenceAt(actual, expected, '$')
+  if (!difference) return
+  const lines = [what, `  expected: ${show(expected)}`, `  received: ${show(actual)}`]
+  if (show(difference.actual) === show(difference.expected)) {
+    lines.push(
+      `  differs at ${difference.path}: expected ${typeOf(difference.expected)}, received ${typeOf(difference.actual)}`,
+    )
   }
+  throw new Error(lines.join('\n'))
 }
 
 const assertRejects = async (
@@ -109,7 +181,9 @@ const assertRejects = async (
   } catch (error) {
     if (!isKurokoError(error) || error.code !== code) {
       const received = isKurokoError(error) ? `KurokoError('${error.code}')` : String(error)
-      throw new Error(`${what}\n  expected: KurokoError('${code}')\n  received: ${received}`)
+      throw new Error(`${what}\n  expected: KurokoError('${code}')\n  received: ${received}`, {
+        cause: error,
+      })
     }
   }
   if (resolved) throw new Error(`${what}\n  expected: KurokoError('${code}')\n  received: resolved`)
@@ -277,19 +351,20 @@ export function describeRunStoreContract(
     it('lists runs filtered by status and updatedAt', async () => {
       const store = await createStore()
       await store.create(createRunSnapshot())
-      await store.create(
-        createRunSnapshot({
-          id: 'run-2',
-          status: 'completed',
-          updatedAt: '2026-12-03T00:00:00.000Z',
-        }),
-      )
-      const ids = (runs: RunSnapshot[]) => runs.map((r) => r.id)
+      const { gate: _gate, ...base } = createRunSnapshot()
+      await store.create({
+        ...base,
+        id: 'run-2',
+        status: 'drafting',
+        events: base.events.map((e) => ({ ...e, runId: 'run-2' })),
+        updatedAt: '2026-12-03T00:00:00.000Z',
+      })
+      const ids = (runs: RunSnapshot[]) => runs.map((r) => r.id).sort()
       assertEqual(ids(await store.list()), ['run-1', 'run-2'], 'list()')
       assertEqual(
-        ids(await store.list({ status: 'completed' })),
+        ids(await store.list({ status: 'drafting' })),
         ['run-2'],
-        "list({ status: 'completed' })",
+        "list({ status: 'drafting' })",
       )
       assertEqual(
         ids(await store.list({ since: '2026-12-02T00:00:00+09:00' })),
