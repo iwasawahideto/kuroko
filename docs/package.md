@@ -338,7 +338,7 @@ kuroko validate --spec spec.json
 | ワークフロー | 内容 | トリガ |
 |---|---|---|
 | `codeql.yml` | CodeQL（`javascript-typescript` / `actions`）。結果は Security タブ | PR / main / 週次 |
-| `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。CI の gitleaks の版と `.pre-commit-config.yaml` の rev が一致するかも確かめる。`npm audit --omit=dev`（レポートのみ、fail しない） | PR / main / 週次 |
+| `security.yml` | gitleaks で履歴全体をスキャン + ダミー鍵で検出できることのセルフテスト。CI の gitleaks の版と `.pre-commit-config.yaml` の rev が一致するかも確かめる。`npm audit --omit=dev --audit-level=high`（high 以上で fail。moderate 以下はレポートのみ） | PR / main / 週次 |
 | `dependency-review.yml` | PR で追加・更新される依存の脆弱性とライセンス（許可リスト方式）を検査 | PR |
 | `dependabot-auto-merge.yml` | Dependabot の PR のうち update-type が minor / patch のものに auto-merge（squash）を設定する。major・不明な値は何もしない（手動でマージ）。グループ更新は最も大きい update-type で判定するので、major を含むグループは自動マージされない | PR（Dependabot が作成・更新したものだけ） |
 

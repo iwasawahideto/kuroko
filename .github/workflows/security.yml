@@ -65,18 +65,19 @@ jobs:
         with:
           node-version: 24
 
-      - name: npm audit --omit=dev (report only)
+      - name: npm audit --omit=dev (fails on high or critical)
         run: |
           report="$RUNNER_TEMP/npm-audit.txt"
           status=0
-          npm audit --omit=dev >"$report" 2>&1 || status=$?
+          npm audit --omit=dev --audit-level=high >"$report" 2>&1 || status=$?
           cat "$report"
           {
-            echo "## npm audit --omit=dev"
+            echo "## npm audit --omit=dev --audit-level=high"
             echo '```'
             cat "$report"
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
           if [ "$status" -ne 0 ]; then
-            echo "::warning::npm audit reported issues (exit $status). This job reports only and does not fail."
+            echo "::error::npm audit found vulnerabilities of high severity or above, or could not run (exit $status)."
+            exit "$status"
           fi
