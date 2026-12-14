@@ -63,6 +63,8 @@ LLM 採点をしていないため、軸別スコアはない。
 ## 前回との差分
 
 回帰ゲート: skipped（LLM 採点をしていないため比較しない）
+
+ケース単位の回帰ゲート: skipped（LLM 採点をしていないため比較しない）
 "
 `;
 
@@ -88,6 +90,10 @@ exports[`formatEvalReport > renders an LLM run with failures and the diff from t
 - 決定論チェックの error がある: gd-102
 
 - holdout の平均が前回の 0.980 から 0.906 に下がった（-7.4 pt。5 pt 以上の低下で fail）
+
+- gd-101 が前回の pass から fail に転落した（1.000 → 0.850）
+
+- gd-102 が前回の pass から fail に転落した（1.000 → 0.963）
 
 ## 全体スコア
 
@@ -148,6 +154,126 @@ exports[`formatEvalReport > renders an LLM run with failures and the diff from t
 | Completeness（充足性）（0〜4） | 4.00 | 4.00 | +0.00 |
 | Scope discipline（スコープ規律）（0〜4） | 4.00 | 4.00 | +0.00 |
 | Actionability（着手可能性）（0〜4） | 4.00 | 4.00 | +0.00 |
+
+ケース単位の回帰ゲート: fail（モード fail。pass から fail への転落で fail）
+
+| ID | 前回 | 今回 | 差分 | 変化 |
+|---|---|---|---|---|
+| gd-101 | 1.000（pass） | 0.850（fail） | -15.0 pt | 転落（pass → fail） |
+| gd-102 | 1.000（pass） | 0.963（fail） | -3.8 pt | 転落（pass → fail） |
+
+### gd-101 が転落した理由（1.000 → 0.850）
+- Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+
+### gd-102 が転落した理由（1.000 → 0.963）
+- AC_UNVERIFIABLE: AC-1: "then" relies on vague wording without a measurable or quoted outcome
+
+## 警告（1 件）
+
+<details><summary>一覧</summary>
+
+- gd-101: EXPECTED_FACT_MISSING: fact "請求書の印刷" is not covered
+
+</details>
+"
+`;
+
+exports[`formatEvalReport > renders the per-case table with the reasons of regressed cases 1`] = `
+"<!-- kuroko-eval-report -->
+
+# kuroko eval レポート
+
+| 項目 | 値 |
+|---|---|
+| モード | LLM 採点 |
+| ルーブリック | default-v1（version 1） |
+| 採点モデル | judge-model |
+| 採点プロンプト | judge-v1 |
+| 生成モデル | gen-model |
+| 生成プロンプト | pm-v1 |
+| データセット | — |
+
+## 判定: FAIL
+
+- gd-101 が前回の pass から fail に転落した（1.000 → 0.850）
+
+- gd-103 のスコアが前回の 1.000 から 0.800 に下がった（-20.0 pt。strict では 10 pt 以上の低下で fail）
+
+- gd-100 が baseline にあって今回の holdout にない（削除か改名）
+
+## 全体スコア
+
+| 分割 | 件数 | 評価済み | 合格 | 平均 |
+|---|---|---|---|---|
+| dev | 2 | 1 | 1 | 0.475 |
+| holdout | 5 | 5 | 4 | 0.930 |
+| 全体 | 7 | 6 | 5 | 0.800 |
+
+合格基準: 重み付きスコア 0.80 以上かつ全軸 2 点以上、決定論チェックの error なし。Spec を作れなかったレコードは 0 点として平均に入れる。
+
+## 軸別スコア
+
+| 軸 | 重み | 平均（0〜4） | 2 点未満 |  |
+|---|---|---|---|---|
+| Grounding（根拠性） | 0.20 | 3.17 | 1 | 最も弱い |
+| Testability（検証可能性） | 0.20 | 3.50 | 0 |  |
+| Boundary clarity（境界） | 0.15 | 4.00 | 0 |  |
+| Ambiguity handling（迷いどころ） | 0.15 | 4.00 | 0 |  |
+| Completeness（充足性） | 0.15 | 4.00 | 0 |  |
+| Scope discipline（スコープ規律） | 0.10 | 4.00 | 0 |  |
+| Actionability（着手可能性） | 0.05 | 4.00 | 0 |  |
+
+## レコード
+
+| ID | 分割 | 状態 | スコア | 判定 | 備考 |
+|---|---|---|---|---|---|
+| gd-001 | dev | 採点済み | 0.950 | pass |  |
+| gd-002 | dev | Spec なし | 0.000 | fail | run は failed (model_unavailable) で止まり、草案もない |
+| gd-101 | holdout | 採点済み | 0.850 | fail |  |
+| gd-102 | holdout | 採点済み | 1.000 | pass |  |
+| gd-103 | holdout | 採点済み | 0.800 | pass |  |
+| gd-104 | holdout | 採点済み | 1.000 | pass |  |
+| gd-105 | holdout | 採点済み | 1.000 | pass |  |
+
+## 失敗した Spec
+
+### gd-002（dev、0.000）
+- run は failed (model_unavailable) で止まり、草案もない
+
+### gd-101（holdout、0.850）
+- Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
+
+## 前回との差分
+
+回帰ゲート: pass（holdout 平均 0.970 → 0.930、-4.0 pt）
+
+前回: ルーブリック default-v1（version 1）、採点 judge-model / judge-v1、生成 gen-model / pm-v1
+
+| 指標 | 前回 | 今回 | 差分 |
+|---|---|---|---|
+| holdout 平均 | 0.970 | 0.930 | -4.0 pt |
+| dev 平均 | 0.475 | 0.475 | ±0.0 pt |
+| Grounding（根拠性）（0〜4） | 3.50 | 3.17 | -0.33 |
+| Testability（検証可能性）（0〜4） | 3.83 | 3.50 | -0.33 |
+| Boundary clarity（境界）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Ambiguity handling（迷いどころ）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Completeness（充足性）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Scope discipline（スコープ規律）（0〜4） | 4.00 | 4.00 | +0.00 |
+| Actionability（着手可能性）（0〜4） | 4.00 | 4.00 | +0.00 |
+
+ケース単位の回帰ゲート: fail（モード strict。pass から fail への転落・削除・10 pt 以上の低下で fail）
+
+| ID | 前回 | 今回 | 差分 | 変化 |
+|---|---|---|---|---|
+| gd-101 | 1.000（pass） | 0.850（fail） | -15.0 pt | 転落（pass → fail） |
+| gd-102 | 0.850（fail） | 1.000（pass） | +15.0 pt | 改善（fail → pass） |
+| gd-103 | 1.000（pass） | 0.800（pass） | -20.0 pt | 低下（10 pt 以上） |
+| gd-104 | 1.000（pass） | 1.000（pass） | ±0.0 pt | 判定は同じ |
+| gd-100 | 1.000（pass） | — | — | 削除（baseline のみ） |
+| gd-105 | — | 1.000（pass） | — | 追加（今回のみ） |
+
+### gd-101 が転落した理由（1.000 → 0.850）
+- Grounding（根拠性） が 1 点（最低 2 点）: grounding の根拠
 
 ## 警告（1 件）
 

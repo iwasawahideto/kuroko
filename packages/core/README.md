@@ -248,16 +248,18 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 | `scoreSpec(spec, input, options)` | `checkSpec` の後に `options.model` で採点し、`EvalScore`（`judge.modelId` / `judge.promptVersion`（`judge-v1`）/ `rubricVersion` を含む）を返す。temperature 0、構造化出力が不正なら1回だけ修復する。`input` は `agent.score` と同じ `FeedbackInputInit \| undefined` |
 | `parseGoldenDataset(input)` | JSONL の文字列（または `{ name, text, split? }[]`）を解析し、`{ records, errors }` を返す純粋関数。行番号つきでエラーを返す。行の `split` は省略するとソースの `split` になり、食い違えばエラー |
 | `runDataset(options)` | レコードごとに Spec を用意し（`generate`、未指定なら `idealSpec`）、`model` があれば LLM 採点、なければ決定論チェックだけを行って集計する |
-| `evaluateGate(result, { baseline? })` / `checkRegression(result, baseline)` | CI の合否。決定論 error のあるレコードが1件でもある、holdout の平均が合格基準未満、baseline から 5 ポイント以上の低下、採点エラーのいずれかで fail。ルーブリック・採点プロンプトの版・holdout の件数が baseline と違えば、回帰は比べずに `skipped` |
-| `formatEvalReport(result, gate, options?)` | Markdown レポート（全体・軸別・失敗した Spec と理由・前回との差分・各バージョン） |
-| `createEvalBaseline(result)` / `EvalBaseline` | 回帰ゲートの基準の作成とスキーマ |
+| `evaluateGate(result, { baseline?, caseRegression? })` / `checkRegression(result, baseline)` | CI の合否。決定論 error のあるレコードが1件でもある、holdout の平均が合格基準未満、baseline から 5 ポイント以上の低下、ケース単位の回帰、採点エラーのいずれかで fail。ルーブリック・採点プロンプトの版・holdout の件数が baseline と違えば、平均の回帰は比べずに `skipped` |
+| `checkCaseRegression(result, baseline, mode?)` | holdout の各ケースを baseline の `cases` と ID で突き合わせる。`mode` は `fail`（既定。pass → fail の転落で fail）/ `strict`（さらに削除と 1 ケース 0.10 以上の低下でも fail）/ `off`。baseline に `cases` がない、ルーブリック・採点プロンプトの版が違うときは理由つきの `skipped`。holdout の件数が違えば、`fail` では比較結果を参考に付けた `skipped`、`strict` では ID が一致するケースを比べる |
+| `formatEvalReport(result, gate, options?)` | Markdown レポート（全体・軸別・失敗した Spec と理由・前回との差分（ケース単位の表と、転落したケースの理由を含む）・各バージョン） |
+| `createEvalBaseline(result)` / `EvalBaseline` | 回帰ゲートの基準の作成とスキーマ。holdout のケースごとの結果（`cases`: `{ id, split: 'holdout', status, passed, weightedScore? }`。`no_spec` / `error` は `passed: false`）を持つ。`cases` は任意で、ない baseline も読める（`schemaVersion` は `'1'` のまま） |
 | `GoldenRecord` | Golden Dataset の1行のスキーマ（Zod） |
 | `ScoreSpecOptions` | `scoreSpec` の第3引数（`model` 必須。`rubric` / `idealSpec` / `triage` / `glossary` / `expectations` / `redactor` / `logger` / `clock` / `abortSignal`） |
 | `CheckSpecOptions`, `DeterministicReport`, `EvalIssue`, `EvalIssueCode` | `checkSpec` の入出力。`EvalIssue` は `SpecIssue` と同じ形で、`code` に `TRACEABILITY_INCOMPLETE` / `QUOTE_MISMATCH` / `CLAIM_FORBIDDEN` / `EXPECTED_*_MISSING` を足したもの |
 | `GoldenRecordInit`, `GoldenExpectationsInit` | Golden Dataset の1行と `expectations` の入力型（`z.input`。省略できる配列は省略可） |
 | `GoldenSource`, `GoldenParseResult`, `GoldenParseError` | `parseGoldenDataset` の入力（`{ name, text, split? }`）と出力（`{ records, errors }`。エラーはファイル名と1始まりの行番号つき） |
 | `RunDatasetOptions`, `GeneratedSpec`, `DatasetResult`, `RecordResult`, `RecordStatus`, `DatasetSummary`, `SplitSummary`, `DimensionSummary`, `EvalMode` | `runDataset` の入出力。`RecordStatus` は `scored` / `checked` / `no_spec` / `skipped` / `error`、`EvalMode` は `llm` / `deterministic`。集計は分割（dev / holdout / 全体）ごとの件数・合格数・平均と、軸ごとの平均・最低点未満の件数 |
-| `EvalGateResult`, `RegressionResult`, `EvalReportOptions` | `evaluateGate`（`{ passed, failures, regression }`）・`checkRegression`（`pass` / `fail` と差分、または理由つきの `skipped`）・`formatEvalReport` のオプション（`baseline` / `datasets` / `notes`） |
+| `EvalGateResult`, `RegressionResult`, `EvalReportOptions` | `evaluateGate`（`{ passed, failures, regression, caseRegression }`）・`checkRegression`（`pass` / `fail` と差分、または理由つきの `skipped`）・`formatEvalReport` のオプション（`baseline` / `datasets` / `notes`） |
+| `CaseRegressionMode`, `CaseRegressionResult`, `CaseComparison` | `checkCaseRegression` のモード（`fail` / `strict` / `off`）と結果（`pass` / `fail` とケースごとの比較、または理由つきの `skipped`）。`CaseComparison.change` は `regressed`（pass → fail）/ `improved`（fail → pass）/ `declined`（0.10 以上の低下）/ `unchanged` / `removed`（baseline だけにある）/ `added`（今回だけにある） |
 
 リポジトリでは `npm run eval` で `packages/core/test/golden/` の合成データを採点します（`ANTHROPIC_API_KEY` がなければ決定論チェックのみ）。
 

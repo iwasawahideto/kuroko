@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Spec } from '../../src'
 import {
+  checkCaseRegression,
   checkRegression,
   createEvalBaseline,
   type DatasetResult,
@@ -129,7 +130,191 @@ describe('checkRegression', () => {
   })
 })
 
+const casesOf = (result: DatasetResult): EvalBaseline => {
+  const baseline = createEvalBaseline(result)
+  if (!baseline?.cases) throw new Error('no baseline cases')
+  return baseline
+}
+
+const renameCase = (baseline: EvalBaseline, from: string, to: string): EvalBaseline => ({
+  ...baseline,
+  cases: baseline.cases?.map((c) => (c.id === from ? { ...c, id: to } : c)),
+})
+
+describe('checkCaseRegression', () => {
+  it('compares holdout cases by ID and fails only on pass → fail by default', async () => {
+    const before = await llmResult([{ grounding: 1 }, {}])
+    const after = await llmResult([{}, { grounding: 1 }])
+    expect(after.summary.splits.holdout.average).toBe(before.summary.splits.holdout.average)
+    expect(checkCaseRegression(after, casesOf(before))).toEqual({
+      status: 'fail',
+      mode: 'fail',
+      cases: [
+        {
+          id: 'gd-101',
+          change: 'improved',
+          baseline: { status: 'scored', passed: false, weightedScore: 0.85 },
+          current: { status: 'scored', passed: true, weightedScore: 1 },
+          delta: 0.15,
+        },
+        {
+          id: 'gd-102',
+          change: 'regressed',
+          baseline: { status: 'scored', passed: true, weightedScore: 1 },
+          current: { status: 'scored', passed: false, weightedScore: 0.85 },
+          delta: -0.15,
+        },
+      ],
+    })
+    expect(checkCaseRegression(before, casesOf(before))).toMatchObject({ status: 'pass' })
+  })
+
+  it('fails on a drop of 0.10 or more only in strict mode', async () => {
+    const before = await llmResult([{}, {}])
+    const after = await llmResult([{ grounding: 2, testability: 2 }, {}])
+    const baseline = casesOf(before)
+    expect(checkCaseRegression(after, baseline)).toMatchObject({
+      status: 'pass',
+      cases: [{ id: 'gd-101', change: 'declined', delta: -0.2 }, { change: 'unchanged' }],
+    })
+    expect(checkCaseRegression(after, baseline, 'strict')).toMatchObject({
+      status: 'fail',
+      mode: 'strict',
+    })
+    const slight = await llmResult([{ actionability: 3 }, {}])
+    expect(checkCaseRegression(slight, baseline, 'strict')).toMatchObject({
+      status: 'pass',
+      cases: [{ change: 'unchanged', delta: -0.0125 }, { change: 'unchanged' }],
+    })
+  })
+
+  it('treats an errored record as failed against a passing baseline case', async () => {
+    const before = await llmResult([{}])
+    const errored = await runDataset({
+      records: [record('gd-101', 'holdout')],
+      model: createFakeModel([]),
+      generate: async () => {
+        throw new Error('down')
+      },
+    })
+    expect(
+      checkCaseRegression(
+        { ...errored, judge: { modelIds: [], promptVersion: 'judge-v1' } },
+        casesOf(before),
+      ),
+    ).toMatchObject({
+      status: 'fail',
+      cases: [{ id: 'gd-101', change: 'regressed', current: { status: 'error', passed: false } }],
+    })
+  })
+
+  it('reports removed and added IDs, failing on removals only in strict mode', async () => {
+    const three = await llmResult([{}, {}, {}])
+    const two = await llmResult([{}, {}])
+    const removed = checkCaseRegression(two, casesOf(three))
+    expect(removed).toMatchObject({
+      status: 'skipped',
+      reason: 'holdout の件数が baseline と違う（3 → 2）。strict なら ID が一致するケースを比べる',
+      cases: [{ id: 'gd-101' }, { id: 'gd-102' }, { id: 'gd-103', change: 'removed' }],
+    })
+    expect(evaluateGate(two, { baseline: casesOf(three) }).passed).toBe(true)
+    expect(evaluateGate(two, { baseline: casesOf(three), caseRegression: 'strict' })).toMatchObject(
+      {
+        passed: false,
+        failures: ['gd-103 が baseline にあって今回の holdout にない（削除か改名）'],
+        regression: { status: 'skipped' },
+        caseRegression: { status: 'fail', mode: 'strict' },
+      },
+    )
+
+    const added = checkCaseRegression(three, casesOf(two), 'strict')
+    expect(added).toMatchObject({
+      status: 'pass',
+      cases: [{ id: 'gd-101' }, { id: 'gd-102' }, { id: 'gd-103', change: 'added' }],
+    })
+    expect(checkCaseRegression(three, casesOf(two))).toMatchObject({ status: 'skipped' })
+
+    const replaced = renameCase(casesOf(two), 'gd-102', 'gd-109')
+    expect(checkCaseRegression(two, replaced)).toMatchObject({
+      status: 'pass',
+      cases: [
+        { id: 'gd-101' },
+        { id: 'gd-109', change: 'removed' },
+        { id: 'gd-102', change: 'added' },
+      ],
+    })
+    expect(checkCaseRegression(two, replaced, 'strict')).toMatchObject({ status: 'fail' })
+  })
+
+  it('skips with a reason for old baselines, other rubrics or prompts, missing inputs and off', async () => {
+    const result = await llmResult([{}, {}])
+    const { cases: _cases, ...old } = casesOf(result)
+    expect(EvalBaseline.parse(old)).toEqual(old)
+    expect(checkCaseRegression(result, old)).toEqual({
+      status: 'skipped',
+      reason:
+        'ケース単位の比較はできない（baseline に cases がない。baseline が古いので --update-baseline で更新する）',
+    })
+    expect(evaluateGate(result, { baseline: old })).toMatchObject({
+      passed: true,
+      regression: { status: 'pass' },
+      caseRegression: { status: 'skipped' },
+    })
+    const baseline = casesOf(result)
+    expect(
+      checkCaseRegression(
+        result,
+        { ...baseline, rubric: { id: 'default-v1', version: '0' } },
+        'strict',
+      ),
+    ).toEqual({
+      status: 'skipped',
+      reason: 'ルーブリックが baseline と違う（default-v1@0 → default-v1@1）',
+    })
+    expect(
+      checkCaseRegression(result, {
+        ...baseline,
+        judge: { ...baseline.judge, promptVersion: 'judge-v0' },
+      }),
+    ).toEqual({
+      status: 'skipped',
+      reason: '採点プロンプトの版が baseline と違う（judge-v0 → judge-v1）',
+    })
+    expect(checkCaseRegression(result, undefined)).toEqual({
+      status: 'skipped',
+      reason: 'baseline がない',
+    })
+    expect(
+      checkCaseRegression(await runDataset({ records: goldenRecords() }), baseline),
+    ).toMatchObject({ status: 'skipped', reason: 'LLM 採点をしていないため比較しない' })
+    expect(checkCaseRegression(await llmResult([]), baseline)).toEqual({
+      status: 'skipped',
+      reason: 'holdout のレコードがない',
+    })
+    expect(checkCaseRegression(result, baseline, 'off')).toEqual({
+      status: 'skipped',
+      reason: 'ケース単位の比較を off にしている',
+    })
+  })
+})
+
 describe('evaluateGate', () => {
+  it('fails when one holdout case falls from pass to fail even if the average is unchanged', async () => {
+    const before = await llmResult([{ grounding: 1 }, {}])
+    const after = await llmResult([{}, { grounding: 1 }])
+    const baseline = casesOf(before)
+    expect(evaluateGate(after, { baseline })).toMatchObject({
+      passed: false,
+      failures: ['gd-102 が前回の pass から fail に転落した（1.000 → 0.850）'],
+      regression: { status: 'pass', delta: 0 },
+      caseRegression: { status: 'fail' },
+    })
+    expect(evaluateGate(after, { baseline, caseRegression: 'off' })).toMatchObject({
+      passed: true,
+      caseRegression: { status: 'skipped' },
+    })
+  })
+
   it('passes a healthy LLM run and fails on a low holdout average or a regression', async () => {
     const healthy = await llmResult([{}, {}])
     expect(evaluateGate(healthy)).toMatchObject({ passed: true, failures: [] })
@@ -179,6 +364,59 @@ describe('evaluateGate', () => {
 })
 
 describe('createEvalBaseline', () => {
+  it('records every holdout case so that the same result passes the case comparison', async () => {
+    const holdout = goldenRecords()
+      .filter((r) => r.split === 'holdout')
+      .map((r) => record(r.id, 'holdout'))
+    expect(holdout).toHaveLength(6)
+    const result = await runDataset({
+      records: holdout,
+      model: createFakeModel(
+        holdout.map(() => ({ object: judgeOutput() })),
+        { modelId: 'judge-model' },
+      ),
+      generate: async () => generated(),
+    })
+    const baseline = EvalBaseline.parse(JSON.parse(JSON.stringify(createEvalBaseline(result))))
+    expect(baseline.cases).toEqual(
+      holdout.map((r) => ({
+        id: r.id,
+        split: 'holdout',
+        status: 'scored',
+        passed: true,
+        weightedScore: 1,
+      })),
+    )
+    expect(evaluateGate(result, { baseline })).toMatchObject({
+      passed: true,
+      caseRegression: { status: 'pass' },
+    })
+  })
+
+  it('records no_spec cases as failed and rejects malformed cases', async () => {
+    const result = await llmResult([{}])
+    const noSpec = await runDataset({
+      records: [record('gd-101', 'holdout'), record('gd-102', 'holdout')],
+      model: createFakeModel([{ object: judgeOutput() }]),
+      generate: async (r) => (r.id === 'gd-102' ? { kind: 'none', reason: 'なし' } : generated()),
+    })
+    expect(createEvalBaseline(noSpec)?.cases).toEqual([
+      { id: 'gd-101', split: 'holdout', status: 'scored', passed: true, weightedScore: 1 },
+      { id: 'gd-102', split: 'holdout', status: 'no_spec', passed: false, weightedScore: 0 },
+    ])
+    const baseline = casesOf(result)
+    const [first] = baseline.cases ?? []
+    if (!first) throw new Error('fixture')
+    for (const broken of [
+      { ...first, split: 'dev' },
+      { ...first, weightedScore: 1.5 },
+      { ...first, passed: undefined },
+      { ...first, id: '' },
+    ]) {
+      expect(EvalBaseline.safeParse({ ...baseline, cases: [broken] }).success).toBe(false)
+    }
+  })
+
   it('builds a baseline only from LLM runs with holdout records', async () => {
     const result = await llmResult([{}, { grounding: 3 }])
     const baseline = createEvalBaseline(result)
@@ -212,6 +450,55 @@ describe('formatEvalReport', () => {
         notes: ['生成と採点に同じモデルを使っている。'],
       }),
     ).toMatchSnapshot()
+  })
+
+  it('renders the per-case table with the reasons of regressed cases', async () => {
+    const before = await llmResult([{}, { grounding: 1 }, {}, {}, {}])
+    const result = await llmResult([{ grounding: 1 }, {}, { grounding: 2, testability: 2 }, {}, {}])
+    const baseline = renameCase(casesOf(before), 'gd-105', 'gd-100')
+    const gate = evaluateGate(result, { baseline, caseRegression: 'strict' })
+    expect(gate.failures).toEqual([
+      'gd-101 が前回の pass から fail に転落した（1.000 → 0.850）',
+      'gd-103 のスコアが前回の 1.000 から 0.800 に下がった（-20.0 pt。strict では 10 pt 以上の低下で fail）',
+      'gd-100 が baseline にあって今回の holdout にない（削除か改名）',
+    ])
+    expect(formatEvalReport(result, gate, { baseline })).toMatchSnapshot()
+  })
+
+  it('explains why cases are not compared and warns about removed IDs', async () => {
+    const result = await llmResult([{}, {}])
+    const { cases: _cases, ...old } = casesOf(result)
+    expect(
+      formatEvalReport(result, evaluateGate(result, { baseline: old }), { baseline: old }),
+    ).toContain(
+      'ケース単位の回帰ゲート: skipped（ケース単位の比較はできない（baseline に cases がない。baseline が古いので --update-baseline で更新する））',
+    )
+    const three = casesOf(await llmResult([{}, {}, {}]))
+    const report = formatEvalReport(result, evaluateGate(result, { baseline: three }), {
+      baseline: three,
+    })
+    expect(report).toContain(
+      'ケース単位の回帰ゲート: skipped（holdout の件数が baseline と違う（3 → 2）。strict なら ID が一致するケースを比べる）',
+    )
+    expect(report).toContain('| gd-103 | 1.000（pass） | — | — | 削除（baseline のみ） |')
+    expect(report).toContain(
+      '警告: baseline にあって今回の holdout にない ID（削除か改名）: gd-103。',
+    )
+    const replaced = renameCase(casesOf(result), 'gd-102', 'gd-109')
+    const failMode = formatEvalReport(result, evaluateGate(result, { baseline: replaced }), {
+      baseline: replaced,
+    })
+    expect(failMode).toContain(
+      'ケース単位の回帰ゲート: pass（モード fail。pass から fail への転落で fail）',
+    )
+    expect(failMode).toContain('| gd-102 | — | 1.000（pass） | — | 追加（今回のみ） |')
+    expect(failMode).toContain(
+      '警告: baseline にあって今回の holdout にない ID（削除か改名）: gd-109。',
+    )
+    const strictGate = evaluateGate(result, { baseline: replaced, caseRegression: 'strict' })
+    expect(formatEvalReport(result, strictGate, { baseline: replaced })).not.toContain(
+      '警告: baseline',
+    )
   })
 
   it('renders a deterministic-only run', async () => {
