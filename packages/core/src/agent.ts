@@ -23,6 +23,7 @@ import type {
   RunStore,
   SpecExporter,
 } from './ports'
+import { resolveRedactor } from './privacy/redactor'
 
 export const DEFAULT_MAX_HUMAN_GATES = 3
 
@@ -34,7 +35,8 @@ export interface ReqPmConfig {
   /** 人間ゲートのハンドラ。未指定なら run は failed（no_human_gate_handler）になり、自動承認はしない */
   onHumanGate?: HumanGateHandler
   exporter?: SpecExporter
-  redactor?: Redactor
+  /** モデルへの送信・RunStore への保存・ログの前に適用する。未指定なら createDefaultRedactor()、false で無効 */
+  redactor?: Redactor | false
   /** ログ出力先。未指定なら何も出さない */
   logger?: Logger
   clock?: Clock
@@ -79,7 +81,6 @@ const hasMethods = (value: unknown, methods: readonly string[]): boolean =>
 
 const OPTIONAL_PORTS = {
   exporter: ['export'],
-  redactor: ['redact'],
   logger: ['debug', 'info', 'warn', 'error'],
   clock: ['now'],
   idGenerator: ['next'],
@@ -100,6 +101,9 @@ function assertValidConfig(config: unknown): asserts config is ReqPmConfig {
   }
   if (c.onHumanGate !== undefined && typeof c.onHumanGate !== 'function') {
     fail('config.onHumanGate must be a function')
+  }
+  if (c.redactor !== undefined && c.redactor !== false && !hasMethods(c.redactor, ['redact'])) {
+    fail('config.redactor must implement redact() or be false')
   }
   for (const [key, methods] of Object.entries(OPTIONAL_PORTS)) {
     if (c[key] !== undefined && !hasMethods(c[key], methods)) {
@@ -134,6 +138,7 @@ const defaultIdGenerator: IdGenerator = { next: () => globalThis.crypto.randomUU
 
 export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
   assertValidConfig(config)
+  const redactor = resolveRedactor(config.redactor)
   const runner = createRunner({
     model: config.model,
     criticModel: config.judgeModel ?? config.model,
@@ -142,7 +147,7 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     idGenerator: config.idGenerator ?? defaultIdGenerator,
     maxHumanGates: config.maxHumanGates ?? DEFAULT_MAX_HUMAN_GATES,
     ...(config.onHumanGate && { onHumanGate: config.onHumanGate }),
-    ...(config.redactor && { redactor: config.redactor }),
+    ...(redactor && { redactor }),
     ...(config.logger && { logger: config.logger }),
     ...(config.gateTimeout && { gateTimeout: config.gateTimeout }),
   })
@@ -156,7 +161,7 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
       scoreSpec(spec, input, {
         model: config.judgeModel ?? config.model,
         rubric: config.rubric ?? defaultRubric,
-        ...(config.redactor && { redactor: config.redactor }),
+        redactor: redactor ?? false,
         ...(config.logger && { logger: config.logger }),
         ...(config.clock && { clock: config.clock }),
       }),

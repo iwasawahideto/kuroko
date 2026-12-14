@@ -15,6 +15,7 @@ import { KurokoError } from '../errors'
 import { generateStructured } from '../pipeline/generate'
 import type { Clock, Logger, ModelPort, Redactor } from '../ports'
 import { computeInputHash } from '../privacy/hash'
+import { resolveRedactor } from '../privacy/redactor'
 import { type CheckSpecOptions, checkSpec, type EvalIssue } from './deterministic'
 import { GoldenExpectations, type GoldenExpectationsInit } from './golden'
 import { round } from './number'
@@ -38,8 +39,8 @@ export interface ScoreSpecOptions {
   expectations?: GoldenExpectationsInit
   /** 人手で書いた理想の Spec。採点モデルに参考として渡す（正解として扱わせない） */
   idealSpec?: unknown
-  /** 原文（引用の照合の前にも）・expectations・idealSpec を採点モデルへ送る前に適用する。expectations の決定論チェックには適用前の値を使う */
-  redactor?: Redactor
+  /** 原文（引用の照合の前にも）・expectations・idealSpec を採点モデルへ送る前に適用する。expectations の決定論チェックには適用前の値を使う。未指定なら createDefaultRedactor()、false で無効 */
+  redactor?: Redactor | false
   logger?: Logger
   clock?: Clock
   abortSignal?: AbortSignal
@@ -134,7 +135,8 @@ export async function evaluateSpec(
   options: ScoreSpecOptions,
 ): Promise<SpecEvaluation> {
   const rubric = options.rubric === undefined ? defaultRubric : defineRubric(options.rubric)
-  const feedback = await resolveFeedback(input, options.redactor)
+  const redactor = resolveRedactor(options.redactor)
+  const feedback = await resolveFeedback(input, redactor)
   const expectations = resolveExpectations(options.expectations)
   const report = checkSpec(spec, {
     ...(options.phase && { phase: options.phase }),
@@ -179,9 +181,9 @@ export async function evaluateSpec(
       ),
       inputHash,
       ...(feedback && { feedbackText: feedback.text }),
-      ...(expectations && { expectations: await forJudge(expectations, options.redactor) }),
+      ...(expectations && { expectations: await forJudge(expectations, redactor) }),
       ...(options.idealSpec !== undefined && {
-        idealSpec: await forJudge(options.idealSpec, options.redactor),
+        idealSpec: await forJudge(options.idealSpec, redactor),
       }),
     }),
     repairPrompt: buildRepairPrompt,
