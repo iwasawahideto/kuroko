@@ -60,6 +60,8 @@ if (run.status === 'awaiting_human') {
 }
 ```
 
+モデルへの送信前・`RunStore` への保存前・ログ前に、既定の `Redactor`（`createDefaultRedactor()`）でメールアドレス・電話番号・カード番号・住所らしき文字列を伏せます。氏名は伏せないため、必要なら独自の `Redactor` を渡します（[docs/architecture.md §10.2](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。マスクしない場合は `redactor: false` を渡します。
+
 ## 公開 API
 
 すべて `@kuroko/core` のルートからインポートできます。Zod スキーマは同名の型（`z.infer`）としても使えます（例: `Spec` はスキーマであり型でもある）。
@@ -74,7 +76,7 @@ if (run.status === 'awaiting_human') {
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す |
 | `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options`（`FormatSpecMarkdownOptions`）の `language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
 | `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない |
-| `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent({ redactor: createDefaultRedactor(), ... })` のように渡したときだけ、モデルへ送る前に適用される |
+| `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent` と `scoreSpec` / `runDataset` は `redactor` を指定しなければこれを既定で適用する（モデルへの送信前・保存前・ログ前）。`redactor: false` で無効にでき、独自の `Redactor` を渡すとそれだけを使う |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_input` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `run_not_found` / `version_conflict` |
 | `isKurokoError(error)` | `KurokoError` かどうかを `name` と `code` で判定する型ガード |
 
@@ -147,7 +149,7 @@ try {
 | `validate(spec)` | `validateSpec(spec)` と同じ |
 | `resume({ runId, gateId, decision, feedback?, signal? })` | ゲートで止まった run に人間の決定を渡して続きを実行する（下記） |
 | `expire({ runId, signal? })` | 回答期限（`deadlineAt`）を過ぎたゲートを処理する。期限前・期限なしなら何もせず現在の結果を返す |
-| `score(spec, input?)` | 決定論チェックの後に LLM でルーブリック採点し、`EvalScore` を返す。採点モデルは `judgeModel`（なければ `model`）、ルーブリックは `rubric`（なければ `default-v1`）。`input`（原文）を渡すと引用・数値の照合と採点に使う（`redactor` があれば適用してから送る）。決定論の error が1件でもあれば、LLM の点に関係なく `passed: false`。詳しくは `@kuroko/core/eval` の `scoreSpec` |
+| `score(spec, input?)` | 決定論チェックの後に LLM でルーブリック採点し、`EvalScore` を返す。採点モデルは `judgeModel`（なければ `model`）、ルーブリックは `rubric`（なければ `default-v1`）。`input`（原文）を渡すと引用・数値の照合と採点に使う（`redactor` を適用してから送る）。決定論の error が1件でもあれば、LLM の点に関係なく `passed: false`。詳しくは `@kuroko/core/eval` の `scoreSpec` |
 
 `getRun` / `cancel` / `resume` / `expire` は run がなければ `KurokoError('run_not_found')` を投げます。`getRun` は読むだけで、期限切れの判定もしません。
 
@@ -164,7 +166,7 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 | `{ type: 'choose', optionId: 'approve' }` | 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed` |
 | `{ type: 'choose', optionId }`（`revise`・方針の選択肢など） | 決定（選択肢の `label` と `comment`）を PM に渡して草案を作り直し、Critic にかけ直す。また止まれば `awaiting_human` |
 | `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
-| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（`redactor` を渡していれば、Critic / PM に送る前に通す）。Spec として不正なら `invalid_human_decision` |
+| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision` |
 | `{ type: 'reject', reason }` | `cancelled` |
 
 - `getRun()` の `status` が `needs_input` のとき（Intake の段階のゲートに `answer` を返すとき）は `feedback` が必須です。使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使います
