@@ -64,3 +64,9 @@ export function autoApprove(options: { decidedBy?: string } = {}): HumanGateHand
     return { type: 'choose', optionId: recommended.id, decidedBy }
   }
 }
+
+export {
+  createRunSnapshot,
+  describeRunStoreContract,
+  type RunStoreContractOptions,
+} from './run-store-contract'

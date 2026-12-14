@@ -46,7 +46,7 @@ if (run.status === 'completed') {
 }
 ```
 
-各ポートの契約（失敗の伝え方・楽観的ロック・冪等など）は `@kuroko/core` の README と [docs/architecture.md §6.2](../../docs/architecture.md#62-ポート定義) にあります。`RunStore` を実装するなら、契約テスト（`packages/core/test/adapters/run-store-contract.ts`。CLI のファイル Store も同じ内容を `packages/cli/test/run-store-contract.ts` で通している）と同じ検査を通してください。
+各ポートの契約（失敗の伝え方・楽観的ロック・冪等など）は `@kuroko/core` の README と [docs/architecture.md §6.2](../../docs/architecture.md#62-ポート定義) にあります。`RunStore` を実装するなら契約テストを通してください（下の「テストの方針」）。
 
 ## 追加手順
 
@@ -72,6 +72,7 @@ if (run.status === 'completed') {
 - 認証情報がなくても走る単体テストを必須にする。実サービスを叩く統合テストは別のスクリプトに分け、CI の既定では回さない
 - パイプラインと繋いだ確認は、`@kuroko/core/testing` の `createFakeModel()` と `@kuroko/core/adapters/memory` の `inMemoryStore()` で run を進めて行う（`stdout/test/stdout-exporter.test.ts` が例）
 - コアの内部（`src`）は import しない。テストも利用者と同じ公開 API だけを使う
+- `RunStore` を実装したら、`@kuroko/core/testing` の契約テストを通す。使い方は [`@kuroko/core` の README「RunStore の契約テスト」](../core/README.md#runstore-の契約テスト)。`createStore` はテストごとに呼ばれるので、実サービスを使う場合は毎回キーの接頭辞（Redis）やスキーマ（Postgres）を分け、前のテストのデータを持ち越さない
 
 ## 守ること
 
@@ -107,4 +108,4 @@ if (run.status === 'completed') {
 - 実装するポート: `RunStore`
 - `save` の版の比較と置き換え、`appendEvent` の `seq` の検査を不可分にする（Redis なら Lua / `WATCH`、Postgres なら行ロックか `UPDATE ... WHERE version = $expected`）
 - `save` は `snapshot.events` を無視し、イベント列は `appendEvent` の結果を正とする
-- 契約テストを通す（上の「実装できるポート」の段落）
+- 契約テスト（`@kuroko/core/testing` の `describeRunStoreContract()`。上の「テストの方針」）を通す
