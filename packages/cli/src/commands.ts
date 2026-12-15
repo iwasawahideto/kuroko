@@ -184,7 +184,7 @@ async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate
   ui.line(`  質問: ${gate.question}`)
   for (const option of gate.options) {
     ui.line(
-      `  - ${option.id}: ${option.label} — ${option.consequences}${option.recommended ? '（推奨）' : ''}`,
+      `  - ${option.id}: ${option.label} — ${option.consequences}${option.recommended ? '（推奨）' : ''}${option.input === 'required' ? '（comment が必要）' : ''}`,
     )
   }
   ui.line(`  run を保存しました: ${storeDir}`)

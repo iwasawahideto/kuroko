@@ -479,9 +479,10 @@ describe('kuroko spec: output', () => {
           noFindings(),
         ]),
       ],
-      { input: '2\n' },
+      { input: '2\n\n' },
     )
     expect(result.status).toBe(5)
+    expect(result.stderr).toContain('直し方（なければ空のまま Enter）: ')
     expect(result.stderr).toContain('gate_budget_exceeded')
   })
 
@@ -856,6 +857,9 @@ describe('kuroko spec: the requester gate', () => {
     ])
     expect(result.status).toBe(3)
     expect(result.stderr).toContain('起票者への確認のゲート、推奨のないゲート')
+    expect(result.stderr).toMatch(
+      / {2}- revise_rows: 行の番号で直す — .{1,200}（comment が必要）\n/,
+    )
     expect(w.runs('store-requester-yes')[0]?.decisions).toEqual([])
   })
 
