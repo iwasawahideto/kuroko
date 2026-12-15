@@ -340,7 +340,7 @@ export function evaluateGate(
 }
 
 const cell = (text: string): string =>
-  text.replace(/</g, '&lt;').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
+  text.replace(/</g, '&lt;').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
 
 const table = (header: readonly string[], rows: readonly (readonly string[])[]): string =>
   [

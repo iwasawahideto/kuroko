@@ -574,6 +574,28 @@ describe('formatEvalReport', () => {
     expect(report).toContain('回帰ゲート: skipped（baseline がない）')
     expect(report).toContain('- gd-101: EXPECTED_FACT_MISSING: fact "請求書の印刷" is not covered')
   })
+
+  it('keeps the table columns when a reason contains backslashes or a pipe', async () => {
+    const reasons: Record<string, string> = {
+      'gd-001': 'C:\\temp\\| で止まった',
+      'gd-002': 'a \\\\| b',
+      'gd-003': '末尾が \\',
+    }
+    const result = await runDataset({
+      records: Object.keys(reasons).map((id) => record(id, 'dev')),
+      generate: async (r) => ({ kind: 'none', reason: reasons[r.id] ?? '' }),
+    })
+    const lines = formatEvalReport(result, evaluateGate(result)).split('\n')
+    const cellsOf = (row: string) =>
+      row
+        .slice(1, -1)
+        .split(/(?<=(?<!\\)(?:\\\\)*)\|/)
+        .map((c) => c.trim().replace(/\\([\\|])/g, '$1'))
+    for (const [id, reason] of Object.entries(reasons)) {
+      const row = lines.find((line) => line.startsWith(`| ${id} |`))
+      expect(row && cellsOf(row)).toEqual([id, 'dev', 'スキップ', '—', '—', reason])
+    }
+  })
 })
 
 const runsOf = (pattern: string) =>
