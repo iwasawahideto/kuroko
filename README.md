@@ -258,7 +258,7 @@ PM エージェントの出力は、次の3つが空だと「仕様に見える�
 | 境界 | スキーマ上の表現 | 検証ルール |
 |---|---|---|
 | ① 完了条件 | `acceptanceCriteria[]`（Given / When / Then / verification） | 1件以上。各 AC は事実 ID に紐づく。`then` は観測可能な結果であること |
-| ② 触ってはいけない範囲 | `outOfScope[]` + `constraints[]` | `outOfScope` は1件以上。空配列はスキーマ違反（`validateSpec` では `SCHEMA_INVALID`）、SpecLint では `OOS_EMPTY`（error） |
+| ② 触ってはいけない範囲 | `outOfScope[]` + `constraints[]` + `prohibitions[]` | `outOfScope` は1件以上。空配列はスキーマ違反（`validateSpec` では `SCHEMA_INVALID`）、SpecLint では `OOS_EMPTY`（error）。`prohibitions`（実装時にしてはいけない操作）は任意で、空でもよい（根拠のない定型文で埋めない） |
 | ③ 迷ったときの優先順位 | `priorityRules[]` + `assumptions[]` + `openQuestions[]` | 「推測で補完しない」ルールを必須。blocking な未確定が残る限り finalize 不可 |
 
 ---
