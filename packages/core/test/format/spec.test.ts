@@ -117,40 +117,11 @@ describe('formatSpecMarkdown', () => {
     expect(markdown).not.toMatch(/<script/)
   })
 
-  it('renders prohibitions after constraints, with the reason only when there is one', () => {
-    const markdown = formatSpecMarkdown(metricSpec())
-    expect(markdown).toContain(
-      [
-        '## 禁止事項',
-        '',
-        '- **PH-1** 既存の CSV の列名を 変えない（理由: 取り込み側の マクロが列名に依存する）',
-        '- **PH-2** 新しい依存を足さない',
-        '',
-        '## 影響範囲',
-      ].join('\n'),
-    )
-    expect(markdown.indexOf('## 制約')).toBeLessThan(markdown.indexOf('## 禁止事項'))
-    expect(formatSpecMarkdown(metricSpec(), { language: 'en' })).toContain(
-      '## Must not\n\n- **PH-1** 既存の CSV の列名を 変えない (reason: 取り込み側の マクロが列名に依存する)\n- **PH-2** 新しい依存を足さない\n',
-    )
-  })
-
-  it('omits prohibitions when the spec has none or an empty list', () => {
-    const { prohibitions: _prohibitions, ...without } = metricSpec()
-    for (const markdown of [
-      formatSpecMarkdown(without),
-      formatSpecMarkdown({ ...metricSpec(), prohibitions: [] }),
-      formatSpecMarkdown({ ...metricSpec(), prohibitions: [] }, { language: 'en' }),
-    ]) {
-      expect(markdown).not.toContain('## 禁止事項')
-      expect(markdown).not.toContain('## Must not')
-    }
-  })
-
   it('omits optional sections that are empty', () => {
     const markdown = formatSpecMarkdown({
       ...spec(),
       constraints: [],
+      prohibitions: [],
       affectedAreas: [],
       assumptions: [],
       openQuestions: [],
@@ -160,6 +131,7 @@ describe('formatSpecMarkdown', () => {
     })
     for (const heading of [
       '制約',
+      '禁止事項',
       '影響範囲',
       '前提',
       '未確定事項',

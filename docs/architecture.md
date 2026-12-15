@@ -1226,9 +1226,9 @@ type SpecLintOptions = {
 |---|---|---|---|---|
 | Grounding（根拠性） | 0.20 | 事実・完了条件が原文に根拠を持つか。捏造がないか | 原文にない数値・機能を追加 | 全 AC が原文の引用に紐づく |
 | Testability（検証可能性） | 0.20 | AC が Given/When/Then で観測可能か | 「使いやすくする」 | 各 AC に検証手段と数値・文言・状態つきの期待結果があり、testPlan が具体的 |
-| Boundary clarity（境界） | 0.15 | 非対象・制約・禁止事項が明示されているか | outOfScope が空 | 非対象と理由、制約・禁止事項、影響範囲が具体的で、禁止事項は根拠のあるものだけ（`constraints` の「〜しない」も禁止事項として数える） |
+| Boundary clarity（境界） | 0.15 | 非対象・制約・禁止事項が明示されているか | outOfScope が空 | 非対象と理由、制約か禁止事項、影響範囲が具体的で、禁止事項は根拠のあるものだけ（`prohibitions` と `constraints` の「〜しない」のどちらに書いてもよい） |
 | Ambiguity handling（迷いどころ） | 0.15 | 優先順位ルールと未確定事項の扱い | 推測で埋めている | 分岐ごとに優先ルールがあり、未確定は質問化 |
-| Completeness（充足性） | 0.15 | 誰が・何に困り・どうなれば解決かが揃う | 課題が1行で不明 | 事実・課題・期待結果・影響範囲・制約が揃い、原文の事実が漏れない |
+| Completeness（充足性） | 0.15 | 誰が・何に困り・どうなれば解決かが揃う | 課題が1行で不明 | 事実・課題・期待結果・影響範囲・制約か禁止事項が揃い、原文の事実が漏れない |
 | Scope discipline（スコープ規律） | 0.10 | 要望を超えた解決策の押し付けがない | 依頼外の機能を追加 | 顧客提案の採否理由が残る（提案が無ければ、要望の範囲に収まっていれば 4） |
 | Actionability（着手可能性） | 0.05 | エンジニアが追加質問なしに着手できるか | blocking な質問が残る | 残質問は非blockingのみで、誰に聞くか（owner）が分かる |
 
@@ -1236,7 +1236,7 @@ type SpecLintOptions = {
 - 合否: 重み付きスコア ≥ 0.80 かつ 全軸 ≥ 2
 - ルーブリックは利用側が `defineRubric()` で差し替え可能。社内基準こそが資産であり、このライブラリは器を提供する
 
-実装は `eval/rubric.ts` の `defaultRubric`（`@kuroko/core/eval` から公開。`id: 'default-v1'`、`version: '2'`、`passThreshold: 0.8`、`minDimensionScore: 2`）。軸の ID は表の順に `grounding` / `testability` / `boundary_clarity` / `ambiguity_handling` / `completeness` / `scope_discipline` / `actionability`。各軸に 0〜4 点のアンカー文（日本語）を1つずつ持つ。`ReqPmConfig.rubric` を指定しなければ `agent.score()` はこれを使う。`version: '2'` で Boundary clarity のアンカー 3・4 に禁止事項を入れた。禁止事項は `prohibitions` に限らず、`constraints` に「〜しない」と書いたものも数える（既存の Spec を枠の違いだけで減点しないため。[ADR-0004](adr/0004-prohibitions.md)）。アンカー文を変えたら `version` を上げ、baseline を作り直す。
+実装は `eval/rubric.ts` の `defaultRubric`（`@kuroko/core/eval` から公開。`id: 'default-v1'`、`version: '2'`、`passThreshold: 0.8`、`minDimensionScore: 2`）。軸の ID は表の順に `grounding` / `testability` / `boundary_clarity` / `ambiguity_handling` / `completeness` / `scope_discipline` / `actionability`。各軸に 0〜4 点のアンカー文（日本語）を1つずつ持つ。`ReqPmConfig.rubric` を指定しなければ `agent.score()` はこれを使う。`version: '2'` で Boundary clarity と Completeness のアンカー 3・4 に禁止事項を入れた。制約と禁止事項は枠の違いだけで減点しない。禁止事項は `prohibitions` に限らず `constraints` に「〜しない」と書いたものも数え、`constraints` が空でも `prohibitions` があれば制約か禁止事項が書かれているものとして扱う（[ADR-0004](adr/0004-prohibitions.md)）。アンカー文を変えたら `version` を上げ、baseline を作り直す。
 
 ### 9.2 採点パイプライン
 

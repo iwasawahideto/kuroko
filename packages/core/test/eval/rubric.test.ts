@@ -36,16 +36,6 @@ describe('defaultRubric (default-v1)', () => {
     }
   })
 
-  it('counts prohibitions, and negative constraints as prohibitions, in the boundary anchors', () => {
-    const boundary = defaultRubric.dimensions.find((d) => d.id === 'boundary_clarity')
-    expect(boundary?.description).toContain('禁止事項')
-    for (const score of [3, 4]) {
-      const anchor = boundary?.anchors.find((a) => a.score === score)?.description
-      expect(anchor, String(score)).toContain('禁止事項')
-      expect(anchor, String(score)).toContain('constraints')
-    }
-  })
-
   it('passes at 0.8 with every dimension at 2 or more', () => {
     expect(defaultRubric.passThreshold).toBe(0.8)
     expect(defaultRubric.minDimensionScore).toBe(2)

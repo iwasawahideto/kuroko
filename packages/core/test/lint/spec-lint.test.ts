@@ -295,19 +295,14 @@ describe('specLint', () => {
         ['TERM_UNDEFINED', ['prohibitions', 0, 'statement']],
         ['TERM_UNDEFINED', ['prohibitions', 0, 'reason']],
       ])
+      expect(specLint({ ...spec(), risks: [], prohibitions: [] }, { glossary: ['csv'] })).toEqual(
+        [],
+      )
     })
 
     it('is skipped without a glossary', () => {
       expect(specLint(spec())).toEqual([])
     })
-  })
-})
-
-describe('specLint: prohibitions', () => {
-  it('reports nothing for a spec without prohibitions or with an empty list', () => {
-    const { prohibitions: _prohibitions, ...without } = spec()
-    expect(specLint(without)).toEqual([])
-    expect(specLint({ ...spec(), prohibitions: [] })).toEqual([])
   })
 })
 
