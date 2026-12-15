@@ -321,6 +321,31 @@ describe('checkSpec', () => {
       ])
     })
 
+    it('finds work outside the product in goals and scenarios too', () => {
+      const expectations = { expectedHandoffs: ['ヘルプ記事に文字コード'] }
+      const handled: Spec = {
+        ...spec(),
+        handoffs: [{ id: 'HO-1', statement: 'ヘルプ記事に文字コードの選び方を書く' }],
+      }
+      const inGoal: Spec = {
+        ...handled,
+        goals: [{ id: 'G9', statement: 'ヘルプ記事に文字コードの選び方が載る' }],
+      }
+      const inScenario = withDecision(
+        handled,
+        'BOM 付きで書き出す',
+        'ヘルプ 記事に文字コードの選び方が載る',
+      )
+      expect(checkSpec(handled, { expectations }).issues).toEqual([])
+      for (const s of [inGoal, inScenario]) {
+        expect(
+          checkSpec(s, { expectations, codeFindings: codeFindings() })
+            .issues.filter((i) => i.code === 'HANDOFF_IN_ACCEPTANCE_CRITERIA')
+            .map((i) => i.path),
+        ).toEqual([['expectations', 'expectedHandoffs', 0]])
+      }
+    })
+
     it('reports invalid expectations as SCHEMA_INVALID instead of throwing', () => {
       const report = checkSpec(spec(), {
         expectations: { mustAsk: [''] } as never,

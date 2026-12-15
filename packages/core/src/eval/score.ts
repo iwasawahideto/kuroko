@@ -11,6 +11,8 @@ import {
   SCHEMA_VERSION,
   type Spec,
   type SpecDraft,
+  type Ticket,
+  Tickets,
   type TriageResult,
 } from '../contracts'
 import { KurokoError } from '../errors'
@@ -39,6 +41,8 @@ export interface ScoreSpecOptions {
   triage?: TriageResult
   /** Spec が codeFindingIds で参照するコードの事実。決定論チェックの照合に使い、採点モデルにも渡す。不正なら invalid_input */
   codeFindings?: readonly CodeFindingInit[]
+  /** Spec が relatedTickets で参照する関連チケット。決定論チェックの照合だけに使い、採点モデルには渡さない。不正なら invalid_input */
+  tickets?: readonly Ticket[]
   glossary?: readonly string[]
   expectations?: GoldenExpectationsInit
   /** 人手で書いた理想の Spec。採点モデルに参考として渡す（正解として扱わせない） */
@@ -145,6 +149,17 @@ const resolveCodeFindings = (input: readonly CodeFindingInit[] | undefined) => {
   return parsed.data
 }
 
+const resolveTickets = (input: readonly Ticket[] | undefined) => {
+  if (input === undefined) return undefined
+  const parsed = Tickets.safeParse(input)
+  if (!parsed.success) {
+    throw new KurokoError('invalid_input', 'tickets are not valid Tickets', {
+      cause: parsed.error,
+    })
+  }
+  return parsed.data
+}
+
 const forJudge = async (data: unknown, redactor: Redactor | undefined): Promise<string> => {
   const json = JSON.stringify(data, null, 2)
   return redactor ? redactor.redact(json) : json
@@ -160,11 +175,13 @@ export async function evaluateSpec(
   const feedback = await resolveFeedback(input, redactor)
   const expectations = resolveExpectations(options.expectations)
   const codeFindings = resolveCodeFindings(options.codeFindings)
+  const tickets = resolveTickets(options.tickets)
   const report = checkSpec(spec, {
     ...(options.phase && { phase: options.phase }),
     ...(feedback && { feedback: { text: feedback.text } }),
     ...(options.triage && { triage: options.triage }),
     ...(codeFindings && { codeFindings }),
+    ...(tickets && { tickets }),
     ...(options.glossary && { glossary: options.glossary }),
     ...(expectations && { expectations }),
   })

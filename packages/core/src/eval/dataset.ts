@@ -213,6 +213,7 @@ async function evaluateRecord(
     phase: generated.phase,
     expectations: record.expectations,
     ...(record.codeFindings && { codeFindings: record.codeFindings }),
+    ...(record.tickets && { tickets: record.tickets }),
     ...(generated.triage && { triage: generated.triage }),
     ...(options.glossary && { glossary: options.glossary }),
   }
@@ -220,7 +221,6 @@ async function evaluateRecord(
     const text = redactor ? await redactor.redact(record.feedback.text) : record.feedback.text
     const report = checkSpec(generated.spec, {
       ...context,
-      ...(record.tickets && { tickets: record.tickets }),
       feedback: { text },
     })
     return {

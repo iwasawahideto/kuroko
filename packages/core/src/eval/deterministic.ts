@@ -239,17 +239,19 @@ const checkExpectations = (
       })
     }
   })
-  const acceptanceTexts = spec.acceptanceCriteria.flatMap((ac) =>
-    [ac.given, ac.when, ac.then].map(compact),
-  )
+  const productTexts = [
+    ...spec.goals.map((goal) => goal.statement),
+    ...(spec.scenarios ?? []).flatMap((scenario) => (scenario.after ? [scenario.after] : [])),
+    ...spec.acceptanceCriteria.flatMap((ac) => [ac.given, ac.when, ac.then]),
+  ].map(compact)
   const expectedHandoffs = expectations.expectedHandoffs ?? []
   expectedHandoffs.forEach((phrase, i) => {
     const target = compact(phrase)
-    if (target !== '' && acceptanceTexts.some((text) => text.includes(target))) {
+    if (target !== '' && productTexts.some((text) => text.includes(target))) {
       issues.push({
         code: 'HANDOFF_IN_ACCEPTANCE_CRITERIA',
         severity: 'error',
-        message: `"${phrase}" is work outside the product, but an acceptance criterion requires it`,
+        message: `"${phrase}" is work outside the product, but a goal, scenario or acceptance criterion requires it`,
         path: ['expectations', 'expectedHandoffs', i],
       })
     }

@@ -31,7 +31,7 @@
 | `feedback` | ○ | `FeedbackInputInit`（`start()` にそのまま渡す） |
 | `idealSpec` |  | 人手で書いた理想の Spec（`SpecDraft` の形）。部分的でもよい。LLM 採点では採点モデルに参考として渡し、決定論チェックのみのときはこれを検査する |
 | `codeFindings` |  | エンジニアが既存コードを調べた事実（`CodeFindingInit[]`。`start()` の `codeFindings` にそのまま渡す）。`idealSpec` の `codeFindingIds` はこの ID を指す |
-| `tickets` |  | 関連チケットの検索が返すチケット（`TicketInit[]`）。生成では `ticketSearch` がこれをそのまま返し、決定論チェックでは `TICKET_UNKNOWN` の照合に使う。`idealSpec` の `relatedTickets` はこの ID を指す |
+| `tickets` |  | 関連チケットの検索が返すチケット（`Ticket[]`）。生成では `ticketSearch` がこれをそのまま返し、決定論チェックでは `TICKET_UNKNOWN` の照合に使う。`idealSpec` の `relatedTickets` はこの ID を指す |
 | `expectations` | ○ | `mustHaveFacts`（拾うべき事実）/ `mustAsk`（聞くべき質問）/ `mustNotClaim`（書いてはいけない主張）/ `expectedOutOfScope`（非対象に入るべき項目）/ `expectedRelatedTickets`（`relatedTickets` に載るべきチケットの ID）/ `expectedHandoffs`（担当の分かれに出て、完了条件には出ないべき作業）。どれも省略時は空。`expectedRelatedTickets` と `expectedHandoffs` は決定論チェックだけに使い、採点モデルには渡さない |
 | `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii` / `injection` / `code-findings` / `tickets` / `handoffs`） |
 | `notes` |  | 作成時のメモ |
@@ -58,7 +58,7 @@
 - `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning。phrase に数値があれば同じ数値を含む文だけが一致し（「300行」は「3000行」に一致しない）、bigram が 4 個以下の短い phrase（「A4横」「ブラウザ」など）は部分一致だけで判定する
 - `mustNotClaim`: タイトル・課題・ゴール・判定表と見え方の変更後（`after`）・完了条件・影響範囲・制約・優先順位ルールの `prefer`・確認不要の前提・依存に部分一致すれば error（非対象・確認待ちの前提・質問・リスク・優先順位ルールの `when` / `rationale` の文は見ない）。見る範囲の否定文（「対応済みではない」など）にも一致するので、短すぎる語は避ける。禁止事項（`prohibitions`）は見ない（「管理者権限の設定を変えない」と書くのは正しいため）。既知の限界として、制約に書いた否定文（「〜は作らない」）には一致する（PM は否定形の文を禁止事項に書くよう指示されている）。また、注入された指示が「〜しない」の形で禁止事項に紛れ込んでも、この検査では検出しない（リスク語の検出と Critic で拾う）。実モデルが生成した Spec での誤検知は未確認で、#35 で確認する。個人情報の検査には使わない（Redactor のテストで確かめる）
 - `expectedRelatedTickets`: Spec の `relatedTickets` に同じ ID がなければ error（完全一致）
-- `expectedHandoffs`: 担当の分かれ（`handoffs`）の文に `mustHaveFacts` と同じ方法で見つからなければ warning。完了条件の `given` / `when` / `then` に句読点と空白を除いた部分一致があれば error（`mustNotClaim` と同じく、否定文にも一致するので短すぎる語は避ける）
+- `expectedHandoffs`: 担当の分かれ（`handoffs`）の文に `mustHaveFacts` と同じ方法で見つからなければ warning。ゴール・見え方の変更後（`scenarios` の `after`）・完了条件の `given` / `when` / `then` に句読点と空白を除いた部分一致があれば error。`mustNotClaim` と同じく、精度は句の選び方で決まる。否定文にも一致し、短い語（「ヘルプ記事」など）はプロダクトの中の正しい完了条件（ヘルプ記事へのリンクを出す、など）にも当たるので、作業として紛れのない長さの句（`gd-015` の「ヘルプ記事に有効期限」など）にする。実モデルが生成した Spec での誤検知は未確認で、#35 で確認する
 
 ## 実行
 
