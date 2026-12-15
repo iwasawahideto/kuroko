@@ -1,6 +1,6 @@
 # ADR-0004: 禁止事項は専用の任意フィールド `prohibitions` に持つ
 
-- 状態: 採用（実装は別 Issue）
+- 状態: 採用（#47 で実装）
 - 日付: 2026-12-14
 - 関連: [architecture.md §5.3](../architecture.md#53-spec), [architecture.md §5.3.2](../architecture.md#532-prd--design-doc--ai-spec-の責務), [architecture.md §8](../architecture.md#8-speclint3境界の強制), [architecture.md §9.1](../architecture.md#91-評価軸と重み既定ルーブリック-default-v1), [ADR-0003](0003-schema-version-compatibility.md), Issue #20, [#40](https://github.com/iwasawahideto/kuroko/issues/40)
 
