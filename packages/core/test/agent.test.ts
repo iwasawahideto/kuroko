@@ -1,6 +1,7 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import {
   createReqPmAgent,
+  deferHumanGates,
   defineRubric,
   KurokoError,
   type ModelPort,
@@ -143,8 +144,18 @@ describe('human gate without onHumanGate', () => {
     await expectKurokoError(dispatchHumanGate(handler, humanGate(), ctx), 'invalid_human_decision')
   })
 
-  it('defers when the handler returns undefined', async () => {
-    await expect(dispatchHumanGate(async () => undefined, humanGate(), ctx)).resolves.toEqual({
+  it('rejects a choice of an option that needs a comment without one', async () => {
+    const gate = humanGate()
+    const needsComment = {
+      ...gate,
+      options: gate.options.map((o) => (o.id === 'B' ? { ...o, input: 'required' as const } : o)),
+    }
+    const handler = async () => ({ type: 'choose', optionId: 'B', comment: ' ' }) as const
+    await expectKurokoError(dispatchHumanGate(handler, needsComment, ctx), 'invalid_human_decision')
+  })
+
+  it('defers every gate with deferHumanGates()', async () => {
+    await expect(dispatchHumanGate(deferHumanGates(), humanGate(), ctx)).resolves.toEqual({
       type: 'deferred',
     })
   })

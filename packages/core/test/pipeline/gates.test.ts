@@ -76,7 +76,7 @@ describe('reviewGate', () => {
           consequences: '推測の前提（A1）を関係者が確認したものとして確定する',
           recommended: true,
         },
-        expect.objectContaining({ id: 'revise', recommended: false }),
+        expect.objectContaining({ id: 'revise', recommended: false, input: 'optional' }),
       ],
     })
   })
@@ -633,6 +633,7 @@ describe('reviewGate: the requester gate', () => {
           consequences:
             '直した草案を送ると、直した行だけをもう一度確かめ、ほかは推す案で決まる。直し方を添えて選ぶと、草案を作り直してもう一度確かめる',
           recommended: false,
+          input: 'required',
         },
       ],
       evidence: ['F1', 'F2'],
@@ -1051,6 +1052,21 @@ describe('gate quality (§7.3)', () => {
     expect(
       checkGateQuality({ ...base, kind: 'risk', defaultOnTimeout: { optionId: 'a' } }),
     ).toEqual(['a risk gate must not be decided automatically'])
+  })
+
+  it('never recommends an option that needs a comment', () => {
+    const candidate = reviewGate({
+      draft: draft(),
+      triage: triage(),
+      critique: critique('high'),
+      language: 'ja',
+    })
+    if (!candidate) throw new Error('no gate')
+    expect(checkGateQuality(candidate)).toEqual([])
+    const options = candidate.options.map((o) => ({ ...o, input: 'required' as const }))
+    expect(checkGateQuality({ ...candidate, options })).toEqual([
+      'option revise needs a comment, so it must not be recommended',
+    ])
   })
 
   it('leaves the rest to the HumanGate schema', () => {

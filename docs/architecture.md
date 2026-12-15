@@ -74,7 +74,7 @@ kuroko/
     │   │   │   ├── intake/       # runIntake（index.ts）・prompts.ts・schema.ts・verify.ts（引用検証）
     │   │   │   ├── pm/           # draftSpec（index.ts）・prompts.ts・schema.ts・verify.ts（事後検証）。§3.2.1
     │   │   │   └── critic/       # critiqueSpec（index.ts）・prompts.ts・schema.ts。§3.3.1
-    │   │   ├── format/           # formatSpecMarkdown / formatSpecJson / formatRequesterConfirmation（CLI などの整形はこれを使う）
+    │   │   ├── format/           # formatSpecMarkdown / formatSpecJson / formatRequesterConfirmation / gateEvidence（CLI などの整形はこれを使う）
     │   │   ├── eval/             # §9。サブパス @wasao/kuroko/eval で公開
     │   │   │   ├── rubric.ts     # defineRubric() と既定ルーブリック default-v1
     │   │   │   ├── deterministic.ts  # checkSpec()（決定論チェック）
@@ -424,6 +424,7 @@ Zod 定義は §5.6。
 
 - コードの調査（`codeResearch`。§4.5）は Intake の後にだけ呼ぶ。`needs_input` への `answer` で再 Intake した run では、`snapshot.codeFindings` がなければ呼ぶ（アップグレード前に保存した run も同じ）。ほかの決定は Intake をやり直さないので呼ばない。PM がすでに草案を書いた run に後から事実を足さず、同じ run で2回調べない（[ADR-0011](adr/0011-code-research-port.md)）
 - `answer` を `awaiting_human` で PM に渡すのは、ゲートで止まった時点で Triage は確定しており、原文が手元にない（別プロセスでの再開）ことが普通だから。原文を返してもらえる `needs_input` だけ再 Intake にする
+- 原文は保存しない（§10.1）ので、利用側が持って `resume()` の `feedback` で渡す。推奨の持ち方と、渡さないときの扱いは [ADR-0013](adr/0013-external-gate-ui.md) §3。原文を保存するかを選べる設定は設けない
 - PM には、ゲートごとの最後の決定のうち `choose`（`approve` を除く）と `answer` を、そのゲートの `question` と選んだ選択肢の `label`（`chosen`）を添えて渡す（`gate_opened` の `payload.gate` から引く）。`answer.text` と `comment` は、モデルに送る前に `Redactor`（既定は `createDefaultRedactor()`。`redactor: false` なら通さない）に通す（記録には元の文面が残る）。`edit` のパッチは渡さない（差し替えた草案そのものが `revision.previous` になる）。Critic と PM に渡す草案（人間が `edit` で差し替えたものを含む）の文字列は、ID を除いて `Redactor` に通す（保存する草案は元のまま）
 - PM の事後検証（`NUMBER_UNSOURCED`）と確定時の `METRIC_UNSOURCED` で数値の出どころとして照合するテキストは、原文（`resume()` で `feedback` を渡さなければ Triage の事実の引用で代用。原文より狭いので検査は厳しくなる）に、決定の文面（`answer.text`・`comment`・選んだ選択肢の `label`）を足したもの。人間が書いた数値は出どころがあるものとして扱う
 - 決定を受けた改稿が `rejected` / `failed` になったら、`start()` の最初の草案と同じく `failed`（`invalid_model_output` / `model_unavailable` など）にする
@@ -811,6 +812,7 @@ const HumanGate = z.object({
     label: z.string(),
     consequences: z.string(),      // 選ぶと何が変わるか
     recommended: z.boolean(),
+    input: z.enum(['required', 'optional']).optional(),  // 選ぶときの comment の要否（ADR-0013 §1）
   })).max(4),                     // 'missing_info' 以外は2件以上（superRefine）
   evidence: z.array(z.string()).default([]),   // 根拠となる原文・事実 ID
   deadlineAt: isoDateTime.optional(),
@@ -857,7 +859,7 @@ const DecisionRecord = z.object({
 
 | 決定 | 適用できるゲート | 不正なとき |
 |---|---|---|
-| `choose` | 選択肢を持つゲート（`optionId` がゲートの選択肢にあること） | `invalid_human_decision` |
+| `choose` | 選択肢を持つゲート（`optionId` がゲートの選択肢にあること。`input: 'required'` の選択肢は空白だけでない `comment` があること） | `invalid_human_decision`（何も記録しない） |
 | `answer` | すべて。`needs_input` では再 Intake、`awaiting_human` では PM への追加情報（§4.6） | `needs_input` で `feedback` がなければ `invalid_input` |
 | `edit` | 草案がある `awaiting_human` のゲート | `needs_input` のゲート、またはパッチが不正なら `invalid_human_decision` |
 | `reject` | すべて | — |
@@ -1019,6 +1021,8 @@ export function formatSpecMarkdown(spec: Spec, options?: { language?: 'ja' | 'en
 export function formatSpecJson(spec: Spec): string   // Spec.parse し直した JSON。キーは Spec のスキーマ定義の順
 export function formatRequesterConfirmation(spec: Spec | SpecDraft, options?: { language?: 'ja' | 'en' }): string
 export function isRequesterGate(gate: Pick<HumanGate, 'options'>): boolean
+export function gateEvidence(gate: Pick<HumanGate, 'evidence'>, run: Pick<RunSnapshot, 'triage' | 'codeFindings' | 'tickets'>): GateEvidence[]  // 根拠の ID を、事実の引用・コードの事実の条件と場所・チケットのタイトルに引き直す（ADR-0013）
+export function deferHumanGates(): HumanGateHandler   // すべてのゲートを保留する。決定は後から resume() で渡す（§6.2）
 
 type SpecValidationResult = { ok: true; spec: Spec } | { ok: false; issues: SpecIssue[] }
 
@@ -1044,7 +1048,7 @@ core は ESM と CJS の両方を配布するため、両方が読み込まれ�
 |---|---|
 | `invalid_config` | `createReqPmAgent()`。`model` / `store` の欠落、ポートのメソッド欠落、`onHumanGate` が関数でない、`maxHumanGates` が正の整数でない、`gateTimeout` の形が不正（`{ afterMs: 正の整数, defaultOnTimeout?: 'recommended' }` でない）、`rubric` が不正 |
 | `invalid_rubric` | `defineRubric()`。重みの合計が 1.0 ± 0.001 でないなど |
-| `invalid_human_decision` | `onHumanGate` が返した値・`resume()` の `decision` が `HumanDecision` として不正、ゲートにない `optionId`、`edit` のパッチが Spec として不正（run のコードの事実にない `codeFindingIds` を含む）、`needs_input` のゲートへの `answer` / `reject` 以外の決定 |
+| `invalid_human_decision` | `onHumanGate` が返した値・`resume()` の `decision` が `HumanDecision` として不正、ゲートにない `optionId`、`edit` のパッチが Spec として不正（run のコードの事実にない `codeFindingIds` を含む）、`needs_input` のゲートへの `answer` / `reject` 以外の決定、`input: 'required'` の選択肢への `comment` のない `choose` |
 | `invalid_input` | `start()` / `resume()` に渡した `feedback` が `FeedbackInput` として不正、`start()` の `codeFindings` が `CodeFindings` として不正（run は作らない）。`resume()` の `feedback` が run の `inputHash` と一致しない、`needs_input` への `answer` で `feedback` がない、run にない `gateId` |
 | `invalid_model_output` | `ModelPort` の実装（アダプタ）が、構造化出力がスキーマを満たさないことを伝える。コアは §11 の修復リトライに使い、利用者へは `RunFailureReason` として返す。`CodeResearchPort` の実装が投げると、やり直さずに run を `failed` にする |
 | `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。プロバイダが再試行までの時間を指定した場合は `retryAfterMs` に入れる（任意）。やり直しても通らない失敗の伝え方は §6.2。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す。`CodeResearchPort` の実装が投げると、やり直さずに run を `failed` にする |
@@ -1139,7 +1143,7 @@ interface GateTimeoutConfig {
 }
 ```
 
-`onHumanGate` 未指定時の既定は「即座に `failed`（`reason: 'no_human_gate_handler'`）」— **暗黙の自動承認はしない**。ゲートの呼び出しは内部の `dispatchHumanGate()`（`pipeline/runner.ts`）に集約し、その結果は `{ type: 'decided'; decision } | { type: 'deferred' } | { type: 'failed'; reason: 'no_human_gate_handler' }` のいずれかで、自動承認のバリアントは型として存在しない（`deferred` はハンドラが `undefined` を返して決定を保留した場合）。`ReqPmConfig.redaction`（§10）の形は未定（Redactor の適用範囲を決める Issue で定義する）。
+`onHumanGate` 未指定時の既定は「即座に `failed`（`reason: 'no_human_gate_handler'`）」— **暗黙の自動承認はしない**。ゲートの呼び出しは内部の `dispatchHumanGate()`（`pipeline/runner.ts`）に集約し、その結果は `{ type: 'decided'; decision } | { type: 'deferred' } | { type: 'failed'; reason: 'no_human_gate_handler' }` のいずれかで、自動承認のバリアントは型として存在しない（`deferred` はハンドラが `undefined` を返して決定を保留した場合）。決定を後から `resume()` で渡す使い方では `deferHumanGates()`（常に保留するハンドラ）を渡す（[ADR-0013](adr/0013-external-gate-ui.md)）。`ReqPmConfig.redaction`（§10）の形は未定（Redactor の適用範囲を決める Issue で定義する）。
 
 ### 6.3 アダプタ
 
@@ -1214,9 +1218,10 @@ $ kuroko spec --in feedback.md
 ```
 
 - ゲートの表示・プロンプト・進捗・要約はすべて stderr。stdout には成果物（Spec / `EvalScore`）だけを出す。最後の行は要約（完了なら AC・非対象・優先ルールの件数とスコア、止まったら run と gate の ID）
-- 起票者への確認のゲート（`isRequesterGate`）では、`contextSummary` のあとに `formatRequesterConfirmation(run.specDraft)` を、字下げせず前後に区切り線を入れて（そのまま貼れる形で）出し、その下に操作者向けに行の番号と見え方の ID の対応（`1 = SC-1、2 = SC-2`）を出す。「行の番号で直す」を選ぶと、続けて起票者の直し方を聞いて `comment` に入れる（空なら選び直し）。止まったときも同じ文面と、`edit`（`{"type":"edit","patch":"<草案の JSON>"}`）で直した行だけを確かめられることを出す
-- 根拠はゲートの `evidence`（事実 ID）を `getRun()` の `triage.facts` の引用に引き直して出す。推奨は選択肢に「（推奨）」を付けるだけで、選択肢の帰結（`consequences`）と別に理由の行は出さない
-- `o` は `answer`、`s` と入力の終わり（EOF）は保留（`undefined`）。保留・非対話で止まったら、ゲートの `contextSummary`・質問・選択肢と、`kuroko resume ...`（`--store`、`needs_input` なら `--in`、元の `--format` / `--out` / `--rubric` / `--max-gates` / `--model` を含む）を stderr に出して exit 3。`--decision` は `'{"type":"choose","optionId":"<選択肢の ID>"}'` のようなひな形にし、推奨の選択肢を埋めない（コピーして実行するだけで推奨が人間の決定として記録されないようにする）
+- 起票者への確認のゲート（`isRequesterGate`）では、`contextSummary` のあとに `formatRequesterConfirmation(run.specDraft)` を、字下げせず前後に区切り線を入れて（そのまま貼れる形で）出し、その下に操作者向けに行の番号と見え方の ID の対応（`1 = SC-1、2 = SC-2`）を出す。止まったときも同じ文面と、`edit`（`{"type":"edit","patch":"<草案の JSON>"}`）で直した行だけを確かめられることを出す
+- 選択肢に `input` があれば、選んだ後に「<選択肢の label>」の内容を聞いて `comment` に入れる（`required` は空なら選び直し、入力の終わりなら保留。`optional` は空でも入力の終わりでも `comment` なしで選ぶ）。選択肢の ID では分けない
+- 根拠はゲートの `evidence` を `gateEvidence()` で `getRun()` の run から引き直し、事実は引用、コードの事実は条件と場所、関連チケットはタイトルで出す。推奨は選択肢に「（推奨）」を付けるだけで、選択肢の帰結（`consequences`）と別に理由の行は出さない
+- `o` は `answer`、`s` と入力の終わり（EOF）は保留（`undefined`）。保留・非対話で止まったら、ゲートの `contextSummary`・質問・選択肢（`input: 'required'` には「（comment が必要）」。そういう選択肢があれば `--decision` のひな形にも `comment` を入れる）と、`kuroko resume ...`（`--store`、`needs_input` なら `--in`、元の `--format` / `--out` / `--rubric` / `--max-gates` / `--model` を含む）を stderr に出して exit 3。`--decision` は `'{"type":"choose","optionId":"<選択肢の ID>"}'` のようなひな形にし、推奨の選択肢を埋めない（コピーして実行するだけで推奨が人間の決定として記録されないようにする）
 - `resume` で決定が受け付けられないとき、`--in` を渡すよう促すのは run が `needs_input` のときだけ。それ以外はコアのエラー（`invalid_input: ...`）をそのまま出す
 - 色は stderr が TTY のときだけ ANSI で付ける（`NO_COLOR` で無効）。ゲートを stderr に出すため、判定には `process.stdout.isTTY` ではなく `process.stderr.isTTY` を使う
 
@@ -1291,7 +1296,7 @@ $ kuroko spec --in feedback.md
 
 選択肢は2〜4件。ただし `missing_info` は自由回答（`answer`）を前提にするため、選択肢0件を許す（スキーマは1件も通すが、パイプラインが開くゲートは0件か2〜4件）。
 
-パイプラインはゲートを開く前に、`HumanGate` スキーマ（`missing_info` 以外は選択肢2件以上・最大4件、`title` は80文字以内、`recommended` が最大1件、`id` の重複なし、`risk` は blocking、`defaultOnTimeout` が選択肢を指す）に加えて、`checkGateQuality()`（`pipeline/gates.ts`）でスキーマにない次を検査し、満たさなければ例外を投げる（実装の誤りとして扱い、ゲートは開かない）: `title` / `question` が空でない、`contextSummary` が1〜3行、`missing_info` の選択肢が0件か2〜4件、全選択肢の `consequences` が空でない、`risk` が `defaultOnTimeout` を持たない。§4.5 の全条件 × 日本語 / 英語で開くゲートがこれを満たすことを `test/pipeline/gates.test.ts` で固定している。
+パイプラインはゲートを開く前に、`HumanGate` スキーマ（`missing_info` 以外は選択肢2件以上・最大4件、`title` は80文字以内、`recommended` が最大1件、`id` の重複なし、`risk` は blocking、`defaultOnTimeout` が選択肢を指す）に加えて、`checkGateQuality()`（`pipeline/gates.ts`）でスキーマにない次を検査し、満たさなければ例外を投げる（実装の誤りとして扱い、ゲートは開かない）: `title` / `question` が空でない、`contextSummary` が1〜3行、`missing_info` の選択肢が0件か2〜4件、全選択肢の `consequences` が空でない、`input: 'required'` の選択肢が推奨でない（ADR-0013）、`risk` が `defaultOnTimeout` を持たない。§4.5 の全条件 × 日本語 / 英語で開くゲートがこれを満たすことを `test/pipeline/gates.test.ts` で固定している。
 
 悪い例: 「どうしますか？」（選択肢なし）
 良い例: 「通知手段を決めると実装が確定します。A: アプリ内（実装1日・既存基盤あり／推奨） B: メール（配信基盤の追加が必要・3日）」
@@ -1550,7 +1555,7 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 | モデル: 採点（`agent.score` / `scoreSpec` / `runDataset`。`judgeModel ?? model`） | Spec・渡された場合は原文・`expectations`・`idealSpec`・`codeFindings` | 原文・`expectations`・`idealSpec`・`codeFindings` に適用。Spec には適用しない（Redactor を通した入力から作られたものとして扱う）。`scoreSpec` / `runDataset` には Spec を作った agent と同じ `redactor` の設定を渡す（違うと引用の照合が `QUOTE_MISMATCH` になる） | — |
 | `RunStore`（`RunSnapshot`） | `input`（`source` と `attachments`）・`inputHash`・`triage`（facts の引用は原文の逐語の断片）・`codeFindings`（Redactor 適用後）・`specDraft`・`critique`・`gate`・`decisions`・`events`・`spec`・`score`・`failure` | facts の引用は Redactor を通した原文から抜き出されるため伏せられた形で残る（`redactor: false` なら、原文の逐語の断片として PII を含みうる）。人間の決定の本文（`answer.text` / `edit.patch` / `reject.reason` / `comment`）と、`edit` で差し替えた草案は、監査のため**通さずに保存する**。`failure.detail` には `ModelPort` のエラーの `message` が入り、ai-sdk アダプタではやり直さない 4xx・5xx の応答の本文の先頭 500 文字も入る（通さずに保存する。本文に要求の一部を含めるプロバイダでは、`redactor: false` なら PII を含みうる） | 原文（`StoredFeedbackInput.text` は型にあるが、パイプラインは書かない）・`meta`・`resume()` に渡した原文 |
 | `Logger` | メッセージと ID・件数・段階（`runId` / `gateId` / `inputHash` / `stage` / 試行回数 / 捨てた facts の件数など） | 文面を出さないので適用しない | 原文・引用・Spec の文面・人間の決定の本文・モデルの出力 |
-| `HumanGateHandler`（`onHumanGate`。Slack などのアダプタ） | `HumanGate`（`title`・`contextSummary`・`question`・選択肢・`evidence` の引用）と `HumanGateContext`（`runId` と、`draft` = ゲートを開いた時点の草案。`edit` の後は人間の編集をそのまま含む） | `evidence` の引用は facts 由来なので伏せられた形。`draft` には適用しない。`question` にはモデルが書いた文面（Intake の問い・Critic の指摘）が入りうる（§10 の表の 2 行目） | 原文 |
+| `HumanGateHandler`（`onHumanGate`。Slack などのアダプタ） | `HumanGate`（`title`・`contextSummary`・`question`・選択肢・`evidence`（事実などの ID。引用は利用側が `gateEvidence()` で run から引く））と `HumanGateContext`（`runId` と、`draft` = ゲートを開いた時点の草案。`edit` の後は人間の編集をそのまま含む） | `gateEvidence()` で引く引用は facts 由来なので伏せられた形。`draft` には適用しない。`question` にはモデルが書いた文面（Intake の問い・Critic の指摘）が入りうる（§10 の表の 2 行目） | 原文 |
 | `SpecExporter`（Issue 起票などのアダプタ。コアはまだ呼ばない） | 確定した `Spec` と `SpecExportContext`（`runId` / `source` / `inputHash`） | Spec には適用しない | 原文・`meta`・Triage・人間の決定 |
 
 修復リトライでは、検証エラーの文面（モデル出力由来）を足して送る。PM の作り直しでは、自動チェックの結果を足して送る。

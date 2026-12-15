@@ -35,7 +35,7 @@ export interface ReqPmConfig {
   store: RunStore
   /** 採点に使うルーブリック。defineRubric() で作る */
   rubric?: Rubric
-  /** 人間ゲートのハンドラ。未指定なら run は failed（no_human_gate_handler）になり、自動承認はしない */
+  /** 人間ゲートのハンドラ。未指定なら run は failed（no_human_gate_handler）になり、自動承認はしない。決定を後から resume() で渡すなら deferHumanGates() */
   onHumanGate?: HumanGateHandler
   exporter?: SpecExporter
   /** モデルへ送る前に適用する。未指定なら createDefaultRedactor()、false で無効。保存・ログに何が残るかは docs/architecture.md §10.1 */
@@ -57,6 +57,11 @@ export interface ReqPmConfig {
 }
 
 export type { GateTimeoutConfig }
+
+/** すべてのゲートを保留するハンドラ。start() / resume() はゲートで awaiting_human を返し、決定は後から resume() で渡す */
+export function deferHumanGates(): HumanGateHandler {
+  return async () => undefined
+}
 
 export interface ResumeInput {
   runId: string

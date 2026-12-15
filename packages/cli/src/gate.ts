@@ -2,11 +2,13 @@ import { closeSync, createReadStream, openSync, type ReadStream } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import {
   formatRequesterConfirmation,
+  type GateEvidence,
+  gateEvidence,
   type HumanDecisionInit,
   type HumanGate,
   type HumanGateHandler,
+  type HumanGateOption,
   isRequesterGate,
-  REVISE_ROWS_OPTION_ID,
   type RunSnapshot,
 } from '@wasao/kuroko'
 import { autoApprove } from '@wasao/kuroko/testing'
@@ -84,14 +86,17 @@ const indent = (text: string, prefix = '  ') =>
     .map((line) => `${prefix}${line}`)
     .join('\n')
 
-function evidenceLines(gate: HumanGate, run: RunSnapshot | undefined): string[] {
-  const facts = new Map((run?.triage?.facts ?? []).map((fact) => [fact.id, fact]))
-  return gate.evidence.map((ref) => {
-    const fact = facts.get(ref)
-    if (!fact) return `- ${ref}`
-    const quotes = fact.evidence.map((e) => `「${e.quote}」`).join(' ')
-    return `- ${ref}: ${quotes}`
-  })
+const evidenceLine = (evidence: GateEvidence): string => {
+  switch (evidence.kind) {
+    case 'fact':
+      return `- ${evidence.id}: ${evidence.quotes.map((quote) => `「${quote}」`).join(' ')}`
+    case 'code_finding':
+      return `- ${evidence.id}: ${evidence.condition}（${evidence.location}）`
+    case 'ticket':
+      return `- ${evidence.id}: ${evidence.title}`
+    case 'not_found':
+      return `- ${evidence.id}`
+  }
 }
 
 const RULE = '-'.repeat(40)
@@ -125,7 +130,7 @@ function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void
   }
   ui.line()
   ui.line(indent(`質問: ${gate.question}`))
-  const evidence = evidenceLines(gate, run)
+  const evidence = gateEvidence(gate, run ?? {}).map(evidenceLine)
   if (evidence.length > 0) {
     ui.line(indent('根拠:'))
     ui.line(indent(evidence.join('\n'), '    '))
@@ -137,6 +142,17 @@ function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void
   })
   ui.line(indent('o) その他（自由記述）', '    '))
   ui.line(indent('s) 保留（中断して、後で kuroko resume で再開する）', '    '))
+}
+
+async function askComment(
+  option: HumanGateOption,
+  reader: LineReader,
+): Promise<string | undefined> {
+  if (option.input === undefined) return ''
+  const hint = option.input === 'optional' ? '（なければ空のまま Enter）' : ''
+  const text = await reader.read(`「${option.label}」の内容${hint}: `)
+  if (text === undefined) return option.input === 'optional' ? '' : undefined
+  return text.trim()
 }
 
 async function askHuman(
@@ -168,29 +184,26 @@ async function askHuman(
       return { type: 'answer', text: text.trim(), decidedBy: DECIDED_BY_HUMAN }
     }
     const option = /^\d+$/.test(answer) ? gate.options[Number(answer) - 1] : undefined
-    if (option?.id === REVISE_ROWS_OPTION_ID) {
-      const comment = await reader.read('起票者が直した行と直し方: ')
-      if (comment === undefined) {
-        ui.warn('入力が終わったため保留します')
-        return undefined
-      }
-      if (comment.trim() === '') {
-        ui.warn('直し方が空です。もう一度選んでください')
-        continue
-      }
-      ui.ok(`決定: ${answer}) ${option.label}`)
-      return {
-        type: 'choose',
-        optionId: option.id,
-        comment: comment.trim(),
-        decidedBy: DECIDED_BY_HUMAN,
-      }
+    if (!option) {
+      ui.warn(`${numbers}o, s のいずれかを入力してください`)
+      continue
     }
-    if (option) {
-      ui.ok(`決定: ${answer}) ${option.label}`)
-      return { type: 'choose', optionId: option.id, decidedBy: DECIDED_BY_HUMAN }
+    const comment = await askComment(option, reader)
+    if (comment === undefined) {
+      ui.warn('入力が終わったため保留します')
+      return undefined
     }
-    ui.warn(`${numbers}o, s のいずれかを入力してください`)
+    if (comment === '' && option.input === 'required') {
+      ui.warn(`「${option.label}」の内容が空です。もう一度選んでください`)
+      continue
+    }
+    ui.ok(`決定: ${answer}) ${option.label}`)
+    return {
+      type: 'choose',
+      optionId: option.id,
+      ...(comment !== '' && { comment }),
+      decidedBy: DECIDED_BY_HUMAN,
+    }
   }
 }
 export function createGateHandler(options: GateUiOptions): HumanGateHandler {

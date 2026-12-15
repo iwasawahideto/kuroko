@@ -109,11 +109,19 @@ export type HumanGateOutcome =
   | { type: 'deferred' }
   | { type: 'failed'; reason: Extract<RunFailureReason, 'no_human_gate_handler'> }
 
-const assertOptionExists = (gate: HumanGate, decision: HumanDecision): void => {
-  if (decision.type === 'choose' && !gate.options.some((o) => o.id === decision.optionId)) {
+const assertValidChoice = (gate: HumanGate, decision: HumanDecision): void => {
+  if (decision.type !== 'choose') return
+  const option = gate.options.find((o) => o.id === decision.optionId)
+  if (!option) {
     throw new KurokoError(
       'invalid_human_decision',
       `option "${decision.optionId}" does not exist on gate "${gate.id}"`,
+    )
+  }
+  if (option.input === 'required' && !decision.comment?.trim()) {
+    throw new KurokoError(
+      'invalid_human_decision',
+      `option "${option.id}" of gate "${gate.id}" needs a comment`,
     )
   }
 }
@@ -127,7 +135,7 @@ export async function dispatchHumanGate(
   const returned = await handler(gate, ctx)
   if (returned === undefined) return { type: 'deferred' }
   const decision = parseDecision(returned, gate.id)
-  assertOptionExists(gate, decision)
+  assertValidChoice(gate, decision)
   return { type: 'decided', decision }
 }
 
@@ -714,7 +722,7 @@ export function createRunner(deps: RunnerDeps) {
     decision: HumanDecision,
     ctx: RunContext,
   ): Plan => {
-    assertOptionExists(gate, decision)
+    assertValidChoice(gate, decision)
     if (decision.type === 'reject') return { type: 'reject', reason: decision.reason }
     if (run.status === 'needs_input') {
       if (decision.type !== 'answer') {

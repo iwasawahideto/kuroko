@@ -201,7 +201,7 @@ if (run.status === 'awaiting_human') {
 }
 ```
 
-`onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
+`onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる。外部の画面（Slack・Web など）から扱うときは、core の README の「[外部の画面から決める](packages/core/README.md#外部の画面から決める)」（[ADR-0013](docs/adr/0013-external-gate-ui.md)）を参照。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
 
 コアはコードを読まない。既存コードを調べた事実（`CodeFinding`。分岐の条件・値ごとの今の結果・場所・経緯）は、`start({ feedback, codeFindings })` で渡す（調べるのはエンジニアか、ツールを持つ別のエージェント）。PM は今の動きをその事実からだけ書き、依頼と食い違う点を未確定事項にする（[ADR-0005](docs/adr/0005-code-findings.md)、調べ方は [docs/code-research.md](docs/code-research.md)）。ツールを持つエージェントを任意のポート（`CodeResearchPort`）として渡すと、コアが Intake の後・PM の前に1回だけ呼んで事実を埋める（[ADR-0011](docs/adr/0011-code-research-port.md)）。
 

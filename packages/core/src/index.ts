@@ -1,6 +1,7 @@
 export {
   createReqPmAgent,
   DEFAULT_MAX_HUMAN_GATES,
+  deferHumanGates,
   type GateTimeoutConfig,
   type ReqPmAgent,
   type ReqPmConfig,

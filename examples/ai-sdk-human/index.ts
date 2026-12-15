@@ -3,10 +3,14 @@ import { createInterface } from 'node:readline'
 import { anthropic } from '@ai-sdk/anthropic'
 import {
   createReqPmAgent,
+  deferHumanGates,
+  type FeedbackInputInit,
   formatSpecMarkdown,
+  type GateEvidence,
+  gateEvidence,
   type HumanDecisionInit,
   type HumanGate,
-  type HumanGateHandler,
+  type RunSnapshot,
 } from '@wasao/kuroko'
 import { type AiSdkLanguageModel, createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'
 import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
@@ -37,12 +41,25 @@ const ask = async (prompt: string): Promise<string | undefined> => {
 
 const decidedBy = process.env.USER ?? 'example-human'
 
-function showGate(gate: HumanGate, quotes: Map<string, string>): void {
+const evidenceText = (evidence: GateEvidence): string => {
+  switch (evidence.kind) {
+    case 'fact':
+      return evidence.quotes.join(' / ')
+    case 'code_finding':
+      return `${evidence.condition} (${evidence.location})`
+    case 'ticket':
+      return evidence.title
+    case 'not_found':
+      return '(not in this run)'
+  }
+}
+
+function showGate(gate: HumanGate, run: RunSnapshot): void {
   console.error(`\n? ${gate.title} [${gate.kind}${gate.blocking ? '' : ', non-blocking'}]`)
   console.error(`  ${gate.contextSummary.replaceAll('\n', '\n  ')}`)
   console.error(`\n  ${gate.question}`)
-  for (const factId of gate.evidence) {
-    console.error(`    - ${factId}: ${quotes.get(factId) ?? '(no quote)'}`)
+  for (const evidence of gateEvidence(gate, run)) {
+    console.error(`    - ${evidence.id}: ${evidenceText(evidence)}`)
   }
   gate.options.forEach((option, index) => {
     const mark = option.recommended ? ' (recommended)' : ''
@@ -52,26 +69,29 @@ function showGate(gate: HumanGate, quotes: Map<string, string>): void {
   console.error('  s) decide later (the run stays awaiting_human)')
 }
 
-const askPerson: HumanGateHandler = async (gate, ctx) => {
-  const snapshot = await agent.getRun(ctx.runId)
-  const quotes = new Map(
-    (snapshot.triage?.facts ?? []).map((fact) => [fact.id, fact.evidence[0]?.quote ?? '']),
-  )
-  showGate(gate, quotes)
+async function decide(gate: HumanGate): Promise<HumanDecisionInit | undefined> {
   for (;;) {
     const answer = await ask('> ')
     if (answer === undefined || answer === 's') return undefined
     if (answer === 'o') {
       const reply = await ask('your answer: ')
       if (!reply) return undefined
-      return { type: 'answer', text: reply, decidedBy } satisfies HumanDecisionInit
+      return { type: 'answer', text: reply, decidedBy }
     }
     const option = gate.options[Number(answer) - 1]
-    if (option) {
-      console.error(`✔ decided: ${option.label}`)
-      return { type: 'choose', optionId: option.id, decidedBy }
+    if (!option) {
+      console.error(`  choose 1-${gate.options.length}, o or s`)
+      continue
     }
-    console.error(`  choose 1-${gate.options.length}, o or s`)
+    const typed = option.input ? await ask(`"${option.label}" (${option.input}): `) : ''
+    if (typed === undefined && option.input === 'required') return undefined
+    const comment = typed ?? ''
+    if (!comment && option.input === 'required') {
+      console.error(`  "${option.label}" needs some text`)
+      continue
+    }
+    console.error(`✔ decided: ${option.label}`)
+    return { type: 'choose', optionId: option.id, ...(comment && { comment }), decidedBy }
   }
 }
 
@@ -81,10 +101,18 @@ const agent = createReqPmAgent({
     ...(!useMock && { providerOptions: { anthropic: { thinking: { type: 'disabled' } } } }),
   }),
   store: inMemoryStore(),
-  onHumanGate: askPerson,
+  onHumanGate: deferHumanGates(),
 })
 
-const run = await agent.start({ feedback: { source: { kind: 'support_ticket' }, text } })
+const feedback: FeedbackInputInit = { source: { kind: 'support_ticket' }, text }
+
+let run = await agent.start({ feedback })
+while (run.status === 'awaiting_human') {
+  showGate(run.gate, await agent.getRun(run.runId))
+  const decision = await decide(run.gate)
+  if (!decision) break
+  run = await agent.resume({ runId: run.runId, gateId: run.gate.id, decision, feedback })
+}
 terminal.close()
 
 switch (run.status) {
@@ -95,7 +123,7 @@ switch (run.status) {
   case 'awaiting_human':
     console.error(`■ waiting for a decision: run ${run.runId}, gate ${run.gate.id}`)
     console.error(
-      '  Resume later with agent.resume({ runId, gateId, decision }) and a persistent RunStore.',
+      '  Resume later with agent.resume({ runId, gateId, decision, feedback }) and a persistent RunStore.',
     )
     process.exitCode = 3
     break

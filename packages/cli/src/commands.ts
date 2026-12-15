@@ -152,12 +152,21 @@ async function openPipeline(
 }
 
 const DECISION_PLACEHOLDER = '{"type":"choose","optionId":"<選択肢の ID>"}'
+const DECISION_WITH_COMMENT_PLACEHOLDER =
+  '{"type":"choose","optionId":"<選択肢の ID>","comment":"<内容>"}'
 const ANSWER_PLACEHOLDER = '{"type":"answer","text":"<回答>"}'
 
 async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate) {
   const { agent, ui, values, storeDir } = pipeline
   const run = await agent.getRun(runId)
   const input = str(values, 'in')
+  const needsComment = gate.options.some((option) => option.input === 'required')
+  const decisionPlaceholder =
+    gate.options.length === 0
+      ? ANSWER_PLACEHOLDER
+      : needsComment
+        ? DECISION_WITH_COMMENT_PLACEHOLDER
+        : DECISION_PLACEHOLDER
   const carried = (['format', 'out', 'rubric', 'max-gates', 'model'] as const).flatMap((name) => {
     const value = str(values, name)
     return value === undefined ? [] : [`--${name} ${shellQuote(value)}`]
@@ -166,7 +175,7 @@ async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate
     'kuroko resume',
     `--run ${shellQuote(runId)}`,
     `--gate ${shellQuote(gate.id)}`,
-    `--decision ${shellQuote(gate.options.length > 0 ? DECISION_PLACEHOLDER : ANSWER_PLACEHOLDER)}`,
+    `--decision ${shellQuote(decisionPlaceholder)}`,
     `--store ${shellQuote(storeDir)}`,
     ...(run.status === 'needs_input'
       ? [`--in ${input && input !== '-' ? shellQuote(input) : '<元のフィードバックのファイル>'}`]
@@ -184,12 +193,15 @@ async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate
   ui.line(`  質問: ${gate.question}`)
   for (const option of gate.options) {
     ui.line(
-      `  - ${option.id}: ${option.label} — ${option.consequences}${option.recommended ? '（推奨）' : ''}`,
+      `  - ${option.id}: ${option.label} — ${option.consequences}${option.recommended ? '（推奨）' : ''}${option.input === 'required' ? '（comment が必要）' : ''}`,
     )
   }
   ui.line(`  run を保存しました: ${storeDir}`)
+  const choose = needsComment
+    ? '{"type":"choose","optionId":"...","comment":"..."}'
+    : '{"type":"choose","optionId":"..."}'
   ui.line(
-    '  再開するには（--decision は {"type":"choose","optionId":"..."} / {"type":"answer","text":"..."} / {"type":"reject","reason":"..."}）:',
+    `  再開するには（--decision は ${choose} / {"type":"answer","text":"..."} / {"type":"reject","reason":"..."}）:`,
   )
   ui.line(`    ${command}`)
   if (confirmation) {

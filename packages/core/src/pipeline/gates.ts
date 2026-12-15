@@ -505,6 +505,7 @@ const approveRevise = (
     label: m.revise,
     consequences: revise.consequences,
     recommended: recommend === 'revise',
+    input: 'optional',
   },
 ]
 
@@ -646,6 +647,7 @@ export const reviewGate = ({
           label: m.requesterRevise,
           consequences: m.requesterReviseConsequences,
           recommended: false,
+          input: 'required',
         },
       ],
       evidence,
@@ -792,6 +794,9 @@ export const checkGateQuality = (gate: GateCandidate): string[] => {
   for (const option of gate.options) {
     if (option.consequences.trim() === '') {
       problems.push(`option ${option.id} has no consequences`)
+    }
+    if (option.recommended && option.input === 'required') {
+      problems.push(`option ${option.id} needs a comment, so it must not be recommended`)
     }
   }
   if (gate.kind === 'risk' && gate.defaultOnTimeout) {

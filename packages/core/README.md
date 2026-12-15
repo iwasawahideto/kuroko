@@ -48,17 +48,9 @@ const run = await agent.start({
 if (run.status === 'completed') {
   console.log(formatSpecMarkdown(run.spec)) // 型付き Spec を人間向けに整形
 }
-
-if (run.status === 'awaiting_human') {
-  // 人間の判断待ち。決まったら resume() で続ける（別プロセスから再開するなら永続化する RunStore を使う）
-  const resumed = await agent.resume({
-    runId: run.runId,
-    gateId: run.gate.id,
-    decision: { type: 'choose', optionId: 'revise', comment: '対象を管理者に限定', decidedBy: 'pm-1' },
-  })
-  console.log(resumed.status)
-}
 ```
+
+ハンドラはその場で決定を返すか、`undefined` を返して保留します（`start()` は `awaiting_human` を返します）。決定を後から `resume()` で渡す組み方は「[外部の画面から決める](#外部の画面から決める)」を参照してください。
 
 モデルへ送る前に、既定の `Redactor`（`createDefaultRedactor()`）でメールアドレス・電話番号・カード番号・住所らしき文字列を伏せます。保存・ログには伏せた後の文面から作ったものだけが残ります（人間の決定の本文などの例外は [docs/architecture.md §10.1](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#101-何がどこへ送られるか)）。氏名は伏せないため、必要なら独自の `Redactor` を渡します（[§10.2](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。マスクしない場合は `redactor: false` を渡します。
 
@@ -76,6 +68,8 @@ if (run.status === 'awaiting_human') {
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す。`options.codeFindings` に `values` を持つコードの事実を渡すと、判定表（`decisionTable`）が `relevant` の事実の値の組み合わせをすべて覆っているかも検査する（判定表のない Spec は、`relevant` の事実があっても warning の `DECISION_TABLE_MISSING` だけ） |
 | `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options`（`FormatSpecMarkdownOptions`）の `language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない（禁止事項（`prohibitions`）は制約の後に「禁止事項 / Must not」の節として出し、`undefined` か空なら出さない）。場面ごとの見え方（`scenarios`）があれば題の直後に「場面ごとの見え方 / What each person sees」の表として出し、判定表（`decisionTable`）は最後に「付録: 判定表 / Appendix: decision table」の表として出す（どちらもなければ今までと同じ出力）。表のセルの `\` と `|` はエスケープする。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
 | `formatRequesterConfirmation(spec, options?)` | 起票者（ビジネス側）に送る確認の文面を Markdown で作る。場面ごとの見え方の表（行の番号・誰が・どの場面で・今・変更後。変えない行は「変えない」）と、推す案（仮）で埋めた前提（`proposal` を持ち `needsConfirmation` が `true` の `Assumption`）ごとの問い・推す案・ほかの案と作る重さを出し、「推す案でよければ OK とだけ返してください。違う場面があれば行の番号で教えてください。」で結ぶ。ID・ファイルの場所・コードの識別子は出さない。`options`（`FormatRequesterConfirmationOptions`）の `language` は `formatSpecMarkdown` と同じ。表のセルは `formatSpecMarkdown` と同じくエスケープする |
+| `deferHumanGates()` | すべてのゲートを保留する `HumanGateHandler`。決定を後から `resume()` で渡すときに `onHumanGate` に渡す（[外部の画面から決める](#外部の画面から決める)） |
+| `gateEvidence(gate, run)` | ゲートの根拠（`evidence` の ID）を、run の事実の引用・コードの事実・関連チケットに引き直して `GateEvidence[]` で返す（[外部の画面から決める](#外部の画面から決める)） |
 | `isRequesterGate(gate)` | 起票者への確認のゲート（選択肢に `REVISE_ROWS_OPTION_ID` がある）かどうか。CLI などがゲートと一緒に `formatRequesterConfirmation` の文面を出すのに使う |
 | `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない。`prohibitions` / `decisionTable` / `scenarios` のない Spec ではキー自体を出さない |
 | `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent` と `scoreSpec` / `runDataset` は `redactor` を指定しなければこれを既定で使う（適用範囲は「使い方」の末尾） |
@@ -118,6 +112,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `ReqPmConfig` / `ReqPmAgent` | `createReqPmAgent` の設定とエージェント |
 | `StartInput` | `start()` の入力（`feedback` / `codeFindings?` / `signal?`） |
 | `ResumeInput` | `resume()` の入力（`runId` / `gateId` / `decision` / `feedback?` / `signal?`） |
+| `GateEvidence` | `gateEvidence()` が返す根拠の1件。`kind` は `fact` / `code_finding` / `ticket` / `not_found` |
 | `GateTimeoutConfig` | `ReqPmConfig.gateTimeout` の型（`afterMs` / `defaultOnTimeout?: 'recommended'`） |
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
@@ -163,7 +158,7 @@ try {
 
 停止条件（方針が分かれている、blocking な未確定事項がある、課金・認証・個人情報・不可逆操作に関わる、要件が矛盾する、原文にない重要な前提がある、既存の挙動や互換性に触れる、Critic の重大な指摘が2周で解消しない、Intake の確からしさが低い、など）に当たると、ゲートを作って `onHumanGate` を呼びます。ゲートは選択肢が2〜4件（`missing_info` は0件の自由回答もある）、全選択肢に `consequences`（選ぶと何が変わるか）、推奨は最大1件です。数値目標がないだけのときは non-blocking のゲート（推奨は「目標値なしで確定」）を1回だけ開き、`onHumanGate` がなければ開かずに確定します。
 
-`start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。Critic が出した、見え方は変わるがもっと小さく作れる案（`CritiqueFinding.alternative`）は、このゲートの文面に「ほかの案」として出ます（[docs/adr/0008-lighter-spec.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0008-lighter-spec.md)）。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
+`start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`。`input: 'required'` で、選ぶときは直し方の `comment` が要る）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。Critic が出した、見え方は変わるがもっと小さく作れる案（`CritiqueFinding.alternative`）は、このゲートの文面に「ほかの案」として出ます（[docs/adr/0008-lighter-spec.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0008-lighter-spec.md)）。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
 
 `ticketSearch`（`TicketSearchPort`）を渡すと、Intake の後に関連チケットを探し、PM は重複（`duplicate`。依頼と同じことを求める元のチケット）と関連（`related`）を `Spec.relatedTickets` に理由つきで載せます。検索で見つからなかったチケットの ID は `TICKET_UNKNOWN`（error）です。渡さなければ従来と同じ動きです（[docs/adr/0009-intake-triage.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0009-intake-triage.md)）。
 
@@ -208,9 +203,55 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 
 - `getRun()` の `status` が `needs_input` のとき（Intake の段階のゲートに `answer` を返すとき）は `feedback` が必須です。使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使います
 - **冪等**: 同じ `gateId` に同じ決定（`decidedBy` は比べない）を何度送っても1回だけ適用し、2回目以降は現在の結果を返します。適用済みのゲートに異なる決定を送る・`cancelled` / `failed` の run に送る・別の呼び出しが同じゲートの決定を適用している途中に送ると `KurokoError('version_conflict')` です（`getRun()` で読み直してください。適用していたプロセスが落ちて途中の状態に残った run は `cancel()` で片づけます）
-- 新しいゲートが開けば `onHumanGate` をもう一度呼びます。`onHumanGate` を指定していない場合は `failed`（`no_human_gate_handler`）になるので、決定を後から `resume()` で渡す使い方では `onHumanGate: async () => undefined`（常に保留）を指定してください
+- 新しいゲートが開けば `onHumanGate` をもう一度呼びます。`onHumanGate` を指定していない場合は `failed`（`no_human_gate_handler`）になるので、決定を後から `resume()` で渡す使い方では `onHumanGate: deferHumanGates()`（常に保留）を指定してください
 - 決定は `RunSnapshot.decisions` と `gate_decided` イベントに「誰が（`decidedBy`）・いつ（`decidedAt`）・どれを（`optionId`）・なぜ（`comment` / `text`）」として残り、ゲートの内容（根拠の事実 ID を含む）は `gate_opened` イベントに残ります
 - プロセスを跨いで再開するには、永続化する `RunStore`（`createFileRunStore()` など）を渡してください（`inMemoryStore()` はプロセス内だけです）
+
+#### 外部の画面から決める
+
+Slack のボタンや Web のフォームなど、ゲートを外部の画面で見せて後から決める場合の組み方です。受け付けたときに原文を保存し、ゲートを画面に出し、人が決めたら原文を添えて `resume()` を呼びます（[docs/adr/0013-external-gate-ui.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0013-external-gate-ui.md)）。
+
+```ts
+import { createReqPmAgent, deferHumanGates, gateEvidence } from '@wasao/kuroko'
+
+const agent = createReqPmAgent({ model, store, onHumanGate: deferHumanGates() })
+
+const run = await agent.start({ feedback })
+await feedbacks.save(run.runId, feedback) // 原文は kuroko が保存しないので、アプリが持つ
+
+if (run.status === 'awaiting_human') {
+  const snapshot = await agent.getRun(run.runId)
+  render({
+    gate: run.gate, // title / contextSummary / question / options（label・consequences・recommended・input）
+    evidence: gateEvidence(run.gate, snapshot), // 根拠の引用・コードの事実・関連チケット
+  })
+}
+
+const result = await agent.resume({
+  runId,
+  gateId,
+  decision: { type: 'choose', optionId, comment, decidedBy: userId },
+  feedback: await feedbacks.load(runId),
+})
+```
+
+- `deferHumanGates()` はすべてのゲートを保留し、`start()` / `resume()` はゲートで `awaiting_human` を返します。ハンドラを渡していれば（`deferHumanGates()` に限らず）、数値目標がないだけの non-blocking のゲートと、仕様を作らずに片付くかの確認のゲートも開きます。`onHumanGate` を指定しない場合だけ、それぞれ開かずに確定・聞かずに進みます
+- 入力欄は選択肢の ID ではなく `input` で出し分けます。ゲートが増えても利用側の分岐は要りません
+
+  | `input` | 画面 | `choose` |
+  |---|---|---|
+  | `'required'`（「行の番号で直す」） | `comment` の入力欄を出し、空では送らせない | `comment` が空（空白だけを含む）なら `KurokoError('invalid_human_decision')`。何も記録しない |
+  | `'optional'`（「差し戻して作り直す」） | `comment` の入力欄を出す（空でもよい） | `comment` は PM に渡す |
+  | なし | 入力欄は要らない | — |
+
+  アップグレード前に開いたゲートには `input` がなく、コアも `comment` を確かめません
+- 選択肢のほかに、どのゲートにも自由記述の `answer` と `reject` を送れます。選択肢が 0 件のゲート（`missing_info`）には `answer` で答えます
+- 根拠は `gateEvidence(gate, run)` で引きます。ゲートの `evidence` は ID だけなので、`getRun()` の run から、顧客の事実は原文の引用、コードの事実は条件と場所、関連チケットはタイトルに引き直します
+- 起票者への確認のゲート（`isRequesterGate(gate)`）では、`formatRequesterConfirmation(snapshot.specDraft)` の文面も見せます
+- **原文はアプリが持ちます**。kuroko は原文を保存しません（保存するのはハッシュ `inputHash` だけ。[docs/architecture.md §10.1](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#101-何がどこへ送られるか)）。`start()` に渡した `feedback` を run ID と結びつけて保存し、`resume()` のたびに渡してください（どのゲートでも渡してよく、ハッシュが一致しなければ `invalid_input`）。保存した原文をいつまで持つか・いつ消すかはアプリの方針で決めます。渡さないと、次のようになります
+  - Intake の段階のゲート（`getRun()` の `status` が `needs_input`）への `answer`: `KurokoError('invalid_input')` で、何も記録しません。ゲートは開いたままなので、原文を添えて送り直せます
+  - それ以外のゲート: 進みますが、PM の事後検証と確定時の数値の出どころの照合が、原文ではなく Triage の事実の引用に対して行われます。原文にあっても引用に入っていない数値は出どころなし（`NUMBER_UNSOURCED` / `METRIC_UNSOURCED`）になり、PM の作り直しや warning が増えることがあります
+- 古い画面から、ほかの人がすでに決めたゲートに送ると `KurokoError('version_conflict')` です。`getRun()` で読み直して、今のゲート（`snapshot.gate`）を出し直してください
 
 #### 回答期限（fail-closed）
 

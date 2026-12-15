@@ -2,7 +2,7 @@
   "name": "kuroko-example-ai-sdk-human",
   "version": "0.0.0",
   "private": true,
-  "description": "@wasao/kuroko + Vercel AI SDK: turn feedback into a Spec, with a person deciding each human gate in the terminal",
+  "description": "@wasao/kuroko + Vercel AI SDK: turn feedback into a Spec, deferring each human gate and resuming with the decision a person makes in the terminal",
   "type": "module",
   "engines": {
     "node": ">=26"
