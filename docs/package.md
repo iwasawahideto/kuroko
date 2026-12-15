@@ -219,7 +219,7 @@ kuroko/                  private（ワークスペースルート）
 - `postinstall` などの install 時スクリプトは**持たない**
 - ルートからのビルドは core → cli の順（`npm run build --workspaces` は定義順に実行されるため、`packages` の並びを core, cli にする）
 - cli は `@wasao/kuroko` を利用者と同じく `exports` 経由で core の `dist` から解決する（tsconfig の `paths` や Vitest の alias で core の `src` を直接見ない）。そのため `build` を `typecheck` / `test` より先に実行する
-- テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（ビルド済みの `dist/index.js` を子プロセス（`spawnSync`）で実行し、標準入出力と終了コードを検証する。ファイル Store だけは `src` を直接テストする）。tarball に入った CLI の bin を動かす確認は `package-smoke` が担う
+- テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（ビルド済みの `dist/index.js` を子プロセス（`spawnSync`）で実行し、標準入出力と終了コードを検証する）。tarball に入った CLI の bin を動かす確認は `package-smoke` が担う
 
 ---
 
