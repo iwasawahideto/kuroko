@@ -1,6 +1,6 @@
 import type { CodeFindingInit, TriageResult } from '../contracts'
 
-/** 原文・source・meta は渡さない。triage は Redactor を通した原文から作ったもの */
+/** 原文・source・meta は渡さない。triage は Redactor を通した原文から作ったものの複製で、書き換えても run には影響しない */
 export interface CodeResearchQuery {
   runId: string
   triage: TriageResult

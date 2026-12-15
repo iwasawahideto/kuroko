@@ -550,7 +550,7 @@ export function createRunner(deps: RunnerDeps) {
     try {
       returned = await research.research({
         runId: rec.snapshot.id,
-        triage,
+        triage: structuredClone(triage),
         ...(ctx.signal && { signal: ctx.signal }),
       })
     } catch (error) {
@@ -585,7 +585,11 @@ export function createRunner(deps: RunnerDeps) {
     await rec.event('stage_started', { stage: 'ticket_search' })
     let returned: unknown
     try {
-      returned = await search.search({ triage, source, ...(ctx.signal && { signal: ctx.signal }) })
+      returned = await search.search({
+        triage: structuredClone(triage),
+        source: structuredClone(source),
+        ...(ctx.signal && { signal: ctx.signal }),
+      })
     } catch (error) {
       ctx.signal?.throwIfAborted()
       logger?.warn('ticket search failed; drafting without related tickets', {

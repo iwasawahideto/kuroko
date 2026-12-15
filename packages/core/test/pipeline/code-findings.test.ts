@@ -308,6 +308,19 @@ describe('start(): the code research port', () => {
     expect(run?.status).toBe('drafting')
   })
 
+  it('passes a copy of the triage, so the port cannot change the run', async () => {
+    const research = vi.fn<CodeResearchPort['research']>(async ({ triage }) => {
+      triage.facts.length = 0
+      return codeFindings()
+    })
+    const { agent } = setup([intakeOf('synthetic-01'), pmCiting(['K1']), noFindings()], {
+      codeResearch: { research },
+    })
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+    const run = await agent.getRun(result.runId)
+    expect(run.triage?.facts.map((fact) => fact.id)).toEqual(['F1', 'F2', 'F3'])
+  })
+
   it('stops with the abort reason when aborted during the research', async () => {
     const controller = new AbortController()
     const research = vi.fn<CodeResearchPort['research']>(async ({ signal }) => {
