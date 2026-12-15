@@ -165,6 +165,7 @@ const ITEM_LISTS = [
   'scenarios',
   'acceptanceCriteria',
   'outOfScope',
+  'handoffs',
   'constraints',
   'prohibitions',
   'priorityRules',

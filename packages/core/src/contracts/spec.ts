@@ -116,6 +116,14 @@ export const OutOfScope = z.object({
 })
 export type OutOfScope = z.infer<typeof OutOfScope>
 
+export const Handoff = z.object({
+  id: z.string(),
+  statement: z.string(),
+  /** 渡す先（チーム・役割・別のチケットなど）。事実に名前がなければ書かない */
+  owner: z.string().optional(),
+})
+export type Handoff = z.infer<typeof Handoff>
+
 export const Constraint = z.object({
   id: z.string(),
   statement: z.string(),
@@ -264,6 +272,8 @@ const specShape = {
   scenarios: z.array(Scenario).optional(),
   acceptanceCriteria: z.array(AcceptanceCriterion).min(1),
   outOfScope: z.array(OutOfScope).min(1),
+  /** プロダクトの外の作業（記事・ヘルプ・運用・文書など）。完了条件には入れず、ここで渡す。古いデータでは undefined。読み手は `?? []` で扱う */
+  handoffs: z.array(Handoff).optional(),
   constraints: z.array(Constraint).default([]),
   /** 禁止事項のない Spec や古いデータでは undefined。読み手は `?? []` で扱う */
   prohibitions: z.array(Prohibition).optional(),

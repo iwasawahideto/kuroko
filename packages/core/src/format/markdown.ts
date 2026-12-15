@@ -36,6 +36,7 @@ type Labels = {
   evidence: string
   codeEvidence: string
   outOfScope: string
+  handoffs: string
   reason: string
   constraints: string
   constraintKinds: Record<Constraint['kind'], string>
@@ -99,6 +100,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     evidence: '根拠',
     codeEvidence: 'コードの事実',
     outOfScope: '非対象',
+    handoffs: '担当の分かれ',
     reason: '理由',
     constraints: '制約',
     constraintKinds: { technical: '技術', business: 'ビジネス', legal: '法務', design: 'デザイン' },
@@ -165,6 +167,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     evidence: 'Evidence',
     codeEvidence: 'Code findings',
     outOfScope: 'Out of scope',
+    handoffs: 'Handoffs',
     reason: 'reason',
     constraints: 'Constraints',
     constraintKinds: {
@@ -312,6 +315,13 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       spec.outOfScope.map(
         (oos) =>
           `- **${inline(oos.id)}** ${inline(oos.statement)}${paren(`${l.reason}: ${inline(oos.reason)}`)}`,
+      ),
+    ),
+    ...section(
+      l.handoffs,
+      (spec.handoffs ?? []).map(
+        (h) =>
+          `- **${inline(h.id)}** ${inline(h.statement)}${h.owner ? paren(`${l.owner}: ${inline(h.owner)}`) : ''}`,
       ),
     ),
     ...section(

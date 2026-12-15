@@ -17,7 +17,7 @@ import {
 } from '../boundary'
 import { codeFindingsSection, ticketsSection, triageForPrompt } from '../pm/prompts'
 
-export const CRITIC_PROMPT_VERSION = 'critic-v5'
+export const CRITIC_PROMPT_VERSION = 'critic-v6'
 export const CRITIC_TEMPERATURE = 0
 export const CRITIC_MAX_OUTPUT_TOKENS = 4_096
 
@@ -28,7 +28,7 @@ Check these aspects and use exactly these severities:
 - unverifiable (high): a "then" that cannot be observed, such as "easy to use" or "fast"
 - unsupported (high): a factIds reference to a fact that does not exist, or a claim that the facts do not support
 - missing (medium): no behavior for errors, empty states, permissions or migration of existing data where the change needs it
-- scope_creep (medium): features beyond what the customer asked for, or a decision on how to build the change, such as how to split it into components, the names of new values or functions, sizes such as pixel margins, or which parts or libraries to use. The spec decides only what people will see (who, in which situation, and what they see); how to build it is left to the engineers. Naming an existing screen, API or value that the change depends on is not deciding how to build it
+- scope_creep (medium): features beyond what the customer asked for, or a decision on how to build the change, such as how to split it into components, the names of new values or functions, sizes such as pixel margins, or which parts or libraries to use. The spec decides only what people will see (who, in which situation, and what they see); how to build it is left to the engineers. Naming an existing screen, API or value that the change depends on is not deciding how to build it. It also covers work people do outside the product, such as writing articles, help pages or documents, or operational work, in the goals, scenarios or acceptance criteria; that work belongs in handoffs
 - terminology (low): undefined jargon or internal terms
 
 Rules:

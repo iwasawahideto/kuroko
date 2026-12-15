@@ -8,7 +8,7 @@ const tag = (prefix: string) => `${prefix}_${'ab'.repeat(6)}`
 
 describe('pm prompts', () => {
   it('pins the prompt version and the system prompt', () => {
-    expect(PM_PROMPT_VERSION).toBe('pm-v5')
+    expect(PM_PROMPT_VERSION).toBe('pm-v6')
     expect(PM_SYSTEM_PROMPT).toMatchSnapshot()
   })
 

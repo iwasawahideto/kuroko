@@ -96,6 +96,10 @@ const textFields = (spec: SpecDraft): [string, Path][] => [
     [oos.statement, ['outOfScope', i, 'statement']],
     [oos.reason, ['outOfScope', i, 'reason']],
   ]),
+  ...(spec.handoffs ?? []).flatMap((h, i): [string, Path][] => [
+    [h.statement, ['handoffs', i, 'statement']],
+    [h.owner ?? '', ['handoffs', i, 'owner']],
+  ]),
   ...spec.constraints.map((c, i): [string, Path] => [c.statement, ['constraints', i, 'statement']]),
   ...(spec.prohibitions ?? []).flatMap((p, i): [string, Path][] => [
     [p.statement, ['prohibitions', i, 'statement']],

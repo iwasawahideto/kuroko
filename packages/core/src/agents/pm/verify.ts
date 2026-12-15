@@ -113,6 +113,10 @@ const shortTexts = (draft: SpecDraft): [string, Path][] => [
     [o.statement, ['outOfScope', i, 'statement']],
     [o.reason, ['outOfScope', i, 'reason']],
   ]),
+  ...(draft.handoffs ?? []).flatMap((h, i): [string, Path][] => [
+    [h.statement, ['handoffs', i, 'statement']],
+    ...(h.owner ? ([[h.owner, ['handoffs', i, 'owner']]] as [string, Path][]) : []),
+  ]),
   ...draft.constraints.map((c, i): [string, Path] => [
     c.statement,
     ['constraints', i, 'statement'],

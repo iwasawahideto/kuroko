@@ -457,6 +457,17 @@ describe('draftSpec: checks after generation', () => {
     ])
   })
 
+  it('requires short handoffs', async () => {
+    const long = 'あ'.repeat(PM_MAX_SHORT_TEXT_LENGTH + 1)
+    const tooLong = respond({ handoffs: [{ id: 'HO-1', statement: long, owner: long }] })
+    const { outcome } = await run([tooLong, tooLong])
+    if (outcome.kind !== 'rejected') throw new Error(outcome.kind)
+    expect(outcome.issues.map((i) => [i.code, i.path])).toEqual([
+      ['TEXT_TOO_LONG', ['handoffs', 0, 'statement']],
+      ['TEXT_TOO_LONG', ['handoffs', 0, 'owner']],
+    ])
+  })
+
   it('rejects an inferred assumption that does not ask for confirmation', async () => {
     const unmarked = respond({
       assumptions: [{ ...pmOutput().assumptions[0], needsConfirmation: false } as never],
