@@ -49,7 +49,7 @@ interface CodeResearchPort { research(query: CodeResearchQuery): Promise<CodeFin
 | `KurokoError('model_unavailable')` を投げた | `failed`（`model_unavailable`）。`detail` は `code research failed: <message>` |
 | `KurokoError('invalid_model_output')` を投げた | `failed`（`invalid_model_output`）。`detail` は同上 |
 | 返した値が、`Redactor` を通した後の形で `CodeFindings` として不正（ID の重複・`alsoUsedAt.findingId` の参照先がない・伏せ字で必須の文字列が空になったなどを含む） | `failed`（`invalid_model_output`）。`detail` に Zod の issue |
-| それ以外の例外（ほかの `code` の `KurokoError` を含む） | そのまま投げる。run は `drafting` のまま残る（`ModelPort` の認証エラーなどと同じ） |
+| それ以外の例外（ほかの `code` の `KurokoError` を含む） | そのまま投げる。run は `drafting` のまま残る（`ModelPort` の、`KurokoError` でない例外と同じ） |
 | 中断（`signal`） | 中断理由を投げる。run は `drafting` のまま残る |
 
 いずれも、関連チケットの検索と PM は呼ばない。`run_failed` の前に `stage_completed` は残さない（Intake や PM の失敗と同じく、`stage_started` の後に `run_failed` が続く）。
