@@ -75,6 +75,7 @@ if (run.status === 'awaiting_human') {
 | `validateSpec(input, options?)` | スキーマ検証と SpecLint（finalize 相当）をまとめて行い、`{ ok: true, spec }` か `{ ok: false, issues }` を返す |
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す。`options.codeFindings` に `values` を持つコードの事実を渡すと、判定表（`decisionTable`）が `relevant` の事実の値の組み合わせをすべて覆っているかも検査する（判定表のない Spec は、`relevant` の事実があっても warning の `DECISION_TABLE_MISSING` だけ） |
 | `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options`（`FormatSpecMarkdownOptions`）の `language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない（禁止事項（`prohibitions`）は制約の後に「禁止事項 / Must not」の節として出し、`undefined` か空なら出さない）。場面ごとの見え方（`scenarios`）があれば題の直後に「場面ごとの見え方 / What each person sees」の表として出し、判定表（`decisionTable`）は最後に「付録: 判定表 / Appendix: decision table」の表として出す（どちらもなければ今までと同じ出力）。表のセルの `\` と `|` はエスケープする。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
+| `formatRequesterConfirmation(spec, options?)` | 起票者（ビジネス側）に送る確認の文面を Markdown で作る。場面ごとの見え方の表（行の番号・誰が・どの場面で・今・変更後。変えない行は「変えない」）と、推す案（仮）で埋めた前提（`proposal` を持ち `needsConfirmation` が `true` の `Assumption`）ごとの問い・推す案・ほかの案と作る重さを出し、「推す案でよければ OK とだけ返してください。違う場面があれば行の番号で教えてください。」で結ぶ。ID・ファイルの場所・コードの識別子は出さない。`options`（`FormatRequesterConfirmationOptions`）の `language` は `formatSpecMarkdown` と同じ。表のセルは `formatSpecMarkdown` と同じくエスケープする |
 | `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない。`prohibitions` / `decisionTable` / `scenarios` のない Spec ではキー自体を出さない |
 | `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent` と `scoreSpec` / `runDataset` は `redactor` を指定しなければこれを既定で使う（適用範囲は「使い方」の末尾） |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_input` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `run_not_found` / `version_conflict` |
@@ -96,7 +97,7 @@ if (run.status === 'awaiting_human') {
 |---|---|
 | 入力 | `FeedbackInput`, `FeedbackSource`, `FeedbackSourceKind`, `FeedbackAttachment`, `StoredFeedbackInput` |
 | Intake / Triage | `TriageResult`, `Fact`, `Evidence`, `Problem`, `Unknown`, `ExpectedOutcome`, `RequestedSolution` |
-| Spec | `Spec`, `SpecDraft`, `AcceptanceCriterion`, `AcceptanceMetric`, `OutOfScope`, `Constraint`, `Prohibition`, `PriorityRule`, `Assumption`, `Goal`, `OpenQuestion`, `Risk`, `TestPlanItem`, `Traceability`, `SpecProvenance`, `DecisionRow`, `DecisionCondition`, `Scenario` |
+| Spec | `Spec`, `SpecDraft`, `AcceptanceCriterion`, `AcceptanceMetric`, `OutOfScope`, `Constraint`, `Prohibition`, `PriorityRule`, `Assumption`, `Goal`, `OpenQuestion`, `Risk`, `TestPlanItem`, `Traceability`, `SpecProvenance`, `DecisionRow`, `DecisionCondition`, `Scenario`, `AssumptionProposal`, `ProposalAlternative` |
 | Spec Critic | `CritiqueReport`, `CritiqueFinding` |
 | 人間ゲート | `HumanGate`, `HumanGateKind`, `HumanGateOption`, `HumanDecision`, `DecisionRecord` |
 | 評価 | `Rubric`, `RubricDimension`, `RubricAnchor`, `RubricAnchorScore`, `EvalScore`, `DimensionScore`, `DeterministicChecks` |

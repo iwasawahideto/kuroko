@@ -1,4 +1,5 @@
 import {
+  type Assumption,
   type CodeFinding,
   CodeFindings,
   type EvalScore,
@@ -162,3 +163,69 @@ export const evalScore = (): EvalScore => ({
 })
 
 export const runSnapshot = (): RunSnapshot => createRunSnapshot()
+
+export const provisionalAnswer = (): Assumption => ({
+  id: 'A2',
+  statement: '文字コードを指定済みの組織の書き出しは今のままにする',
+  source: 'inferred',
+  riskIfWrong: 'medium',
+  needsConfirmation: true,
+  codeFindingIds: ['K1'],
+  proposal: {
+    question: '文字コードを指定済みの組織の書き出しも変えますか？',
+    effort: '今の書き出しのまま。作り足しはない',
+    alternatives: [
+      {
+        statement: '文字コードを指定済みの組織も Excel で開ける形に変える',
+        effort: '文字コードの設定を変えるので、同じ設定を使う取り込みにも効く',
+        codeFindingIds: ['K1'],
+      },
+    ],
+  },
+})
+
+export const requesterSpec = (): Spec => {
+  const base = spec()
+  return {
+    ...base,
+    decisionTable: [
+      {
+        id: 'DT-1',
+        conditions: [{ codeFindingId: 'K1', value: "'shift_jis'" }],
+        current: 'Shift_JIS で書き出す',
+        changed: false,
+      },
+      {
+        id: 'DT-2',
+        conditions: [{ codeFindingId: 'K1', value: "'utf-8'" }],
+        current: 'BOM なしの UTF-8 で書き出す',
+        changed: true,
+        after: 'BOM 付きの UTF-8 で書き出す',
+      },
+    ],
+    scenarios: [
+      {
+        id: 'SC-1',
+        who: '文字コードを指定していない組織の経理担当',
+        situation: '書き出した CSV を Excel で開く',
+        now: '日本語が文字化けする',
+        after: '日本語がそのまま読める',
+        decisionRowIds: ['DT-2'],
+      },
+      {
+        id: 'SC-2',
+        who: '文字コードを指定済みの組織の経理担当',
+        situation: 'CSV を書き出す',
+        now: '指定した文字コードで書き出される',
+        decisionRowIds: ['DT-1'],
+      },
+    ],
+    acceptanceCriteria: base.acceptanceCriteria.map((ac) => ({
+      ...ac,
+      codeFindingIds: ['K1'],
+      decisionRowIds: ['DT-2', 'DT-1'],
+    })),
+    assumptions: [provisionalAnswer()],
+    traceability: { ...base.traceability, codeFindingIds: ['K1'] },
+  }
+}

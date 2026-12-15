@@ -44,6 +44,9 @@ type Labels = {
   sources: Record<Assumption['source'], string>
   riskIfWrong: string
   needsConfirmation: string
+  proposalQuestion: string
+  effort: string
+  alternative: string
   openQuestions: string
   blocking: string
   nonBlocking: string
@@ -107,6 +110,9 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     },
     riskIfWrong: '外れた場合のリスク',
     needsConfirmation: '要確認',
+    proposalQuestion: '問い',
+    effort: '作る重さ',
+    alternative: 'ほかの案',
     openQuestions: '未確定事項',
     blocking: 'ブロッキング',
     nonBlocking: '非ブロッキング',
@@ -173,6 +179,9 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     },
     riskIfWrong: 'risk if wrong',
     needsConfirmation: 'needs confirmation',
+    proposalQuestion: 'Question',
+    effort: 'Effort',
+    alternative: 'Alternative',
     openQuestions: 'Open questions',
     blocking: 'blocking',
     nonBlocking: 'non-blocking',
@@ -321,17 +330,28 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
     ),
     ...section(
       l.assumptions,
-      spec.assumptions.map(
-        (a) =>
-          `- **${inline(a.id)}** ${inline(a.statement)}${paren(
-            join([
-              l.sources[a.source],
-              `${l.riskIfWrong}: ${l.levels[a.riskIfWrong]}`,
-              ...(a.needsConfirmation ? [l.needsConfirmation] : []),
-              ...codeRefs(a.codeFindingIds),
-            ]),
-          )}`,
-      ),
+      spec.assumptions.flatMap((a) => [
+        `- **${inline(a.id)}** ${inline(a.statement)}${paren(
+          join([
+            l.sources[a.source],
+            `${l.riskIfWrong}: ${l.levels[a.riskIfWrong]}`,
+            ...(a.needsConfirmation ? [l.needsConfirmation] : []),
+            ...codeRefs(a.codeFindingIds),
+          ]),
+        )}`,
+        ...(a.proposal
+          ? [
+              `  - ${l.proposalQuestion}: ${inline(a.proposal.question)}`,
+              `  - ${l.effort}: ${inline(a.proposal.effort)}`,
+              ...a.proposal.alternatives.map(
+                (alt) =>
+                  `  - ${l.alternative}: ${inline(alt.statement)}${paren(
+                    join([`${l.effort}: ${inline(alt.effort)}`, ...codeRefs(alt.codeFindingIds)]),
+                  )}`,
+              ),
+            ]
+          : []),
+      ]),
     ),
     ...section(
       l.openQuestions,

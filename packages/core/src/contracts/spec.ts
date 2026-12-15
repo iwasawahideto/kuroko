@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isoDateTime, schemaVersion } from './common'
+import { PROPOSAL_MAX_ALTERNATIVES } from './limits'
 import { refineSpecReferences } from './spec-refs'
 
 export const AcceptanceMetric = z.object({
@@ -141,6 +142,24 @@ export const PriorityRule = z.object({
 })
 export type PriorityRule = z.infer<typeof PriorityRule>
 
+export const ProposalAlternative = z.object({
+  statement: z.string(),
+  /** 作る重さ。ビジネスの言葉で1行 */
+  effort: z.string(),
+  /** 作る重さの根拠にしたコードの事実（CodeFinding）の ID */
+  codeFindingIds: z.array(z.string()).optional(),
+})
+export type ProposalAlternative = z.infer<typeof ProposalAlternative>
+
+export const AssumptionProposal = z.object({
+  /** 起票者に決めてもらう問い。起票者の言葉で書く */
+  question: z.string(),
+  /** 推す案（前提の statement）の作る重さ。根拠は前提の codeFindingIds */
+  effort: z.string(),
+  alternatives: z.array(ProposalAlternative).min(1).max(PROPOSAL_MAX_ALTERNATIVES),
+})
+export type AssumptionProposal = z.infer<typeof AssumptionProposal>
+
 export const AssumptionBase = z.object({
   id: z.string(),
   statement: z.string(),
@@ -150,6 +169,8 @@ export const AssumptionBase = z.object({
   needsConfirmation: z.boolean(),
   /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
   codeFindingIds: z.array(z.string()).optional(),
+  /** 仕様の分かれ目を推す案（statement）で埋めた仮の答え。needsConfirmation が true の間が「仮」で、起票者が決めると外れる */
+  proposal: AssumptionProposal.optional(),
 })
 
 export const Assumption = AssumptionBase.superRefine((assumption, ctx) => {

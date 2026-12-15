@@ -104,7 +104,19 @@ const textFields = (spec: SpecDraft): [string, Path][] => [
     [rule.prefer, ['priorityRules', i, 'prefer']],
     [rule.rationale, ['priorityRules', i, 'rationale']],
   ]),
-  ...spec.assumptions.map((a, i): [string, Path] => [a.statement, ['assumptions', i, 'statement']]),
+  ...spec.assumptions.flatMap((a, i): [string, Path][] => [
+    [a.statement, ['assumptions', i, 'statement']],
+    ...(a.proposal
+      ? ([
+          [a.proposal.question, ['assumptions', i, 'proposal', 'question']],
+          [a.proposal.effort, ['assumptions', i, 'proposal', 'effort']],
+          ...a.proposal.alternatives.flatMap((alt, j): [string, Path][] => [
+            [alt.statement, ['assumptions', i, 'proposal', 'alternatives', j, 'statement']],
+            [alt.effort, ['assumptions', i, 'proposal', 'alternatives', j, 'effort']],
+          ]),
+        ] as [string, Path][])
+      : []),
+  ]),
   ...spec.openQuestions.map((q, i): [string, Path] => [
     q.question,
     ['openQuestions', i, 'question'],

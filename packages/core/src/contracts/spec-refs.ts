@@ -67,11 +67,15 @@ type DecisionRowRefs = {
   covers?: readonly string[] | undefined
 }
 
+type AssumptionRefs = CodeReferencing & {
+  proposal?: { alternatives: readonly CodeReferencing[] } | undefined
+}
+
 export type CodeFindingRefTarget = {
   decisionTable?: readonly DecisionRowRefs[] | undefined
   acceptanceCriteria: readonly CodeReferencing[]
   prohibitions?: readonly CodeReferencing[] | undefined
-  assumptions: readonly CodeReferencing[]
+  assumptions: readonly AssumptionRefs[]
   openQuestions: readonly CodeReferencing[]
   risks: readonly CodeReferencing[]
 }
@@ -99,6 +103,14 @@ export const codeFindingRefs = (spec: CodeFindingRefTarget): CodeFindingRef[] =>
   ).flatMap(([field, items]) =>
     items.flatMap((item, i) =>
       (item.codeFindingIds ?? []).map((id, j) => ({ id, path: [field, i, 'codeFindingIds', j] })),
+    ),
+  ),
+  ...spec.assumptions.flatMap((assumption, i) =>
+    (assumption.proposal?.alternatives ?? []).flatMap((alternative, j) =>
+      (alternative.codeFindingIds ?? []).map((id, k) => ({
+        id,
+        path: ['assumptions', i, 'proposal', 'alternatives', j, 'codeFindingIds', k],
+      })),
     ),
   ),
   ...decisionTableRefs(spec.decisionTable ?? []),
