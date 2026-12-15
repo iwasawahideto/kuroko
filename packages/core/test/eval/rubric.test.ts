@@ -6,7 +6,7 @@ import { rubricInit } from '../fixtures'
 describe('defaultRubric (default-v1)', () => {
   it('has the seven dimensions and weights of §9.1', () => {
     expect(defaultRubric.id).toBe('default-v1')
-    expect(defaultRubric.version).toBe('2')
+    expect(defaultRubric.version).toBe('3')
     expect(defaultRubric.dimensions.map((d) => [d.id, d.weight])).toEqual([
       ['grounding', 0.2],
       ['testability', 0.2],

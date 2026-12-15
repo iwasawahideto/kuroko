@@ -1206,7 +1206,7 @@ describe('kuroko validate / score', () => {
       weightedScore: 1,
       passed: true,
     })
-    expect(lastLine(result.stderr)).toBe('✔ スコア 1.00（合格, default-v1 v2）')
+    expect(lastLine(result.stderr)).toBe('✔ スコア 1.00（合格, default-v1 v3）')
   })
 
   it('score checks the code findings the Spec cites with --code-findings', () => {

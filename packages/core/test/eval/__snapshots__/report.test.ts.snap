@@ -8,7 +8,7 @@ exports[`formatEvalReport > renders a deterministic-only run 1`] = `
 | 項目 | 値 |
 |---|---|
 | モード | 決定論チェックのみ |
-| ルーブリック | default-v1（version 2） |
+| ルーブリック | default-v1（version 3） |
 | 採点モデル | — |
 | 採点プロンプト | — |
 | 生成モデル | — |
@@ -80,7 +80,7 @@ exports[`formatEvalReport > renders an LLM run with failures and the diff from t
 | 項目 | 値 |
 |---|---|
 | モード | LLM 採点 |
-| ルーブリック | default-v1（version 2） |
+| ルーブリック | default-v1（version 3） |
 | 採点モデル | judge-model |
 | 採点プロンプト | judge-v1 |
 | 生成モデル | gen-model |
@@ -145,7 +145,7 @@ exports[`formatEvalReport > renders an LLM run with failures and the diff from t
 
 回帰ゲート: fail（holdout 平均 0.980 → 0.906、-7.4 pt）
 
-前回: ルーブリック default-v1（version 2）、採点 judge-model / judge-v1、生成 gen-model / pm-v1
+前回: ルーブリック default-v1（version 3）、採点 judge-model / judge-v1、生成 gen-model / pm-v1
 
 | 指標 | 前回 | 今回 | 差分 |
 |---|---|---|---|
@@ -190,7 +190,7 @@ exports[`formatEvalReport > renders the per-case table with the reasons of regre
 | 項目 | 値 |
 |---|---|
 | モード | LLM 採点 |
-| ルーブリック | default-v1（version 2） |
+| ルーブリック | default-v1（version 3） |
 | 採点モデル | judge-model |
 | 採点プロンプト | judge-v1 |
 | 生成モデル | gen-model |
@@ -251,7 +251,7 @@ exports[`formatEvalReport > renders the per-case table with the reasons of regre
 
 回帰ゲート: pass（holdout 平均 0.970 → 0.930、-4.0 pt）
 
-前回: ルーブリック default-v1（version 2）、採点 judge-model / judge-v1、生成 gen-model / pm-v1
+前回: ルーブリック default-v1（version 3）、採点 judge-model / judge-v1、生成 gen-model / pm-v1
 
 | 指標 | 前回 | 今回 | 差分 |
 |---|---|---|---|
@@ -297,7 +297,7 @@ exports[`repeats > renders a k = 3 run with an unstable case, per-run reasons an
 | 項目 | 値 |
 |---|---|
 | モード | LLM 採点 |
-| ルーブリック | default-v1（version 2） |
+| ルーブリック | default-v1（version 3） |
 | 採点モデル | judge-model |
 | 採点プロンプト | judge-v1 |
 | 生成モデル | gen-model |
@@ -374,7 +374,7 @@ repeats 3: レコードのスコアは 3 回の平均、合格は 3 回すべて
 
 回帰ゲート: pass（holdout 平均 0.950 → 0.933、-1.7 pt）
 
-前回: ルーブリック default-v1（version 2）、採点 judge-model / judge-v1、生成 gen-model / pm-v1、repeats 3
+前回: ルーブリック default-v1（version 3）、採点 judge-model / judge-v1、生成 gen-model / pm-v1、repeats 3
 
 | 指標 | 前回 | 今回 | 差分 |
 |---|---|---|---|
