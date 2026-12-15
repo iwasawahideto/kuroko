@@ -239,19 +239,27 @@ const checkSolutionDecisions = (
   return issues
 }
 
-export type ResolutionProblem = 'text_too_long' | 'unknown_reference' | 'no_reference' | 'no_ticket'
+export type ResolutionProblem =
+  | 'empty_statement'
+  | 'text_too_long'
+  | 'unknown_reference'
+  | 'no_reference'
+  | 'no_ticket'
+  | 'duplicate_mismatch'
 
 export const resolutionProblem = (
   resolution: Resolution,
   context: {
     tickets?: readonly { id: string }[] | undefined
     codeFindings?: readonly { id: string }[] | undefined
+    relatedTickets?: readonly { ticketId: string; relation: string }[] | undefined
   },
 ): ResolutionProblem | undefined => {
   const ticketIds = resolution.ticketIds ?? []
   const codeFindingIds = resolution.codeFindingIds ?? []
   const knownTickets = new Set((context.tickets ?? []).map((ticket) => ticket.id))
   const knownFindings = new Set((context.codeFindings ?? []).map((finding) => finding.id))
+  if (resolution.statement.trim() === '') return 'empty_statement'
   if ([...resolution.statement].length > PM_MAX_SHORT_TEXT_LENGTH) return 'text_too_long'
   if (
     ticketIds.some((id) => !knownTickets.has(id)) ||
@@ -261,6 +269,17 @@ export const resolutionProblem = (
   }
   if (ticketIds.length + codeFindingIds.length === 0) return 'no_reference'
   if (resolution.kind !== 'no_change_needed' && ticketIds.length === 0) return 'no_ticket'
+  if (resolution.kind === 'duplicate') {
+    const duplicates = new Set(
+      (context.relatedTickets ?? [])
+        .filter((related) => related.relation === 'duplicate')
+        .map((related) => related.ticketId),
+    )
+    const cited = new Set(ticketIds)
+    if (cited.size !== duplicates.size || [...cited].some((id) => !duplicates.has(id))) {
+      return 'duplicate_mismatch'
+    }
+  }
   return undefined
 }
 

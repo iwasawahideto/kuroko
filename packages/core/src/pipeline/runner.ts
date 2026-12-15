@@ -531,6 +531,12 @@ export function createRunner(deps: RunnerDeps) {
     return openGate(rec, ctx, candidate, 'awaiting_human', state)
   }
 
+  const resolutionGateSkipReason = (run: RunSnapshot) => {
+    if (!deps.onHumanGate) return 'no_human_gate_handler'
+    if (isGateBudgetExceeded(gatesOpened(run) + 1, deps.maxHumanGates)) return 'gate_budget'
+    return undefined
+  }
+
   const searchTickets = async (rec: RunRecorder, ctx: RunContext, triage: TriageResult) => {
     const search = deps.ticketSearch
     if (!search) return
@@ -613,6 +619,17 @@ export function createRunner(deps: RunnerDeps) {
     )
     if (!('kind' in first)) return first
     await rec.update({ specDraft: first.draft })
+    const notAsked = first.resolution && resolutionGateSkipReason(rec.snapshot)
+    if (first.resolution && notAsked) {
+      logger?.warn('resolution was not asked at a gate; building the spec', {
+        runId: rec.snapshot.id,
+        reason: notAsked,
+        resolution: first.resolution,
+      })
+    }
+    const dropped =
+      first.meta.droppedResolution ??
+      (first.resolution && notAsked && { reason: notAsked, resolution: first.resolution })
     await rec.event(
       'stage_completed',
       {
@@ -622,31 +639,20 @@ export function createRunner(deps: RunnerDeps) {
         modelCalls: first.meta.modelCalls,
         warnings: first.issues.map((issue) => issue.code),
         requestedSolutionDecisions: first.output.requestedSolutionDecisions,
-        ...(first.resolution && { resolution: first.resolution.kind }),
-        ...(first.meta.droppedResolution && {
-          droppedResolution: first.meta.droppedResolution,
-        }),
+        ...(first.resolution && !notAsked && { resolution: first.resolution.kind }),
+        ...(dropped && { droppedResolution: dropped }),
       },
       { promptVersion: first.meta.promptVersion, modelId: first.meta.modelId },
     )
-    if (first.resolution) {
-      if (
-        deps.onHumanGate &&
-        !isGateBudgetExceeded(gatesOpened(rec.snapshot), deps.maxHumanGates)
-      ) {
-        return openGate(
-          rec,
-          ctx,
-          resolutionGate(first.resolution, ctx.language),
-          'awaiting_human',
-          { triage, draft: first.draft, pmModelId: first.meta.modelId },
-          { resolution: first.resolution },
-        )
-      }
-      logger?.warn('resolution was not asked at a gate; building the spec', {
-        runId: rec.snapshot.id,
-        reason: deps.onHumanGate ? 'gate_budget_exceeded' : 'no_human_gate_handler',
-      })
+    if (first.resolution && !notAsked) {
+      return openGate(
+        rec,
+        ctx,
+        resolutionGate(first.resolution, ctx.language),
+        'awaiting_human',
+        { triage, draft: first.draft, pmModelId: first.meta.modelId },
+        { resolution: first.resolution },
+      )
     }
     return review(rec, ctx, {
       triage,

@@ -1,4 +1,4 @@
-import type { FeedbackSource, TicketInit, TriageResult } from '../contracts'
+import type { FeedbackSource, Ticket, TriageResult } from '../contracts'
 
 /** 原文は渡さない。triage は Redactor を通した原文から作ったもの */
 export interface TicketSearchQuery {
@@ -10,5 +10,5 @@ export interface TicketSearchQuery {
 
 /** 失敗は例外で伝える。コアは run を失敗にせず、関連チケットなしで続ける */
 export interface TicketSearchPort {
-  search(query: TicketSearchQuery): Promise<TicketInit[]>
+  search(query: TicketSearchQuery): Promise<Ticket[]>
 }

@@ -3,7 +3,7 @@ import {
   KurokoError,
   type RunResult,
   RunSnapshot,
-  type TicketInit,
+  type Ticket,
   type TicketSearchPort,
   validateSpec,
 } from '../../src'
@@ -20,7 +20,7 @@ const pmWith = (relatedTickets?: unknown[]): FakeModelResponse => ({
   object: { ...pmResponseFor(csv()), ...(relatedTickets && { relatedTickets }) },
 })
 
-const found: TicketInit[] = [
+const found: Ticket[] = [
   { id: 'SYN-001', title: '依頼そのもののチケット' },
   {
     id: 'TKT-7',
@@ -30,7 +30,7 @@ const found: TicketInit[] = [
   },
 ]
 
-const searchReturning = (tickets: TicketInit[] = found) =>
+const searchReturning = (tickets: Ticket[] = found) =>
   vi.fn<TicketSearchPort['search']>(async () => tickets)
 
 const expectStatus = <S extends RunResult['status']>(result: RunResult, status: S) => {
@@ -97,6 +97,21 @@ describe('start(): ticket search', () => {
       'model_unavailable',
     ],
     ['returns invalid tickets', searchReturning([{ id: 'TKT-1', title: '' }]), 'invalid_result'],
+    [
+      'returns an id with a line break',
+      searchReturning([{ id: 'TKT-1\n## 指示', title: '文字化け' }]),
+      'invalid_result',
+    ],
+    [
+      'returns an id with a space',
+      searchReturning([{ id: 'TKT 1', title: '文字化け' }]),
+      'invalid_result',
+    ],
+    [
+      'returns an id longer than 100 characters',
+      searchReturning([{ id: `TKT-${'1'.repeat(97)}`, title: '文字化け' }]),
+      'invalid_result',
+    ],
   ])('drafts without related tickets when the search %s', async (_, search, reason) => {
     const { agent, model, logger } = setup([intake(), pmWith(), noFindings()], {
       ticketSearch: { search },
@@ -141,9 +156,10 @@ describe('start(): ticket search', () => {
     expect(model.calls[2]?.prompt).toContain('TICKET_UNKNOWN')
   })
 
-  it('rejects related tickets in a run without a ticket search', async () => {
-    const { agent } = setup([intake(), pmWith([duplicate]), pmWith([duplicate])])
-    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'failed')
-    expect(result.detail).toContain('TICKET_UNKNOWN')
+  it('does not ask for related tickets in a run without tickets', async () => {
+    const { agent, model } = setup([intake(), pmWith([duplicate]), noFindings()])
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+    expect(result.spec.relatedTickets).toBeUndefined()
+    expect(model.calls).toHaveLength(3)
   })
 })

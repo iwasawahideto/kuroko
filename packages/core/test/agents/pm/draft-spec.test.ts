@@ -7,7 +7,7 @@ import {
   PM_PROMPT_VERSION,
   PM_SYSTEM_PROMPT,
 } from '../../../src/agents/pm/prompts'
-import { PmModelOutput } from '../../../src/agents/pm/schema'
+import { pmOutputSchema } from '../../../src/agents/pm/schema'
 import { type ResolutionProblem, resolutionProblem } from '../../../src/agents/pm/verify'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
 import { codeFindings, provisionalAnswer, requesterSpec, triageResult } from '../../fixtures'
@@ -63,7 +63,7 @@ describe('draftSpec: happy path', () => {
     })
     expect(model.calls[0]).toMatchObject({
       system: PM_SYSTEM_PROMPT,
-      schema: PmModelOutput,
+      schema: pmOutputSchema({ tickets: false, resolution: false }),
       temperature: 0,
       maxOutputTokens: PM_MAX_OUTPUT_TOKENS,
     })
@@ -472,21 +472,43 @@ describe('draftSpec: checks after generation', () => {
   it('returns a resolution that cites the tickets apart from the output, only on a first draft', async () => {
     const resolution = { kind: 'duplicate', statement: 'TKT-7 と同じ依頼', ticketIds: ['TKT-7'] }
     const tickets = [{ id: 'TKT-7', title: 'CSV が文字化けする' }]
-    const first = await run([{ object: { ...pmOutput(), resolution } }], pmInput({ tickets }))
+    const relatedTickets = [{ ticketId: 'TKT-7', relation: 'duplicate', reason: '同じ文字化け' }]
+    const first = await run(
+      [{ object: { ...pmOutput(), relatedTickets, resolution } }],
+      pmInput({ tickets }),
+    )
     if (first.outcome.kind !== 'drafted') throw new Error(first.outcome.kind)
     expect(first.outcome.resolution).toEqual(resolution)
     expect(first.outcome.output).not.toHaveProperty('resolution')
     expect(first.outcome.meta).not.toHaveProperty('droppedResolution')
 
     const unknown = await run(
-      [{ object: { ...pmOutput(), resolution: { ...resolution, ticketIds: ['TKT-9'] } } }],
+      [
+        {
+          object: {
+            ...pmOutput(),
+            relatedTickets,
+            resolution: { ...resolution, ticketIds: ['TKT-9'] },
+          },
+        },
+      ],
       pmInput({ tickets }),
     )
     if (unknown.outcome.kind !== 'drafted') throw new Error(unknown.outcome.kind)
     expect(unknown.outcome).not.toHaveProperty('resolution')
-    expect(unknown.outcome.meta.droppedResolution).toBe('unknown_reference')
+    expect(unknown.outcome.meta.droppedResolution).toEqual({
+      reason: 'unknown_reference',
+      resolution: { ...resolution, ticketIds: ['TKT-9'] },
+    })
     expect(unknown.logger.entries).toContainEqual(
-      expect.objectContaining({ level: 'warn', msg: 'pm resolution dropped' }),
+      expect.objectContaining({
+        level: 'warn',
+        msg: 'pm resolution dropped',
+        fields: expect.objectContaining({
+          reason: 'unknown_reference',
+          resolution: { ...resolution, ticketIds: ['TKT-9'] },
+        }),
+      }),
     )
 
     const revised = await run(
@@ -501,13 +523,41 @@ describe('draftSpec: checks after generation', () => {
     const withoutData = await run([{ object: { ...pmOutput(), resolution } }])
     if (withoutData.outcome.kind !== 'drafted') throw new Error(withoutData.outcome.kind)
     expect(withoutData.outcome).not.toHaveProperty('resolution')
-    expect(withoutData.model.calls[0]?.schema).toBe(PmModelOutput)
-    expect(first.model.calls[0]?.schema).not.toBe(PmModelOutput)
+    expect(withoutData.model.calls[0]?.schema).toBe(
+      pmOutputSchema({ tickets: false, resolution: false }),
+    )
+    expect(first.model.calls[0]?.schema).toBe(pmOutputSchema({ tickets: true, resolution: true }))
+    expect(revised.model.calls[0]?.schema).toBe(
+      pmOutputSchema({ tickets: true, resolution: false }),
+    )
     const withCode = await run(
       [{ object: pmOutput() }, { object: pmOutput() }],
       pmInput({ codeFindings: codeFindings() }),
     )
     expect(withCode.model.calls[0]?.prompt).toContain('fill resolution')
+    expect(withCode.model.calls[0]?.schema).toBe(
+      pmOutputSchema({ tickets: false, resolution: true }),
+    )
+  })
+
+  it('keeps the resolution in the previous draft when the first draft is regenerated', async () => {
+    const resolution = { kind: 'duplicate', statement: 'TKT-7 と同じ依頼', ticketIds: ['TKT-7'] }
+    const relatedTickets = [{ ticketId: 'TKT-7', relation: 'duplicate', reason: '同じ文字化け' }]
+    const unmarked = {
+      ...pmOutput(),
+      relatedTickets,
+      resolution,
+      assumptions: [{ ...pmOutput().assumptions[0], needsConfirmation: false }],
+    }
+    const { model, outcome } = await run(
+      [{ object: unmarked }, { object: { ...pmOutput(), relatedTickets, resolution } }],
+      pmInput({ tickets: [{ id: 'TKT-7', title: 'CSV が文字化けする' }] }),
+    )
+    if (outcome.kind !== 'drafted') throw new Error(outcome.kind)
+    expect(outcome.meta.regenerated).toBe(true)
+    expect(outcome.resolution).toEqual(resolution)
+    expect(model.calls[1]?.prompt).toContain('TKT-7 と同じ依頼')
+    expect(model.calls[1]?.schema).toBe(pmOutputSchema({ tickets: true, resolution: true }))
   })
 
   it.each<[Resolution, ResolutionProblem | undefined]>([
@@ -522,6 +572,13 @@ describe('draftSpec: checks after generation', () => {
       'unknown_reference',
     ],
     [{ kind: 'no_change_needed', statement: '設定で変えられる' }, 'no_reference'],
+    [{ kind: 'no_change_needed', statement: ' \n ', codeFindingIds: ['K1'] }, 'empty_statement'],
+    [{ kind: 'duplicate', statement: '同じ依頼', ticketIds: ['TKT-8'] }, 'duplicate_mismatch'],
+    [
+      { kind: 'duplicate', statement: '同じ依頼', ticketIds: ['TKT-7', 'TKT-8'] },
+      'duplicate_mismatch',
+    ],
+    [{ kind: 'in_progress', statement: '進行中', ticketIds: ['TKT-8'] }, undefined],
     [{ kind: 'in_progress', statement: '進行中', codeFindingIds: ['K1'] }, 'no_ticket'],
     [
       {
@@ -533,7 +590,14 @@ describe('draftSpec: checks after generation', () => {
     ],
   ])('judges whether the resolution %j can be asked: %s', (resolution, problem) => {
     expect(
-      resolutionProblem(resolution, { tickets: [{ id: 'TKT-7' }], codeFindings: [{ id: 'K1' }] }),
+      resolutionProblem(resolution, {
+        tickets: [{ id: 'TKT-7' }, { id: 'TKT-8' }],
+        codeFindings: [{ id: 'K1' }],
+        relatedTickets: [
+          { ticketId: 'TKT-7', relation: 'duplicate' },
+          { ticketId: 'TKT-8', relation: 'related' },
+        ],
+      }),
     ).toBe(problem)
   })
 

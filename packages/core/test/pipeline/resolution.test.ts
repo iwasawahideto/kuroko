@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { type RunResult, RunSnapshot, type TicketInit } from '../../src'
+import { type RunResult, RunSnapshot, type Ticket } from '../../src'
 import { autoApprove, type FakeModelResponse } from '../../src/testing'
 import { sample } from '../agents/intake/load-fixtures'
-import { noFindings, pmResponseFor, setup } from './helpers'
+import { finding, findings, noFindings, pmResponseFor, setup } from './helpers'
 
 const csv = () => sample('synthetic-01')
 const intake = (): FakeModelResponse => ({ object: csv().modelResponse })
@@ -13,15 +13,18 @@ const resolution = {
   ticketIds: ['TKT-7'],
 }
 
-const pmResolving = (proposed: unknown = resolution): FakeModelResponse => ({
+const pmResolving = (
+  proposed: unknown = resolution,
+  options: { inferredAssumption?: boolean } = {},
+): FakeModelResponse => ({
   object: {
-    ...pmResponseFor(csv()),
+    ...pmResponseFor(csv(), options),
     relatedTickets: [{ ticketId: 'TKT-7', relation: 'duplicate', reason: '同じ文字化けの報告' }],
     resolution: proposed,
   },
 })
 
-const tickets: TicketInit[] = [{ id: 'TKT-7', title: 'CSV が文字化けする', status: 'open' }]
+const tickets: Ticket[] = [{ id: 'TKT-7', title: 'CSV が文字化けする', status: 'open' }]
 const ticketSearch = { search: async () => tickets }
 
 const expectStatus = <S extends RunResult['status']>(result: RunResult, status: S) => {
@@ -107,6 +110,25 @@ describe('closing a request without a spec', () => {
     expect((await agent.getRun(result.runId)).resolution).toBeUndefined()
   })
 
+  it('does not pass the decision to go ahead to the PM as a human decision', async () => {
+    const { agent, model, result } = await startAtGate([
+      findings(finding('high')),
+      pmResolving(),
+      noFindings(),
+    ])
+    expectStatus(
+      await agent.resume({
+        runId: result.runId,
+        gateId: result.gate.id,
+        decision: { type: 'choose', optionId: 'proceed' },
+      }),
+      'completed',
+    )
+    expect(model.calls).toHaveLength(5)
+    expect(model.calls[3]?.prompt).toContain('contradiction の指摘')
+    expect(model.calls[3]?.prompt).not.toContain('<human_decisions_')
+  })
+
   it('cancels without a resolution when the team rejects the request', async () => {
     const { agent, result } = await startAtGate([])
     const rejected = expectStatus(
@@ -139,13 +161,54 @@ describe('closing a request without a spec', () => {
 
   it('builds the spec without asking when there is no human gate handler', async () => {
     const { agent, logger } = setup([intake(), pmResolving(), noFindings()], { ticketSearch })
-    expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
     expect(logger.entries).toContainEqual(
       expect.objectContaining({
         level: 'warn',
         msg: 'resolution was not asked at a gate; building the spec',
+        fields: expect.objectContaining({ reason: 'no_human_gate_handler', resolution }),
       }),
     )
+    const run = await agent.getRun(result.runId)
+    expect(
+      run.events.find((e) => e.type === 'stage_completed' && e.payload.stage === 'pm')?.payload,
+    ).toMatchObject({ droppedResolution: { reason: 'no_human_gate_handler', resolution } })
+  })
+
+  it('opens the resolution gate only when a later gate still fits in the budget', async () => {
+    const tight = setup(
+      [intake(), pmResolving(resolution, { inferredAssumption: true }), noFindings()],
+      { ticketSearch, onHumanGate: async () => undefined, maxHumanGates: 1 },
+    )
+    const review = expectStatus(
+      await tight.agent.start({ feedback: csv().feedback }),
+      'awaiting_human',
+    )
+    expect(review.gate.options.map((o) => o.id)).not.toContain('resolve')
+    const run = await tight.agent.getRun(review.runId)
+    expect(
+      run.events.find((e) => e.type === 'stage_completed' && e.payload.stage === 'pm')?.payload,
+    ).toMatchObject({ droppedResolution: { reason: 'gate_budget', resolution } })
+    expect(run.events.filter((e) => e.type === 'gate_opened')).toHaveLength(1)
+
+    const roomy = setup(
+      [intake(), pmResolving(resolution, { inferredAssumption: true }), noFindings()],
+      { ticketSearch, onHumanGate: async () => undefined, maxHumanGates: 2 },
+    )
+    const asked = expectStatus(
+      await roomy.agent.start({ feedback: csv().feedback }),
+      'awaiting_human',
+    )
+    expect(asked.gate.options.map((o) => o.id)).toEqual(['resolve', 'proceed'])
+    const reviewed = expectStatus(
+      await roomy.agent.resume({
+        runId: asked.runId,
+        gateId: asked.gate.id,
+        decision: { type: 'choose', optionId: 'proceed' },
+      }),
+      'awaiting_human',
+    )
+    expect(reviewed.gate.options.map((o) => o.id)).not.toContain('resolve')
   })
 
   it('drops a resolution that cites a ticket the search did not find', async () => {
@@ -158,6 +221,11 @@ describe('closing a request without a spec', () => {
     expect(run.events.some((e) => e.type === 'gate_opened')).toBe(false)
     expect(
       run.events.find((e) => e.type === 'stage_completed' && e.payload.stage === 'pm')?.payload,
-    ).toMatchObject({ droppedResolution: 'unknown_reference' })
+    ).toMatchObject({
+      droppedResolution: {
+        reason: 'unknown_reference',
+        resolution: { ...resolution, ticketIds: ['TKT-9'] },
+      },
+    })
   })
 })

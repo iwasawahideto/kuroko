@@ -25,6 +25,19 @@ const pmOutputShape = SpecBody.extend({
 export const PmModelOutput = pmOutputShape.superRefine(refineSpecReferences)
 export type PmModelOutput = z.infer<typeof PmModelOutput>
 
-export const PmResolvingOutput = pmOutputShape
-  .extend({ resolution: Resolution.optional() })
-  .superRefine(refineSpecReferences)
+const withoutTickets = pmOutputShape.omit({ relatedTickets: true })
+const resolving = { resolution: Resolution.optional() }
+
+const PM_OUTPUT_SCHEMAS = {
+  plain: withoutTickets.superRefine(refineSpecReferences),
+  tickets: PmModelOutput,
+  resolution: withoutTickets.extend(resolving).superRefine(refineSpecReferences),
+  ticketsAndResolution: pmOutputShape.extend(resolving).superRefine(refineSpecReferences),
+}
+
+export const pmOutputSchema = (options: { tickets: boolean; resolution: boolean }) => {
+  if (options.tickets) {
+    return options.resolution ? PM_OUTPUT_SCHEMAS.ticketsAndResolution : PM_OUTPUT_SCHEMAS.tickets
+  }
+  return options.resolution ? PM_OUTPUT_SCHEMAS.resolution : PM_OUTPUT_SCHEMAS.plain
+}
