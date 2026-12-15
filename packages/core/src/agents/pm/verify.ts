@@ -33,7 +33,9 @@ export interface DraftIds {
 }
 
 export const isBlockingDraftIssue = (issue: DraftIssue): boolean =>
-  issue.severity === 'error' || issue.code === 'METRIC_UNSOURCED'
+  issue.severity === 'error' ||
+  issue.code === 'METRIC_UNSOURCED' ||
+  issue.code === 'DECISION_TABLE_MISSING'
 
 export const traceabilityOf = (body: SpecBody, feedbackIds: string[]): Traceability => {
   const factIds = [...new Set(body.acceptanceCriteria.flatMap((ac) => ac.factIds))]
@@ -60,8 +62,28 @@ const prohibitionTexts = (draft: SpecDraft): [string, Path][] =>
     [p.reason ?? '', ['prohibitions', i, 'reason']],
   ])
 
+const decisionTexts = (draft: SpecDraft): [string, Path][] => [
+  ...(draft.decisionTable ?? []).flatMap((row, i): [string, Path][] => [
+    [row.current, ['decisionTable', i, 'current']],
+    [row.after ?? '', ['decisionTable', i, 'after']],
+  ]),
+  ...(draft.scenarios ?? []).flatMap((scenario, i): [string, Path][] => [
+    [scenario.now, ['scenarios', i, 'now']],
+    [scenario.after ?? '', ['scenarios', i, 'after']],
+  ]),
+]
+
 const shortTexts = (draft: SpecDraft): [string, Path][] => [
   ...draft.goals.map((g, i): [string, Path] => [g.statement, ['goals', i, 'statement']]),
+  ...decisionTexts(draft),
+  ...(draft.decisionTable ?? []).map((row, i): [string, Path] => [
+    row.foldedReason ?? '',
+    ['decisionTable', i, 'foldedReason'],
+  ]),
+  ...(draft.scenarios ?? []).flatMap((scenario, i): [string, Path][] => [
+    [scenario.who, ['scenarios', i, 'who']],
+    [scenario.situation, ['scenarios', i, 'situation']],
+  ]),
   ...draft.acceptanceCriteria.flatMap((ac, i): [string, Path][] => [
     [ac.given, ['acceptanceCriteria', i, 'given']],
     [ac.when, ['acceptanceCriteria', i, 'when']],
@@ -118,6 +140,7 @@ const numberedTexts = (draft: SpecDraft): [string, Path][] => [
     ['constraints', i, 'statement'],
   ]),
   ...prohibitionTexts(draft),
+  ...decisionTexts(draft),
 ]
 
 const checkNumbers = (draft: SpecDraft, feedbackText: string): DraftIssue[] => {

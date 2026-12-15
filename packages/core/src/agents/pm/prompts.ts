@@ -20,7 +20,7 @@ import {
   TRIAGE_TAG,
 } from '../boundary'
 
-export const PM_PROMPT_VERSION = 'pm-v2'
+export const PM_PROMPT_VERSION = 'pm-v3'
 export const PM_TEMPERATURE = 0
 export const PM_MAX_OUTPUT_TOKENS = 8_192
 export const PM_MAX_SHORT_TEXT_LENGTH = 200
@@ -73,7 +73,12 @@ const PM_CODE_FINDING_RULES = `Rules for the code findings:
 2. For each current behavior that this change must keep, write an acceptance criterion that says it stays as it is. Put the ids of the code findings it keeps in codeFindingIds and the ids of the facts that make it part of this request in factIds.
 3. When a code finding contradicts what the request takes for granted (for example, the people the request names cannot reach the screen, or what really decides the result is another value), never write the spec as if the request were right. Ask about it in openQuestions (blocking when the work cannot start without the answer) or record it as an inferred assumption that needs confirmation, and cite the code finding.
 4. List in codeFindingIds the code findings that an acceptance criterion, prohibition, assumption, open question or risk rests on. Use only the ids of the code findings above, and never put them in factIds.
-5. A code finding with relevance "context" was judged unrelated to this request for the reason in contextReason. If that reason does not hold for this request, treat the branch as relevant.`
+5. A code finding with relevance "context" was judged unrelated to this request for the reason in contextReason. If that reason does not hold for this request, treat the branch as relevant.
+6. Write decisionTable for the engineers. Each row is one combination of values of the relevant code findings: conditions lists each code finding with one of its values (codeFindingId, and value copied exactly from the code finding), current says what happens today according to the code findings, and changed says whether this change alters the result. When changed is false the row means "keep as it is", so omit after. When changed is true, after says the result after the change. Keep every row that does not change; never drop it. Cover every combination of the values of every relevant code finding.
+7. When one value of a code finding makes the others irrelevant (for example, people who cannot reach the screen at all), you may fold all combinations under that value into one row: put that condition in conditions and also in precondition, list in covers the code findings whose values no longer matter, and say why in foldedReason. Fold only when no other row tells those combinations apart. Every relevant code finding appears in every row, either in conditions or in covers.
+8. Put in decisionRowIds of the acceptance criteria the rows they check. Every row that changes needs an acceptance criterion, and at least one unchanged row closest to the request needs one too.
+9. Write scenarios for the person who made the request, built from the decision table: who, in which situation, what they see now, and what they will see after the change (omit after when nothing changes for them). Include every row that changes, and only one or two unchanged rows closest to the request; aim for about 10 scenarios at most. Use the requester's words and never code words such as variable names, paths, code values or status codes. List in decisionRowIds the rows each scenario comes from. When a scenario and the decision table disagree, the decision table is right.
+10. Use the ids DT-1, ... for decisionTable and SC-1, ... for scenarios.`
 
 export type PmDecision = DecisionRecord & { question?: string; optionLabel?: string }
 

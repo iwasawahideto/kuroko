@@ -13,7 +13,7 @@ import {
 } from '../boundary'
 import { codeFindingsSection, triageForPrompt } from '../pm/prompts'
 
-export const CRITIC_PROMPT_VERSION = 'critic-v2'
+export const CRITIC_PROMPT_VERSION = 'critic-v3'
 export const CRITIC_TEMPERATURE = 0
 export const CRITIC_MAX_OUTPUT_TOKENS = 4_096
 
@@ -39,7 +39,10 @@ Use the ids CR1, CR2, ... for findings.`
 
 const CRITIC_CODE_FINDING_RULES = `Also check the draft against the code findings:
 - unsupported also covers a statement about current behavior that the code findings do not show.
-- missing also covers a code finding with relevance "context" whose contextReason does not hold for the scenes the request is about. Put the id of the code finding in targetIds.`
+- missing also covers a code finding with relevance "context" whose contextReason does not hold for the scenes the request is about. Put the id of the code finding in targetIds.
+- contradiction also covers a decision table row whose current result differs from what the code findings say, and a scenario that differs from the decision table rows it cites. The decision table is right when they disagree. Put the ids of the rows and scenarios (such as DT-1 or SC-1) in targetIds.
+- missing also covers a folded decision table row whose precondition does not really make the covered code findings irrelevant according to their results, and a scene close to the request that the scenarios leave out.
+- terminology also covers code words (variable names, paths, code values or status codes) in the scenarios, which the requester reads.`
 
 const draftForPrompt = (draft: SpecDraft) => {
   const { schemaVersion: _schemaVersion, specId: _specId, version: _version, ...body } = draft

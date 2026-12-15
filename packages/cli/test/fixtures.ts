@@ -176,6 +176,32 @@ export const completes = (intake = csvIntake()): Response[] => [
   judge(),
 ]
 
+export const completesWithDecisionTable = (intake = csvIntake()): Response[] => {
+  const pm = pmResponse(intake) as { acceptanceCriteria: Record<string, unknown>[] }
+  return [
+    { object: intake },
+    {
+      object: {
+        ...pm,
+        decisionTable: [
+          {
+            id: 'DT-1',
+            conditions: [{ codeFindingId: 'K1', value: 'shift_jis' }],
+            current: 'Shift_JIS で書き出す',
+            changed: false,
+          },
+        ],
+        acceptanceCriteria: pm.acceptanceCriteria.map((ac) => ({
+          ...ac,
+          decisionRowIds: ['DT-1'],
+        })),
+      },
+    },
+    noFindings(),
+    judge(),
+  ]
+}
+
 export const opensDecisionGate = (intake = csvIntake()): Response[] => [
   { object: intake },
   { object: pmResponse(intake, { inferredAssumption: true }) },

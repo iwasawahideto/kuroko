@@ -124,7 +124,7 @@ describe('critiqueSpec', () => {
 
 describe('critic prompts', () => {
   it('pins the prompt version, the system prompt and the user prompt', () => {
-    expect(CRITIC_PROMPT_VERSION).toBe('critic-v2')
+    expect(CRITIC_PROMPT_VERSION).toBe('critic-v3')
     expect(CRITIC_SYSTEM_PROMPT).toMatchSnapshot()
     const prompt = buildCriticPrompt(input())
     expect(prompt).toMatchSnapshot()
