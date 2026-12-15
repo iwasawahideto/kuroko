@@ -1,6 +1,14 @@
 import { closeSync, createReadStream, openSync, type ReadStream } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
-import type { HumanDecisionInit, HumanGate, HumanGateHandler, RunSnapshot } from '@kuroko/core'
+import {
+  formatRequesterConfirmation,
+  type HumanDecisionInit,
+  type HumanGate,
+  type HumanGateHandler,
+  isRequesterGate,
+  REVISE_ROWS_OPTION_ID,
+  type RunSnapshot,
+} from '@kuroko/core'
 import { autoApprove } from '@kuroko/core/testing'
 import { CliError, type Io } from './io'
 import type { Ui } from './output'
@@ -73,7 +81,7 @@ type GateUiOptions = {
 const indent = (text: string, prefix = '  ') =>
   text
     .split('\n')
-    .map((line) => `${prefix}${line}`)
+    .map((line) => (line === '' ? line : `${prefix}${line}`))
     .join('\n')
 
 function evidenceLines(gate: HumanGate, run: RunSnapshot | undefined): string[] {
@@ -86,6 +94,14 @@ function evidenceLines(gate: HumanGate, run: RunSnapshot | undefined): string[] 
   })
 }
 
+export function requesterConfirmation(
+  gate: HumanGate,
+  run: RunSnapshot | undefined,
+): string | undefined {
+  if (!isRequesterGate(gate) || !run?.specDraft) return undefined
+  return formatRequesterConfirmation(run.specDraft).trimEnd()
+}
+
 function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void {
   const kind = gate.blocking ? gate.kind : `${gate.kind}, non-blocking`
   ui.line()
@@ -93,6 +109,12 @@ function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void
     `${ui.style('?', 'cyan', 'bold')} ${ui.style(gate.title, 'bold')} ${ui.style(`[${kind}]`, 'dim')}`,
   )
   ui.line(indent(gate.contextSummary))
+  const confirmation = requesterConfirmation(gate, run)
+  if (confirmation) {
+    ui.line()
+    ui.line(indent('起票者に送る文面:'))
+    ui.line(indent(confirmation, '    '))
+  }
   ui.line()
   ui.line(indent(`質問: ${gate.question}`))
   const evidence = evidenceLines(gate, run)
@@ -138,6 +160,24 @@ async function askHuman(
       return { type: 'answer', text: text.trim(), decidedBy: DECIDED_BY_HUMAN }
     }
     const option = /^\d+$/.test(answer) ? gate.options[Number(answer) - 1] : undefined
+    if (option?.id === REVISE_ROWS_OPTION_ID) {
+      const comment = await reader.read('起票者が直した行と直し方: ')
+      if (comment === undefined) {
+        ui.warn('入力が終わったため保留します')
+        return undefined
+      }
+      if (comment.trim() === '') {
+        ui.warn('直し方が空です。もう一度選んでください')
+        continue
+      }
+      ui.ok(`決定: ${answer}) ${option.label}`)
+      return {
+        type: 'choose',
+        optionId: option.id,
+        comment: comment.trim(),
+        decidedBy: DECIDED_BY_HUMAN,
+      }
+    }
     if (option) {
       ui.ok(`決定: ${answer}) ${option.label}`)
       return { type: 'choose', optionId: option.id, decidedBy: DECIDED_BY_HUMAN }

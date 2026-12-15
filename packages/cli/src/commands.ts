@@ -17,7 +17,13 @@ import {
 } from '@kuroko/core'
 import { inMemoryStore } from '@kuroko/core/adapters/memory'
 import type { CommandValues, OutputFormat } from './args'
-import { createGateHandler, createLineReader, DECIDED_BY_HUMAN, type LineReader } from './gate'
+import {
+  createGateHandler,
+  createLineReader,
+  DECIDED_BY_HUMAN,
+  type LineReader,
+  requesterConfirmation,
+} from './gate'
 import { readFeedback, readJson, readText } from './input'
 import { CliError, ExitCode, type Io } from './io'
 import { resolveModel } from './model'
@@ -170,6 +176,11 @@ async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate
     `人間の判断待ちで止まりました: ${gate.title} [${gate.kind}${gate.blocking ? '' : ', non-blocking'}]`,
   )
   ui.line(gate.contextSummary.replace(/^/gm, '  '))
+  const confirmation = requesterConfirmation(gate, run)
+  if (confirmation) {
+    ui.line('  起票者に送る文面:')
+    ui.line(confirmation.replace(/^(?=.)/gm, '    '))
+  }
   ui.line(`  質問: ${gate.question}`)
   for (const option of gate.options) {
     ui.line(
@@ -181,6 +192,11 @@ async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate
     '  再開するには（--decision は {"type":"choose","optionId":"..."} / {"type":"answer","text":"..."} / {"type":"reject","reason":"..."}）:',
   )
   ui.line(`    ${command}`)
+  if (confirmation) {
+    ui.line(
+      '  起票者が行を直したときは、直した草案を {"type":"edit","patch":"<草案の JSON>"} で送ると、直した行だけをもう一度確かめます',
+    )
+  }
   ui.line(`人間の判断待ち（run ${runId} / gate ${gate.id}）`)
 }
 

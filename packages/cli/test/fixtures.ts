@@ -211,6 +211,42 @@ export const completesWithDecisionTable = (intake = csvIntake()): Response[] => 
   ]
 }
 
+export const opensRequesterGate = (intake = csvIntake()): Response[] => {
+  const [, pm] = completesWithDecisionTable(intake) as [
+    Response,
+    { object: Record<string, unknown> },
+  ]
+  return [
+    { object: intake },
+    {
+      object: {
+        ...pm.object,
+        assumptions: [
+          {
+            id: 'A1',
+            statement: '文字コードを指定済みの組織の書き出しは今のままにする',
+            source: 'inferred',
+            riskIfWrong: 'medium',
+            needsConfirmation: true,
+            codeFindingIds: ['K1'],
+            proposal: {
+              question: '文字コードを指定済みの組織の書き出しも変えますか？',
+              effort: '今の書き出しのまま。作り足しはない',
+              alternatives: [
+                {
+                  statement: '文字コードを指定済みの組織も Excel で開ける形に変える',
+                  effort: '文字コードの設定を変えるので、同じ設定を使う取り込みにも効く',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    noFindings(),
+  ]
+}
+
 export const opensDecisionGate = (intake = csvIntake()): Response[] => [
   { object: intake },
   { object: pmResponse(intake, { inferredAssumption: true }) },
