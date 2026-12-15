@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
+import type { RunEvent } from '../../src'
 import { createFileRunStore } from '../../src/adapters/file'
 import { createRunSnapshot, describeRunStoreContract } from '../../src/testing'
 
@@ -104,14 +105,42 @@ describe('createFileRunStore', () => {
     },
   )
 
+  it('treats a run file holding another id as a different run', async () => {
+    const dir = join(root, 'case')
+    mkdirSync(dir)
+    const stored = createRunSnapshot({ id: 'run-a' })
+    writeFileSync(join(dir, 'RUN-A.json'), JSON.stringify(stored))
+    const store = createFileRunStore({ dir })
+    await expect(store.load('RUN-A')).resolves.toBeNull()
+    await expect(
+      store.save(createRunSnapshot({ id: 'RUN-A', version: 2 }), { expectedVersion: 1 }),
+    ).rejects.toMatchObject({ code: 'version_conflict' })
+    const event: RunEvent = {
+      schemaVersion: '1',
+      seq: 1,
+      runId: 'RUN-A',
+      at: '2026-12-01T00:00:02.000Z',
+      type: 'stage_started',
+      payload: { stage: 'drafting' },
+    }
+    await expect(store.appendEvent('RUN-A', event)).rejects.toMatchObject({
+      code: 'run_not_found',
+    })
+  })
+
   describe('lock', () => {
-    const lockedStore = (name: string, options: { lockTimeoutMs?: number; staleMs?: number }) => {
+    const lockedStore = (name: string) => {
       const dir = join(root, name)
-      return { store: createFileRunStore({ dir, ...options }), lock: join(dir, 'run-1.json.lock') }
+      return { store: createFileRunStore({ dir }), lock: join(dir, 'run-1.json.lock') }
+    }
+    const leaveStaleLock = (lock: string) => {
+      writeFileSync(lock, 'crashed')
+      const past = new Date(Date.now() - 60_000)
+      utimesSync(lock, past, past)
     }
 
     it('waits while another process holds the lock and proceeds once it is released', async () => {
-      const { store, lock } = lockedStore('lock-held', { lockTimeoutMs: 5_000 })
+      const { store, lock } = lockedStore('lock-held')
       await store.create(createRunSnapshot())
       writeFileSync(lock, 'other')
       const started = Date.now()
@@ -124,12 +153,10 @@ describe('createFileRunStore', () => {
       expect(existsSync(lock)).toBe(false)
     })
 
-    it('takes over a lock left behind longer than staleMs', async () => {
-      const { store, lock } = lockedStore('lock-stale', { lockTimeoutMs: 200, staleMs: 1_000 })
+    it('takes over a lock left behind for more than 30 seconds', async () => {
+      const { store, lock } = lockedStore('lock-stale')
       await store.create(createRunSnapshot())
-      writeFileSync(lock, 'crashed')
-      const past = new Date(Date.now() - 60_000)
-      utimesSync(lock, past, past)
+      leaveStaleLock(lock)
       await store.save(createRunSnapshot({ version: 2, status: 'drafting' }), {
         expectedVersion: 1,
       })
@@ -137,8 +164,25 @@ describe('createFileRunStore', () => {
       expect(readdirSync(join(root, 'lock-stale'))).toEqual(['run-1.json'])
     })
 
-    it('gives up with version_conflict when the lock stays held past lockTimeoutMs', async () => {
-      const { store, lock } = lockedStore('lock-timeout', { lockTimeoutMs: 100, staleMs: 60_000 })
+    it('accepts only one of four concurrent saves over a stale lock', async () => {
+      for (let round = 0; round < 20; round++) {
+        const name = `lock-stale-race-${round}`
+        const { store, lock } = lockedStore(name)
+        await store.create(createRunSnapshot())
+        leaveStaleLock(lock)
+        const stores = [store, store, lockedStore(name).store, lockedStore(name).store]
+        const results = await Promise.allSettled(
+          stores.map((s) =>
+            s.save(createRunSnapshot({ version: 2, status: 'drafting' }), { expectedVersion: 1 }),
+          ),
+        )
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
+        expect(readdirSync(join(root, name))).toEqual(['run-1.json'])
+      }
+    })
+
+    it('gives up with version_conflict when the lock stays held for 5 seconds', async () => {
+      const { store, lock } = lockedStore('lock-timeout')
       await store.create(createRunSnapshot())
       writeFileSync(lock, 'other')
       await expect(
@@ -146,6 +190,6 @@ describe('createFileRunStore', () => {
       ).rejects.toMatchObject({ code: 'version_conflict' })
       await expect(store.load('run-1')).resolves.toMatchObject({ version: 1 })
       expect(existsSync(lock)).toBe(true)
-    })
+    }, 15_000)
   })
 })

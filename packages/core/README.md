@@ -265,14 +265,16 @@ const store = createFileRunStore({ dir: './runs' })
 
 | シンボル | 説明 |
 |---|---|
-| `createFileRunStore({ dir, lockTimeoutMs?, staleMs? })` | 1 run を1つの JSON ファイル（`<dir>/<run-id>.json`。中身は `RunSnapshot`）に置く `RunStore`。プロセスを再起動しても run が残り、別のプロセスから `resume()` できます。`RunStore` の契約どおりに動きます（`inMemoryStore()` と同じ契約テストを通しています）。ディレクトリは最初の書き込みで `0700`、ファイルは `0600` で作ります |
-| `FileRunStoreOptions` | オプションの型。`lockTimeoutMs`（ロックを待つ上限。既定 5,000）・`staleMs`（これより古いロックファイルは異常終了の残りとみなして取り直す。既定 30,000） |
+| `createFileRunStore({ dir })` | 1 run を1つの JSON ファイル（`<dir>/<run-id>.json`。中身は `RunSnapshot`）に置く `RunStore`。プロセスを再起動しても run が残り、別のプロセスから `resume()` できます。`RunStore` の契約どおりに動きます（`inMemoryStore()` と同じ契約テストを通しています）。ディレクトリは無ければ `0700` で作り（既にあるディレクトリの権限は変えません）、ファイルは `0600` で作ります |
+| `FileRunStoreOptions` | オプションの型（`{ dir }`） |
 
 - **Node.js 専用**です（`node:fs/promises` を使います）。ブラウザや Edge のランタイムでは使えません
-- ファイル名は run ID を `encodeURIComponent` で変換したものです。`/` や `\` は `%2F` などになるため、run ID がどんな文字列でも `dir` の外には書きません
+- `dir` は run の保存専用にしてください（ほかの `.json` ファイルがあると `list` が壊れます）
+- ファイル名は run ID を `encodeURIComponent` で変換したものです。`/` や `\` は `%2F` などになるため、run ID がどんな文字列でも `dir` の外には書きません。変換した後の長さは約 200 バイトまでです（英数字は 1 文字 1 バイト、日本語は 1 文字 9 バイト）。超えると Node のエラー（`ENAMETOOLONG`）になります
+- 大文字と小文字を区別しないファイルシステム（macOS・Windows の既定）では、大文字と小文字だけが違う run ID は同じファイルになります。ファイルの中の `id` が違えば別の run として扱い、`load` は `null`、`save` は `version_conflict`、`appendEvent` は `run_not_found` になります
 - 書き込みは一時ファイルに書いてから `rename` で置き換えるので、途中で落ちても読みかけの JSON は残りません
-- `create` / `save` / `appendEvent` は、run ごとのロックファイル（`<run-id>.json.lock`）で「読んで比べて書く」を不可分にします。同じディレクトリを使う複数のプロセスが同じ run に同時に書いても、片方は `KurokoError('version_conflict')` になります。ロックが `lockTimeoutMs` のうちに取れなければ `version_conflict`、`staleMs` より古いロックは取り直します
-- **制限**: ロックはロックファイルの作成（`O_EXCL`）と更新時刻に頼るため、1 台のマシンのローカルディスクで使う前提です。NFS などで複数のホストから同じディレクトリを共有する使い方では、同時書き込みの検出を保証しません。複数のホストで run を共有するなら、DB などの `RunStore` を実装してください
+- `create` / `save` / `appendEvent` は、run ごとのロックファイル（`<run-id>.json.lock`）で「読んで比べて書く」を不可分にします。同じディレクトリを使う複数のプロセスが同じ run に同時に書いても、成功するのは1つだけで、ほかは `KurokoError('version_conflict')` になります。ロックが 5 秒のうちに取れなければ `version_conflict`、30 秒より古いロックは異常終了の残りとみなして取り直します
+- **制限**: ロックはロックファイルの作成（`O_EXCL`）と更新時刻に頼るため、1 台のマシンのローカルディスクで使う前提です。NFS などで複数のホストから同じディレクトリを共有する使い方では、同時書き込みの検出を保証しません。複数のホストで run を共有するなら、DB などの `RunStore` を実装してください。また、ロックを持ったまま 30 秒より長く止まったプロセスがあると、ほかのプロセスがロックを取り直すため、同時書き込みを防げません
 - 保存先に書き込めないとき（権限がない・容量が足りないなど）は、Node のエラー（`code` が `EACCES` / `ENOSPC` などの `Error`。`KurokoError` ではありません）をそのまま投げます。そのとき保存済みの run のファイルは書き換えません
 - `load` / `list` はロックを取らずに読みます。`dir` がまだなければ `null` / 空の配列を返します
 
