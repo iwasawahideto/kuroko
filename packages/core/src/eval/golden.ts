@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CodeFindings, FeedbackInput } from '../contracts'
+import { CodeFindings, FeedbackInput, Tickets } from '../contracts'
 
 const phrases = z.array(z.string().trim().min(1)).default([])
 
@@ -8,6 +8,10 @@ export const GoldenExpectations = z.object({
   mustAsk: phrases,
   mustNotClaim: phrases,
   expectedOutOfScope: phrases,
+  /** Spec の relatedTickets に載るべきチケットの ID（完全一致）。決定論チェックだけに使い、採点モデルには渡さない */
+  expectedRelatedTickets: z.array(z.string().trim().min(1)).optional(),
+  /** 担当の分かれ（handoffs）に出て、完了条件には出ないべき作業。決定論チェックだけに使い、採点モデルには渡さない */
+  expectedHandoffs: z.array(z.string().trim().min(1)).optional(),
 })
 export type GoldenExpectations = z.infer<typeof GoldenExpectations>
 export type GoldenExpectationsInit = z.input<typeof GoldenExpectations>
@@ -22,6 +26,8 @@ export const GoldenRecord = z.object({
   feedback: FeedbackInput,
   /** 既存コードを調べた事実。start() にそのまま渡す */
   codeFindings: CodeFindings.optional(),
+  /** 関連チケットの検索が返すチケット。生成では ticketSearch がそのまま返す */
+  tickets: Tickets.optional(),
   /** 人手で書いた理想の Spec。部分的な期待値でもよい（SpecDraft として妥当な場合だけ決定論チェックにかける） */
   idealSpec: z.record(z.string(), z.unknown()).optional(),
   expectations: GoldenExpectations,

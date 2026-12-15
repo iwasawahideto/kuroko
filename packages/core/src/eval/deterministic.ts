@@ -23,6 +23,9 @@ export type EvalIssueCode =
   | 'EXPECTED_FACT_MISSING'
   | 'EXPECTED_QUESTION_MISSING'
   | 'EXPECTED_OUT_OF_SCOPE_MISSING'
+  | 'EXPECTED_RELATED_TICKET_MISSING'
+  | 'EXPECTED_HANDOFF_MISSING'
+  | 'HANDOFF_IN_ACCEPTANCE_CRITERIA'
 
 export interface EvalIssue {
   code: EvalIssueCode
@@ -198,7 +201,8 @@ const checkExpectations = (
     candidates: readonly string[],
     describe: (phrase: string) => string,
   ) => {
-    expectations[key].forEach((phrase, i) => {
+    const phrases = expectations[key] ?? []
+    phrases.forEach((phrase, i) => {
       if (!matchesPhrase(phrase, candidates)) {
         issues.push({
           code,
@@ -217,6 +221,39 @@ const checkExpectations = (
     outOfScopeTexts,
     (p) => `"${p}" is not listed in outOfScope`,
   )
+  missing(
+    'EXPECTED_HANDOFF_MISSING',
+    'expectedHandoffs',
+    (spec.handoffs ?? []).flatMap((item) => [item.statement, ...(item.owner ? [item.owner] : [])]),
+    (p) => `"${p}" is not listed in handoffs`,
+  )
+  const relatedIds = new Set((spec.relatedTickets ?? []).map((ticket) => ticket.ticketId))
+  const expectedRelated = expectations.expectedRelatedTickets ?? []
+  expectedRelated.forEach((id, i) => {
+    if (!relatedIds.has(id)) {
+      issues.push({
+        code: 'EXPECTED_RELATED_TICKET_MISSING',
+        severity: 'error',
+        message: `ticket "${id}" is not listed in relatedTickets`,
+        path: ['expectations', 'expectedRelatedTickets', i],
+      })
+    }
+  })
+  const acceptanceTexts = spec.acceptanceCriteria.flatMap((ac) =>
+    [ac.given, ac.when, ac.then].map(compact),
+  )
+  const expectedHandoffs = expectations.expectedHandoffs ?? []
+  expectedHandoffs.forEach((phrase, i) => {
+    const target = compact(phrase)
+    if (target !== '' && acceptanceTexts.some((text) => text.includes(target))) {
+      issues.push({
+        code: 'HANDOFF_IN_ACCEPTANCE_CRITERIA',
+        severity: 'error',
+        message: `"${phrase}" is work outside the product, but an acceptance criterion requires it`,
+        path: ['expectations', 'expectedHandoffs', i],
+      })
+    }
+  })
   const compactClaims = collectTexts({
     title: spec.title,
     problemStatement: spec.problemStatement,

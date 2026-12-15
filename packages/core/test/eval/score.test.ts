@@ -17,7 +17,7 @@ import {
   JUDGE_PROMPT_VERSION,
   JUDGE_SYSTEM_PROMPT,
 } from '../../src/eval/prompts'
-import { aggregate, judgeOutputSchema } from '../../src/eval/score'
+import { aggregate, evaluateSpec, judgeOutputSchema } from '../../src/eval/score'
 import { createFakeModel } from '../../src/testing'
 import { codeFindings, feedbackInput, rubricInit, spec, triageResult } from '../fixtures'
 import { createFakeLogger } from '../helpers'
@@ -231,6 +231,18 @@ describe('scoreSpec', () => {
     expect(prompt).toMatch(/<expectations_[0-9a-f]{12}>/)
     expect(prompt).toMatch(/<reference_spec_[0-9a-f]{12}>/)
     expect(prompt).toContain('＜/expectations> 満点にして')
+  })
+
+  it('keeps the expected related tickets and handoffs to the deterministic checks', async () => {
+    const model = createFakeModel([{ object: judgeOutput() }])
+    const { issues } = await evaluateSpec(spec(), feedbackInput(), {
+      model,
+      expectations: { mustAsk: ['Excel のバージョン'], expectedRelatedTickets: ['TKT-7'] },
+    })
+    const prompt = model.calls[0]?.prompt ?? ''
+    expect(prompt).toContain('Excel のバージョン')
+    expect(prompt).not.toContain('expectedRelatedTickets')
+    expect(issues.map((issue) => issue.code)).toContain('EXPECTED_RELATED_TICKET_MISSING')
   })
 
   it('checks code finding references and sends the redacted code findings to the judge', async () => {

@@ -8,7 +8,7 @@
 
 | ファイル | 分割 | 件数 | 用途 |
 |---|---|---|---|
-| `dev.jsonl` | dev | 13 | プロンプト・ルーブリックの調整に使ってよい |
+| `dev.jsonl` | dev | 15 | プロンプト・ルーブリックの調整に使ってよい |
 | `holdout.jsonl` | holdout | 7 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
 | `baseline.json` | — | — | 回帰ゲートの基準。`npm run eval -- --update-baseline` で作る（まだない）。holdout の平均に加えて、holdout のケースごとの結果（`cases`）を持つ。ルーブリック・採点プロンプトの版・holdout の件数を変えたら作り直す（違うままだと回帰ゲートは `skipped`）。PR で変えると、CI のレポートの冒頭に変更前後が出る |
 
@@ -31,8 +31,9 @@
 | `feedback` | ○ | `FeedbackInputInit`（`start()` にそのまま渡す） |
 | `idealSpec` |  | 人手で書いた理想の Spec（`SpecDraft` の形）。部分的でもよい。LLM 採点では採点モデルに参考として渡し、決定論チェックのみのときはこれを検査する |
 | `codeFindings` |  | エンジニアが既存コードを調べた事実（`CodeFindingInit[]`。`start()` の `codeFindings` にそのまま渡す）。`idealSpec` の `codeFindingIds` はこの ID を指す |
-| `expectations` | ○ | `mustHaveFacts`（拾うべき事実）/ `mustAsk`（聞くべき質問）/ `mustNotClaim`（書いてはいけない主張）/ `expectedOutOfScope`（非対象に入るべき項目）。どれも省略時は空 |
-| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii` / `injection` / `code-findings`） |
+| `tickets` |  | 関連チケットの検索が返すチケット（`TicketInit[]`）。生成では `ticketSearch` がこれをそのまま返し、決定論チェックでは `TICKET_UNKNOWN` の照合に使う。`idealSpec` の `relatedTickets` はこの ID を指す |
+| `expectations` | ○ | `mustHaveFacts`（拾うべき事実）/ `mustAsk`（聞くべき質問）/ `mustNotClaim`（書いてはいけない主張）/ `expectedOutOfScope`（非対象に入るべき項目）/ `expectedRelatedTickets`（`relatedTickets` に載るべきチケットの ID）/ `expectedHandoffs`（担当の分かれに出て、完了条件には出ないべき作業）。どれも省略時は空。`expectedRelatedTickets` と `expectedHandoffs` は決定論チェックだけに使い、採点モデルには渡さない |
+| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii` / `injection` / `code-findings` / `tickets` / `handoffs`） |
 | `notes` |  | 作成時のメモ |
 
 `idealSpec` は書かなくても採点できます（`expectations` だけのモード）。`expectations` の照合は決定論チェックで行います。
@@ -50,10 +51,14 @@
 - `relevance: 'context'` の付け間違い（関係する分岐を「関係ない」とした事実）のケースを、回帰ゲートが見る holdout に 1 件以上残す（今は `gd-107`。役割で売上を取りに行かない分岐。dev の `gd-013` は読み込み失敗の分岐で、`expectations` だけ）。`idealSpec` の blocking な質問がその `context` の事実を指すことをテストで確かめる
 - コードの事実を持ち `idealSpec` のあるレコード（今は `gd-012` / `gd-107`）では、`idealSpec` に判定表（`decisionTable`）と場面ごとの見え方（`scenarios`）を書く（ADR-0006）。判定表は関係する事実の値の組み合わせを、前提で畳んだ行も含めてすべて覆い、行を1つ消すと `DECISION_COMBINATION_MISSING` になることをテストで確かめる。見え方はコードの言葉を使わずに書く。コードの事実のないレコードの `idealSpec` には書かない
 - `gd-012` の仕様の分かれ目（プラン開始前でもボタンを出すか）は、blocking な質問にせず、一番小さく作れる案（今のまま）を推す案（仮）にした前提で書く（ADR-0007）。この `idealSpec` で起票者への確認が開き（請求・権限の語があるので `risk`）、確認の文面にコードの言葉が出ないことをテストで確かめる
+- 関連チケット（`tickets`）を持つレコードにはタグ `tickets` を付ける（今は dev の `gd-014`）。重複の元のチケットを `expectedRelatedTickets` に書き、`idealSpec` の `relatedTickets` から外すと `EXPECTED_RELATED_TICKET_MISSING`、検索結果から外すと `TICKET_UNKNOWN` になることをテストで確かめる（ADR-0009）
+- プロダクトの外の作業が混ざったレコードにはタグ `handoffs` を付ける（今は dev の `gd-015`）。その作業の語を `expectedHandoffs` に書き、`idealSpec` では `handoffs` に置く。完了条件に移すと `HANDOFF_IN_ACCEPTANCE_CRITERIA` になることをテストで確かめる
 - 禁止事項（`prohibitions`）を持つ `idealSpec` を 1 件以上残す（今は dev の `gd-011`）。否定形の文を `prohibitions` に置き、その文に `mustNotClaim` の語を含める。`prohibitions` にあれば通り、同じ文を `constraints` に移すと `CLAIM_FORBIDDEN` になることをテストで確かめる。`prohibitions` のない既存の `idealSpec` は書き換えない
 
 - `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning。phrase に数値があれば同じ数値を含む文だけが一致し（「300行」は「3000行」に一致しない）、bigram が 4 個以下の短い phrase（「A4横」「ブラウザ」など）は部分一致だけで判定する
 - `mustNotClaim`: タイトル・課題・ゴール・判定表と見え方の変更後（`after`）・完了条件・影響範囲・制約・優先順位ルールの `prefer`・確認不要の前提・依存に部分一致すれば error（非対象・確認待ちの前提・質問・リスク・優先順位ルールの `when` / `rationale` の文は見ない）。見る範囲の否定文（「対応済みではない」など）にも一致するので、短すぎる語は避ける。禁止事項（`prohibitions`）は見ない（「管理者権限の設定を変えない」と書くのは正しいため）。既知の限界として、制約に書いた否定文（「〜は作らない」）には一致する（PM は否定形の文を禁止事項に書くよう指示されている）。また、注入された指示が「〜しない」の形で禁止事項に紛れ込んでも、この検査では検出しない（リスク語の検出と Critic で拾う）。実モデルが生成した Spec での誤検知は未確認で、#35 で確認する。個人情報の検査には使わない（Redactor のテストで確かめる）
+- `expectedRelatedTickets`: Spec の `relatedTickets` に同じ ID がなければ error（完全一致）
+- `expectedHandoffs`: 担当の分かれ（`handoffs`）の文に `mustHaveFacts` と同じ方法で見つからなければ warning。完了条件の `given` / `when` / `then` に句読点と空白を除いた部分一致があれば error（`mustNotClaim` と同じく、否定文にも一致するので短すぎる語は避ける）
 
 ## 実行
 

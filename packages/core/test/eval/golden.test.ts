@@ -100,9 +100,48 @@ describe('test/golden', () => {
         feedback: { text: record.feedback.text },
         expectations: record.expectations,
         ...(record.codeFindings && { codeFindings: record.codeFindings }),
+        ...(record.tickets && { tickets: record.tickets }),
       })
       expect(report.issues, record.id).toEqual([])
     }
+  })
+
+  it('pins the original ticket of a duplicate and keeps the outside work out of the acceptance criteria', () => {
+    const { records } = parseGoldenDataset(goldenFiles)
+    const byId = (id: string) => {
+      const record = records.find((r) => r.id === id)
+      if (!record?.idealSpec) throw new Error(id)
+      return { record, ideal: SpecDraft.parse(record.idealSpec) }
+    }
+    const codesOf = (spec: SpecDraft, options: Parameters<typeof checkSpec>[1]) =>
+      checkSpec(spec, { phase: 'draft', ...options }).issues.map((issue) => issue.code)
+
+    const duplicate = byId('gd-014')
+    const { expectations, tickets } = duplicate.record
+    expect(expectations.expectedRelatedTickets).toEqual(['TKT-482'])
+    expect(codesOf({ ...duplicate.ideal, relatedTickets: [] }, { expectations })).toEqual([
+      'EXPECTED_RELATED_TICKET_MISSING',
+    ])
+    expect(
+      codesOf(duplicate.ideal, { tickets: (tickets ?? []).filter((t) => t.id !== 'TKT-482') }),
+    ).toEqual(['TICKET_UNKNOWN'])
+
+    const mixed = byId('gd-015')
+    const [first, ...rest] = mixed.ideal.acceptanceCriteria
+    if (!first) throw new Error('gd-015')
+    const helpInAc: SpecDraft = {
+      ...mixed.ideal,
+      handoffs: undefined,
+      acceptanceCriteria: [
+        first,
+        ...rest,
+        { ...first, id: 'AC-9', then: 'ヘルプ記事に有効期限が7日と書いてある' },
+      ],
+    }
+    expect(codesOf(helpInAc, { expectations: mixed.record.expectations })).toEqual([
+      'EXPECTED_HANDOFF_MISSING',
+      'HANDOFF_IN_ACCEPTANCE_CRITERIA',
+    ])
   })
 
   it('keeps records whose code findings break what the request takes for granted', () => {

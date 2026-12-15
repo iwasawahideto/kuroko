@@ -197,6 +197,7 @@ const generator =
       judgeModel,
       store: inMemoryStore(),
       onHumanGate: autoApprove({ decidedBy: 'eval' }),
+      ...(record.tickets && { ticketSearch: { search: async () => record.tickets ?? [] } }),
     })
     const result = await agent.start({
       feedback: record.feedback,

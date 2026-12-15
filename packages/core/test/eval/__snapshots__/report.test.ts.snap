@@ -25,9 +25,9 @@ exports[`formatEvalReport > renders a deterministic-only run 1`] = `
 
 | 分割 | 件数 | 評価済み | 合格 | 平均 |
 |---|---|---|---|---|
-| dev | 13 | 7 | 7 | — |
+| dev | 15 | 9 | 9 | — |
 | holdout | 7 | 4 | 4 | — |
-| 全体 | 20 | 11 | 11 | — |
+| 全体 | 22 | 13 | 13 | — |
 
 決定論チェックのみ: error がなければ pass。idealSpec のないレコードはスキップする。
 
@@ -52,6 +52,8 @@ LLM 採点をしていないため、軸別スコアはない。
 | gd-011 | dev | 決定論のみ | — | pass |  |
 | gd-012 | dev | 決定論のみ | — | pass |  |
 | gd-013 | dev | スキップ | — | — | idealSpec がなく、Spec を生成していない |
+| gd-014 | dev | 決定論のみ | — | pass |  |
+| gd-015 | dev | 決定論のみ | — | pass |  |
 | gd-101 | holdout | 決定論のみ | — | pass |  |
 | gd-102 | holdout | 決定論のみ | — | pass |  |
 | gd-103 | holdout | スキップ | — | — | idealSpec がなく、Spec を生成していない |

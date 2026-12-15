@@ -218,7 +218,11 @@ async function evaluateRecord(
   }
   if (!options.model) {
     const text = redactor ? await redactor.redact(record.feedback.text) : record.feedback.text
-    const report = checkSpec(generated.spec, { ...context, feedback: { text } })
+    const report = checkSpec(generated.spec, {
+      ...context,
+      ...(record.tickets && { tickets: record.tickets }),
+      feedback: { text },
+    })
     return {
       ...base,
       ...generator,

@@ -115,6 +115,12 @@ const resolveFeedback = async (
   return redactor ? { ...parsed.data, text: await redactor.redact(parsed.data.text) } : parsed.data
 }
 
+const judgedExpectations = ({
+  expectedRelatedTickets: _related,
+  expectedHandoffs: _handoffs,
+  ...rest
+}: GoldenExpectations) => rest
+
 const resolveExpectations = (
   input: GoldenExpectationsInit | undefined,
 ): GoldenExpectations | undefined => {
@@ -198,7 +204,9 @@ export async function evaluateSpec(
       ),
       inputHash,
       ...(feedback && { feedbackText: feedback.text }),
-      ...(expectations && { expectations: await forJudge(expectations, redactor) }),
+      ...(expectations && {
+        expectations: await forJudge(judgedExpectations(expectations), redactor),
+      }),
       ...(options.idealSpec !== undefined && {
         idealSpec: await forJudge(options.idealSpec, redactor),
       }),
