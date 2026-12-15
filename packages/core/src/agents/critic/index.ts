@@ -31,11 +31,13 @@ export interface CriticInput {
   language: OutputLanguage
   inputHash: string
   codeFindings?: readonly CodeFinding[]
+  focusIds?: readonly string[]
 }
 
 export interface CriticMeta {
   promptVersion: string
   modelCalls: number
+  outsideFocus?: number
 }
 
 export type CriticOutcome =
@@ -71,9 +73,16 @@ export async function critiqueSpec(input: CriticInput, deps: CriticDeps): Promis
     })
     return { kind: 'failed', reason: generated.reason, detail: generated.detail, meta }
   }
+  const focus = input.focusIds && input.focusIds.length > 0 ? new Set(input.focusIds) : undefined
+  const kept = focus
+    ? generated.object.findings.filter(
+        (finding) =>
+          finding.targetIds.length === 0 || finding.targetIds.some((id) => focus.has(id)),
+      )
+    : generated.object.findings
   const report: CritiqueReport = {
     schemaVersion: SCHEMA_VERSION,
-    findings: generated.object.findings.map((finding, i) => ({ ...finding, id: `CR${i + 1}` })),
+    findings: kept.map((finding, i) => ({ ...finding, id: `CR${i + 1}` })),
   }
   const count = (severity: string) => report.findings.filter((f) => f.severity === severity).length
   logger?.info('critic reviewed the draft', {
@@ -84,5 +93,13 @@ export async function critiqueSpec(input: CriticInput, deps: CriticDeps): Promis
     medium: count('medium'),
     low: count('low'),
   })
-  return { kind: 'reviewed', report, meta: { ...meta, modelId: generated.modelId } }
+  return {
+    kind: 'reviewed',
+    report,
+    meta: {
+      ...meta,
+      modelId: generated.modelId,
+      ...(focus && { outsideFocus: generated.object.findings.length - kept.length }),
+    },
+  }
 }

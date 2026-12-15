@@ -12,5 +12,6 @@ export { isKurokoError, KUROKO_ERROR_CODES, KurokoError, type KurokoErrorCode } 
 export { defineRubric } from './eval/rubric'
 export * from './format'
 export * from './lint'
+export { isRequesterGate, REVISE_ROWS_OPTION_ID } from './pipeline/gates'
 export type * from './ports'
 export { createDefaultRedactor } from './privacy/redactor'

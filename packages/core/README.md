@@ -76,6 +76,7 @@ if (run.status === 'awaiting_human') {
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す。`options.codeFindings` に `values` を持つコードの事実を渡すと、判定表（`decisionTable`）が `relevant` の事実の値の組み合わせをすべて覆っているかも検査する（判定表のない Spec は、`relevant` の事実があっても warning の `DECISION_TABLE_MISSING` だけ） |
 | `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options`（`FormatSpecMarkdownOptions`）の `language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない（禁止事項（`prohibitions`）は制約の後に「禁止事項 / Must not」の節として出し、`undefined` か空なら出さない）。場面ごとの見え方（`scenarios`）があれば題の直後に「場面ごとの見え方 / What each person sees」の表として出し、判定表（`decisionTable`）は最後に「付録: 判定表 / Appendix: decision table」の表として出す（どちらもなければ今までと同じ出力）。表のセルの `\` と `|` はエスケープする。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
 | `formatRequesterConfirmation(spec, options?)` | 起票者（ビジネス側）に送る確認の文面を Markdown で作る。場面ごとの見え方の表（行の番号・誰が・どの場面で・今・変更後。変えない行は「変えない」）と、推す案（仮）で埋めた前提（`proposal` を持ち `needsConfirmation` が `true` の `Assumption`）ごとの問い・推す案・ほかの案と作る重さを出し、「推す案でよければ OK とだけ返してください。違う場面があれば行の番号で教えてください。」で結ぶ。ID・ファイルの場所・コードの識別子は出さない。`options`（`FormatRequesterConfirmationOptions`）の `language` は `formatSpecMarkdown` と同じ。表のセルは `formatSpecMarkdown` と同じくエスケープする |
+| `isRequesterGate(gate)` | 起票者への確認のゲート（選択肢に `REVISE_ROWS_OPTION_ID` がある）かどうか。CLI などがゲートと一緒に `formatRequesterConfirmation` の文面を出すのに使う |
 | `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない。`prohibitions` / `decisionTable` / `scenarios` のない Spec ではキー自体を出さない |
 | `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent` と `scoreSpec` / `runDataset` は `redactor` を指定しなければこれを既定で使う（適用範囲は「使い方」の末尾） |
 | `KurokoError` | コアが投げる例外。`code` は `invalid_config` / `invalid_rubric` / `invalid_human_decision` / `invalid_input` / `invalid_model_output` / `model_unavailable` / `not_implemented` / `run_not_found` / `version_conflict` |
@@ -90,6 +91,7 @@ if (run.status === 'awaiting_human') {
 | `SPEC_LINT_RULES` | SpecLint のルール ID と重要度の表 |
 | `UNVERIFIABLE_TERMS` | `AC_UNVERIFIABLE` の判定語リスト |
 | `DEFAULT_MAX_HUMAN_GATES` | 1 run あたりの人間ゲートの既定上限（3） |
+| `REVISE_ROWS_OPTION_ID` | 起票者への確認のゲートで「行の番号で直す」を表す選択肢の ID（`'revise_rows'`） |
 
 ### Zod スキーマ（契約）
 
@@ -158,6 +160,8 @@ try {
 
 停止条件（方針が分かれている、blocking な未確定事項がある、課金・認証・個人情報・不可逆操作に関わる、要件が矛盾する、原文にない重要な前提がある、既存の挙動や互換性に触れる、Critic の重大な指摘が2周で解消しない、Intake の確からしさが低い、など）に当たると、ゲートを作って `onHumanGate` を呼びます。ゲートは選択肢が2〜4件（`missing_info` は0件の自由回答もある）、全選択肢に `consequences`（選ぶと何が変わるか）、推奨は最大1件です。数値目標がないだけのときは non-blocking のゲート（推奨は「目標値なしで確定」）を1回だけ開き、`onHumanGate` がなければ開かずに確定します。
 
+`start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。コードの事実のない run では開かず、今までと同じゲートになります。
+
 #### resume()
 
 ```ts
@@ -169,7 +173,7 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 | `{ type: 'choose', optionId: 'approve' }` | 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed` |
 | `{ type: 'choose', optionId }`（`revise`・方針の選択肢など） | 決定（選択肢の `label` と `comment`）を PM に渡して草案を作り直し、Critic にかけ直す。また止まれば `awaiting_human` |
 | `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
-| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision` |
+| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision`。起票者への確認のゲートでは、残った推す案（仮）を起票者の決定にしたうえで、直した項目と、それを指す完了条件・見え方だけを Critic に確かめさせる（何も直していなければ Critic を呼ばずに確定する。SpecLint は草案全体を検査する） |
 | `{ type: 'reject', reason }` | `cancelled` |
 
 - `getRun()` の `status` が `needs_input` のとき（Intake の段階のゲートに `answer` を返すとき）は `feedback` が必須です。使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使います

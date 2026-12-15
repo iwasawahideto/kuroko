@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest'
+import { isRequesterGate, type RunResult, RunSnapshot, type SpecDraft } from '../../src'
+import type { FakeModelResponse } from '../../src/testing'
+import { sample } from '../agents/intake/load-fixtures'
+import { codeFindings, provisionalAnswer, requesterSpec } from '../fixtures'
+import { findings, noFindings, pmResponseFor, setup } from './helpers'
+
+const csv = () => sample('synthetic-01')
+const intake = (): FakeModelResponse => ({ object: sample('synthetic-01').modelResponse })
+const defer = async () => undefined
+
+const pmWith = (assumptions: unknown[]): FakeModelResponse => {
+  const response = pmResponseFor(csv()) as { acceptanceCriteria: Record<string, unknown>[] }
+  const { decisionTable, scenarios } = requesterSpec()
+  return {
+    object: {
+      ...response,
+      decisionTable,
+      scenarios,
+      acceptanceCriteria: response.acceptanceCriteria.map((ac) => ({
+        ...ac,
+        codeFindingIds: ['K1'],
+        decisionRowIds: ['DT-2', 'DT-1'],
+      })),
+      assumptions,
+    },
+  }
+}
+
+const expectStatus = <S extends RunResult['status']>(result: RunResult, status: S) => {
+  expect(result.status).toBe(status)
+  if (result.status !== status) throw new Error(JSON.stringify(result))
+  return result as Extract<RunResult, { status: S }>
+}
+
+const pausedAtRequester = async (more: FakeModelResponse[] = []) => {
+  const ctx = setup([intake(), pmWith([provisionalAnswer()]), noFindings(), ...more], {
+    onHumanGate: defer,
+  })
+  const started = expectStatus(
+    await ctx.agent.start({ feedback: csv().feedback, codeFindings: codeFindings() }),
+    'awaiting_human',
+  )
+  expect(isRequesterGate(started.gate)).toBe(true)
+  const draft = (await ctx.agent.getRun(started.runId)).specDraft as SpecDraft
+  return { ...ctx, started, draft }
+}
+
+const takeAlternative = (draft: SpecDraft): SpecDraft => ({
+  ...draft,
+  decisionTable: draft.decisionTable?.map((row) =>
+    row.id === 'DT-1' ? { ...row, changed: true, after: 'BOM 付きの UTF-8 で書き出す' } : row,
+  ),
+  scenarios: draft.scenarios?.map((scenario) =>
+    scenario.id === 'SC-2' ? { ...scenario, after: '日本語がそのまま読める' } : scenario,
+  ),
+  assumptions: draft.assumptions.map((a) =>
+    a.id === 'A2'
+      ? { ...a, statement: '文字コードを指定済みの組織も Excel で開ける形に変える' }
+      : a,
+  ),
+})
+
+describe('the requester gate', () => {
+  it('opens after the code findings, the PM draft and the critic, and finalizes on OK with one resume()', async () => {
+    const { agent, model, started } = await pausedAtRequester()
+    expect(model.calls.map((call) => call.prompt.match(/^\w+/)?.[0])).toEqual([
+      expect.any(String),
+      'Write',
+      'Review',
+    ])
+    expect(started.gate).toMatchObject({
+      kind: 'decision',
+      question: '起票者の返事はどちらですか？',
+    })
+
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'choose', optionId: 'approve' },
+      }),
+      'completed',
+    )
+    expect(model.calls).toHaveLength(3)
+    expect(result.spec.assumptions).toEqual([
+      { ...provisionalAnswer(), source: 'stated_by_stakeholder', needsConfirmation: false },
+    ])
+    expect(result.spec.openQuestions.filter((q) => q.blocking)).toEqual([])
+    const run = await agent.getRun(started.runId)
+    expect(RunSnapshot.safeParse(run).success).toBe(true)
+    expect(run.events.slice(-2).map((event) => event.type)).toEqual([
+      'gate_decided',
+      'run_completed',
+    ])
+  })
+
+  it('takes row corrections as an edit, settles the rest as recommended and checks only what changed', async () => {
+    const { agent, model, started, draft } = await pausedAtRequester([
+      findings(
+        {
+          id: 'x',
+          aspect: 'missing',
+          severity: 'high',
+          message: '関係ない指摘',
+          targetIds: ['G1'],
+        },
+        {
+          id: 'x',
+          aspect: 'terminology',
+          severity: 'low',
+          message: '直した行の言い回し',
+          targetIds: ['SC-2'],
+        },
+      ),
+    ])
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'edit', patch: JSON.stringify(takeAlternative(draft)) },
+      }),
+      'completed',
+    )
+    expect(result.spec.assumptions[0]).toMatchObject({
+      statement: '文字コードを指定済みの組織も Excel で開ける形に変える',
+      source: 'stated_by_stakeholder',
+      needsConfirmation: false,
+    })
+    expect(result.spec.decisionTable?.map((row) => row.changed)).toEqual([true, true])
+
+    expect(model.calls).toHaveLength(4)
+    const focus = model.calls[3]?.prompt.match(/<changed_items_\w+>\n([\s\S]*?)\n<\/changed_items/)
+    expect(JSON.parse(focus?.[1] ?? 'null')).toEqual(['DT-1', 'SC-2', 'A2', 'AC-1'])
+
+    const run = await agent.getRun(started.runId)
+    expect(run.critique?.findings.map((f) => f.targetIds)).toEqual([['SC-2']])
+    const payloadOf = (type: string, stage?: string) =>
+      run.events.findLast(
+        (e) => e.type === type && (stage === undefined || e.payload.stage === stage),
+      )?.payload
+    expect(payloadOf('spec_revised')).toMatchObject({
+      source: 'human',
+      confirmedAssumptionIds: ['A2'],
+    })
+    expect(payloadOf('stage_started', 'critic')).toMatchObject({
+      focusIds: ['DT-1', 'SC-2', 'A2', 'AC-1'],
+    })
+    expect(payloadOf('critique_recorded')).toMatchObject({ high: 0, low: 1, outsideFocus: 1 })
+  })
+
+  it('finalizes an edit that changes nothing without calling the critic again', async () => {
+    const { agent, model, started, draft } = await pausedAtRequester()
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'edit', patch: JSON.stringify(draft) },
+      }),
+      'completed',
+    )
+    expect(model.calls).toHaveLength(3)
+    expect(result.spec.version).toBe(draft.version + 1)
+    expect(result.spec.assumptions[0]?.source).toBe('stated_by_stakeholder')
+  })
+
+  it('sends a correction chosen with a comment to the PM like any other revision', async () => {
+    const { agent, model, started } = await pausedAtRequester([pmWith([]), noFindings()])
+    expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'choose', optionId: 'revise_rows', comment: '2 行目も変えてほしい' },
+      }),
+      'completed',
+    )
+    expect(model.calls[3]?.prompt).toContain('"chosen": "行の番号で直す"')
+    expect(model.calls[3]?.prompt).toContain('"comment": "2 行目も変えてほしい"')
+  })
+
+  it('is not opened in a run without code findings, which keeps the gates it had', async () => {
+    const { proposal, codeFindingIds: _c, ...answer } = provisionalAnswer()
+    const withoutCode = {
+      ...answer,
+      proposal: proposal && {
+        ...proposal,
+        alternatives: proposal.alternatives.map(({ codeFindingIds: _k, ...alt }) => alt),
+      },
+    }
+    const { agent } = setup(
+      [intake(), { object: { ...pmResponseFor(csv()), assumptions: [withoutCode] } }, noFindings()],
+      { onHumanGate: defer },
+    )
+    const started = expectStatus(await agent.start({ feedback: csv().feedback }), 'awaiting_human')
+    expect(isRequesterGate(started.gate)).toBe(false)
+    expect(started.gate.title).toBe('Spec 草案の確認')
+  })
+
+  it('does not settle provisional answers on an edit at a gate opened before the requester gate existed', async () => {
+    const { agent, model, store, started, draft } = await pausedAtRequester([noFindings()])
+    const run = await store.load(started.runId)
+    if (!run?.gate) throw new Error('no gate')
+    const oldGate = {
+      ...run.gate,
+      options: run.gate.options.map((o) => (o.id === 'revise_rows' ? { ...o, id: 'revise' } : o)),
+    }
+    await store.save(
+      { ...run, version: run.version + 1, gate: oldGate },
+      { expectedVersion: run.version },
+    )
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'edit', patch: JSON.stringify(draft) },
+      }),
+      'awaiting_human',
+    )
+    expect(model.calls[3]?.prompt).not.toContain('changed_items')
+    expect(isRequesterGate(result.gate)).toBe(true)
+    const saved = await agent.getRun(started.runId)
+    expect(saved.specDraft?.assumptions[0]?.needsConfirmation).toBe(true)
+  })
+})

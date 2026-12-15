@@ -43,6 +43,7 @@ import { computeInputHash } from '../privacy/hash'
 import {
   decisionTexts,
   effectiveDecisions,
+  focusIds,
   knownGateIds,
   latestRecord,
   parseDecision,
@@ -59,6 +60,7 @@ import {
   intakeGate,
   isGateBudgetExceeded,
   isPastDeadline,
+  isRequesterGate,
   resolveUnknowns,
   reviewGate,
   withTimeout,
@@ -131,7 +133,11 @@ type DraftState = {
 
 type PmPrevious = NonNullable<PmInput['revision']>['previous']
 
-type ReviewState = DraftState & { output: PmPrevious; issues: DraftIssue[] }
+type ReviewState = DraftState & {
+  output: PmPrevious
+  issues: DraftIssue[]
+  focusBase?: SpecDraft
+}
 
 type DraftedPlan = { base: SpecDraft; triage: TriageResult }
 
@@ -391,8 +397,18 @@ export function createRunner(deps: RunnerDeps) {
     let critique: CritiqueReport | undefined
     let revisionFailed = false
     for (let round = 1; ; round++) {
+      const focus = start.focusBase ? focusIds(start.focusBase, draft) : undefined
+      if (focus?.length === 0) {
+        critique = { schemaVersion: SCHEMA_VERSION, findings: [] }
+        await rec.update({ critique }, 'critiquing')
+        break
+      }
       await rec.update({ attempts: { ...attempts(), critic: attempts().critic + 1 } }, 'critiquing')
-      await rec.event('stage_started', { stage: 'critic', round })
+      await rec.event('stage_started', {
+        stage: 'critic',
+        round,
+        ...(focus && { focusIds: focus }),
+      })
       const reviewed = await critiqueSpec(
         {
           draft: await redactDraft(draft),
@@ -401,6 +417,7 @@ export function createRunner(deps: RunnerDeps) {
           language: ctx.language,
           inputHash: rec.snapshot.inputHash,
           ...(rec.snapshot.codeFindings && { codeFindings: rec.snapshot.codeFindings }),
+          ...(focus && { focusIds: focus }),
         },
         agentDeps(deps.criticModel, ctx.signal),
       )
@@ -419,6 +436,9 @@ export function createRunner(deps: RunnerDeps) {
           low: count('low'),
           findingIds: report.findings.map((f) => f.id),
           modelCalls: reviewed.meta.modelCalls,
+          ...(reviewed.meta.outsideFocus !== undefined && {
+            outsideFocus: reviewed.meta.outsideFocus,
+          }),
         },
         { promptVersion: CRITIC_PROMPT_VERSION, modelId: reviewed.meta.modelId },
       )
@@ -483,6 +503,7 @@ export function createRunner(deps: RunnerDeps) {
       language: ctx.language,
       revisionFailed,
       allowNonBlocking: !openedNonBlockingGate(rec.snapshot),
+      hasCodeFindings: (rec.snapshot.codeFindings?.length ?? 0) > 0,
     })
     if (!candidate) return finalize(rec, ctx, state)
     return openGate(rec, ctx, candidate, 'awaiting_human', state)
@@ -656,20 +677,28 @@ export function createRunner(deps: RunnerDeps) {
     }
 
     if (plan.type === 'edit') {
-      await rec.update({ decisions, specDraft: plan.draft }, 'drafting', { clearGate: true })
+      const byRequester = isRequesterGate(gate)
+      const draft = byRequester ? approveDraft(plan.draft, { auto: false }) : plan.draft
+      await rec.update({ decisions, specDraft: draft }, 'drafting', { clearGate: true })
       await recordEvent()
       await rec.event('spec_revised', {
-        version: plan.draft.version,
+        version: draft.version,
         gateId: gate.id,
         source: 'human',
+        ...(byRequester && {
+          confirmedAssumptionIds: plan.draft.assumptions
+            .filter((a) => a.needsConfirmation)
+            .map((a) => a.id),
+        }),
       })
       logger?.info('human decision applied', applied)
       return review(rec, ctx, {
         triage,
-        draft: plan.draft,
-        output: draftBody(await redactDraft(plan.draft)),
+        draft,
+        output: draftBody(await redactDraft(draft)),
         issues: [],
         pmModelId,
+        ...(byRequester && { focusBase: approveDraft(base, { auto: false }) }),
       })
     }
 

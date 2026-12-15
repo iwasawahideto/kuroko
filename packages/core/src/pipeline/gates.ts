@@ -1,5 +1,6 @@
 import type { OutputLanguage } from '../agents/boundary'
 import type {
+  Assumption,
   CritiqueFinding,
   CritiqueReport,
   HumanGate,
@@ -13,6 +14,8 @@ import { REDACTION_LABELS } from '../privacy/redactor'
 
 export const APPROVE_OPTION_ID = 'approve'
 export const REVISE_OPTION_ID = 'revise'
+export const REVISE_ROWS_OPTION_ID = 'revise_rows'
+export const REQUESTER_MAX_DECISIONS = 3
 export const LOW_CONFIDENCE_THRESHOLD = 0.6
 
 export type GateCandidate = Omit<HumanGate, 'schemaVersion' | 'id' | 'runId'>
@@ -221,6 +224,14 @@ type Messages = {
   reviseConsequences: string
   reviseWithTargetsConsequences: string
   branchConsequences: (choice: string) => string
+  requesterTitle: string
+  requesterDecisions: (count: number) => string
+  askRequester: string
+  requesterQuestion: string
+  requesterOk: string
+  requesterOkConsequences: string
+  requesterRevise: string
+  requesterReviseConsequences: string
   separator: string
   period: string
   capitalize: (text: string) => string
@@ -267,6 +278,16 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
       '回答（answer）か comment に書いた目標値をもとに PM が完了条件を作り直し、もう一度レビューする',
     branchConsequences: (choice) =>
       `「${choice}」を前提に PM が草案を作り直し、もう一度レビューする`,
+    requesterTitle: '起票者への確認（場面ごとの見え方と決めてほしいこと）',
+    requesterDecisions: (count) =>
+      `仕様の分かれ目が ${count} 件あり、一番小さく作れる案を推す案（仮）にして草案を書いた`,
+    askRequester: '確認の文面を起票者に送り、返事を選んでください',
+    requesterQuestion: '起票者の返事はどちらですか？',
+    requesterOk: '推す案のまま OK',
+    requesterOkConsequences: '推す案を起票者の決定として仕様に入れ、確定する',
+    requesterRevise: '行の番号で直す',
+    requesterReviseConsequences:
+      '直した草案を送ると、直した行だけをもう一度確かめ、ほかは推す案で決まる。直し方を添えて選ぶと、草案を作り直してもう一度確かめる',
     separator: '、',
     period: '。',
     capitalize: (text) => text,
@@ -313,6 +334,17 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
       'The PM rewrites the acceptance criteria from the target in your answer or comment and it is reviewed again',
     branchConsequences: (choice) =>
       `The PM revises the draft assuming "${choice}" and it is reviewed again`,
+    requesterTitle: 'Confirm with the requester: what each person sees and what to decide',
+    requesterDecisions: (count) =>
+      `the spec has ${count} open choice(s), drafted with the answer that is smallest to build as the provisional recommendation`,
+    askRequester: 'Send the confirmation to the requester and choose their reply',
+    requesterQuestion: 'Which reply did the requester give?',
+    requesterOk: 'OK with the recommended answers',
+    requesterOkConsequences:
+      "The recommended answers become the requester's decisions and the spec is finalized",
+    requesterRevise: 'Correct by row number',
+    requesterReviseConsequences:
+      'Sending the corrected draft checks only the corrected items again and settles the rest as recommended. Choosing this with the corrections revises the draft and reviews it again',
     separator: ', ',
     period: '. ',
     capitalize: (text) => text.charAt(0).toUpperCase() + text.slice(1),
@@ -348,7 +380,14 @@ export interface ReviewGateInput {
   language: OutputLanguage
   revisionFailed?: boolean
   allowNonBlocking?: boolean
+  hasCodeFindings?: boolean
 }
+
+const isProvisional = (assumption: Assumption): boolean =>
+  assumption.needsConfirmation && assumption.proposal !== undefined
+
+export const isRequesterGate = (gate: Pick<HumanGate, 'options'>): boolean =>
+  gate.options.some((option) => option.id === REVISE_ROWS_OPTION_ID)
 
 const ids = (m: Messages, items: readonly { id: string }[]) =>
   items.map((item) => item.id).join(m.separator)
@@ -380,6 +419,7 @@ export const reviewGate = ({
   language,
   revisionFailed = false,
   allowNonBlocking = true,
+  hasCodeFindings = false,
 }: ReviewGateInput): GateCandidate | null => {
   const m = MESSAGES[language]
   const blockingQuestions = draft.openQuestions.filter((q) => q.blocking)
@@ -473,6 +513,44 @@ export const reviewGate = ({
         ...blockingUnknowns.map((u) => u.question),
       ])}`,
       options: [],
+      evidence,
+    }
+  }
+
+  const provisional = draft.assumptions.filter(isProvisional)
+  const asksRequester =
+    hasCodeFindings &&
+    provisional.length > 0 &&
+    provisional.length <= REQUESTER_MAX_DECISIONS &&
+    [...highInferred, ...unconfirmed].every(isProvisional) &&
+    unresolved.length === 0 &&
+    !lowConfidence
+  if (asksRequester) {
+    const requesterReasons = [
+      m.requesterDecisions(provisional.length),
+      ...(riskTerms.length > 0 ? [m.risk(riskTerms.join(m.separator))] : []),
+      ...(scopeTerms.length > 0 ? [m.scope(scopeTerms.join(m.separator))] : []),
+    ]
+    return {
+      kind: riskTerms.length > 0 ? 'risk' : 'decision',
+      blocking: true,
+      title: m.requesterTitle,
+      contextSummary: `${sentence(m, requesterReasons)}${m.period}${m.askRequester}`,
+      question: m.requesterQuestion,
+      options: [
+        {
+          id: APPROVE_OPTION_ID,
+          label: m.requesterOk,
+          consequences: m.requesterOkConsequences,
+          recommended: true,
+        },
+        {
+          id: REVISE_ROWS_OPTION_ID,
+          label: m.requesterRevise,
+          consequences: m.requesterReviseConsequences,
+          recommended: false,
+        },
+      ],
       evidence,
     }
   }
