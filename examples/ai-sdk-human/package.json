@@ -5,7 +5,7 @@
   "description": "@kuroko/core + Vercel AI SDK: turn feedback into a Spec, with a person deciding each human gate in the terminal",
   "type": "module",
   "engines": {
-    "node": ">=22.18"
+    "node": ">=26"
   },
   "scripts": {
     "start": "node index.ts",
@@ -19,7 +19,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0",
+    "@types/node": "^26.0.0",
     "typescript": "^5.9.0"
   }
 }

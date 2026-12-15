@@ -242,7 +242,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 
 - モノレポ（npm workspaces）。`packages/core` を `@kuroko/core` として配布し、`packages/cli` は `@kuroko/cli` として別途配布
 - **ESM ファースト + CJS 互換**（`exports` を `import` / `require` で分け、それぞれ `types` → `default` の順。`.d.ts` と `.d.cts` を同梱）
-- `sideEffects: false`、`files: ["dist", "README.md", "LICENSE", "CHANGELOG.md"]`、`engines.node >= 22`
+- `sideEffects: false`、`files: ["dist", "README.md", "LICENSE", "CHANGELOG.md"]`、`engines.node >= 26`
 - ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets` + GitHub Actions（タグで core → cli の順に Trusted Publishing。[docs/release.md](docs/release.md)）
 - 公開範囲: このリポジトリは **Public（MIT）**。npm 公共レジストリに公開する（決定済み）。`@kuroko` スコープの取得までは tarball で配る（[§11](#11-現状と公開範囲)）
 - ライセンス: [MIT](LICENSE)。脆弱性の報告窓口は [§14](#14-セキュリティ)

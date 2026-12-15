@@ -23,7 +23,7 @@
     "CHANGELOG.md"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "publishConfig": {
     "access": "public",

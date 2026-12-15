@@ -27,7 +27,7 @@
   ],
   "sideEffects": false,
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "peerDependencies": {
     "@kuroko/core": "^0.1.0"

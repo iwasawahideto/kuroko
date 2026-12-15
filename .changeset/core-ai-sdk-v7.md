@@ -7,8 +7,6 @@
 
 `@kuroko/core/adapters/ai-sdk` の `createAiSdkModel` は ai@7 の `generateText`（`output: Output.object({ schema })`）を呼ぶ（ai@7 で非推奨になった `generateObject` は使わない）。`AiSdkLanguageModel` は `specificationVersion` が `'v2'` / `'v3'` / `'v4'` のモデル（ai@7 の `LanguageModel` と同じ範囲）を受け付けるようにした。`ModelPort` の契約とエラーの変換（`invalid_model_output` / `model_unavailable` / `retryAfterMs`）は変わらない。空の応答が `length` / `content-filter` などで止まったときの `NoOutputGeneratedError` も `invalid_model_output` に変換する。
 
-- ai@7 は ESM のみで配布されている。`@kuroko/core/adapters/ai-sdk` を CommonJS（`require`）で読む場合は Node.js 22.12 以上が必要
-
 移行方法: `ai` を 7 系に、プロバイダのパッケージを ai@7 に対応する版（例: `@ai-sdk/anthropic` 4 系、`@ai-sdk/openai` 4 系）に上げる。`createAiSdkModel` の呼び出しは変えなくてよい。
 
 ```bash

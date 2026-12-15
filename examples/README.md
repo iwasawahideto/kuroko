@@ -10,7 +10,7 @@
 
 ## 動かし方
 
-対応 Node.js: `ai-sdk-*` は 22.18 以上（`.ts` を Node.js の型の除去でそのまま実行するため）、`cli` は 22 以上。
+対応 Node.js: 26 以上（`ai-sdk-*` は `.ts` を Node.js の型の除去でそのまま実行します）。
 
 ### npm から入れる場合
 
@@ -42,4 +42,4 @@ ANTHROPIC_API_KEY=sk-... npm start  # 実モデル
 npm run build && npm run examples:smoke
 ```
 
-CI では `ci` ジョブの tarball を使い、Node.js 22 / 24 で回します（`.github/workflows/ci.yml` の `examples-smoke`）。
+CI では `ci` ジョブの tarball を使い、Node.js 26 で回します（`.github/workflows/ci.yml` の `examples-smoke`）。
