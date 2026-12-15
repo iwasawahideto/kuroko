@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import {
+  type CodeFindingInit,
   createReqPmAgent,
   defineRubric,
   type FeedbackInputInit,
@@ -232,12 +233,17 @@ async function finish(
 export async function specCommand(values: CommandValues, io: Io): Promise<ExitCode> {
   const input = required(values, 'in')
   const feedback = await readFeedback(input, io)
+  const findingsSource = str(values, 'code-findings')
+  const codeFindings =
+    findingsSource === undefined
+      ? undefined
+      : ((await readJson(findingsSource, io, 'コードの事実')) as CodeFindingInit[])
   const pipeline = await openPipeline(values, io, {
-    stdinConsumed: input === '-',
+    stdinConsumed: input === '-' || findingsSource === '-',
     reportIntake: true,
   })
   try {
-    const result = await pipeline.agent.start({ feedback })
+    const result = await pipeline.agent.start({ feedback, ...(codeFindings && { codeFindings }) })
     return await finish(pipeline, result, feedback)
   } finally {
     pipeline.reader.close()

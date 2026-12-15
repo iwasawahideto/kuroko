@@ -38,6 +38,7 @@ API キーは各プロバイダのパッケージ（AI Gateway）が読む環境
 kuroko spec --in <file|-> [--out <path>] [--format json|markdown|both]
             [--interactive | --non-interactive] [--yes-recommended]
             [--rubric <file>] [--store <dir>] [--max-gates <n>] [--model <provider:model>]
+            [--code-findings <file|->]
 kuroko resume --run <id> --gate <id> --decision <json|-> [--in <file|->]
               [spec と同じ出力・ゲート・モデルのオプション]
 kuroko score --spec <file|-> [--in <file|->] [--rubric <file>] [--out <file>] [--model <provider:model>]
@@ -62,6 +63,9 @@ kuroko spec --in feedback.md --non-interactive
 
 # 推奨の選択肢で進める（risk ゲートと、確認が要る推測の前提を承認するゲートは人間に聞く）
 kuroko spec --in feedback.md --yes-recommended
+
+# エンジニアが既存コードを調べた事実を根拠として渡す
+kuroko spec --in feedback.md --code-findings findings.json
 ```
 
 | フラグ | 既定 | 意味 |
@@ -76,6 +80,7 @@ kuroko spec --in feedback.md --yes-recommended
 | `--store <dir>` | `<OS の一時ディレクトリ>/kuroko-<uid>/runs` | run（`RunSnapshot`）の保存先。`resume` に同じ値を渡す。自分が所有し group / other に権限のないディレクトリでなければ exit 2（uid のない Windows では `<OS の一時ディレクトリ>/kuroko/runs` で、この検査はしない） |
 | `--max-gates <n>` | 3 | 1 run で開くゲートの上限（コアの `maxHumanGates`） |
 | `--model <provider:model>` | `KUROKO_MODEL` | 上の「モデルの指定」 |
+| `--code-findings <file\|->` | — | 既存コードを調べた事実（コアの `CodeFinding` の配列の JSON。ID は `K1`, `K2`, ...）。`-` は標準入力（`--in -` と同時には使えず exit 2）。JSON として読めない・形が不正なら exit 2（モデルは呼ばない）。伏せ字にしてから run に保存し、`resume` では保存した事実を使うので渡し直さない。書き方は [docs/code-research.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/code-research.md) |
 
 ### 対話の流れ
 
