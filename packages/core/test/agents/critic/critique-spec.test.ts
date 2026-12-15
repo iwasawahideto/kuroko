@@ -10,7 +10,7 @@ import {
 } from '../../../src/agents/critic/prompts'
 import { CriticModelOutput } from '../../../src/agents/critic/schema'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
-import { spec, triageResult } from '../../fixtures'
+import { codeFindings, spec, triageResult } from '../../fixtures'
 import { createFakeLogger } from '../../helpers'
 import { inputHash } from '../pm/fixtures'
 
@@ -129,6 +129,12 @@ describe('critic prompts', () => {
     const prompt = buildCriticPrompt(input())
     expect(prompt).toMatchSnapshot()
     expect(buildRepairPrompt(prompt, '- findings.0.severity: Invalid option')).toMatchSnapshot()
+  })
+
+  it('adds the code findings and their checks only when there are code findings', () => {
+    expect(buildCriticPrompt({ ...input(), codeFindings: [] })).toBe(buildCriticPrompt(input()))
+    const prompt = buildCriticPrompt({ ...input(), codeFindings: codeFindings() })
+    expect(prompt.slice(prompt.indexOf('The engineering team'))).toMatchSnapshot()
   })
 
   it('says "none" when there are no automated hints', () => {

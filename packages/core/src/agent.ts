@@ -1,4 +1,5 @@
 import {
+  type CodeFindingInit,
   type EvalScore,
   type FeedbackInputInit,
   type HumanDecisionInit,
@@ -15,6 +16,7 @@ import type { GateTimeoutConfig } from './pipeline/gates'
 import { createRunner } from './pipeline/runner'
 import type {
   Clock,
+  CodeResearchPort,
   HumanGateHandler,
   IdGenerator,
   Logger,
@@ -45,6 +47,8 @@ export interface ReqPmConfig {
   judgeModel?: ModelPort
   /** 1 run あたりに開く人間ゲートの数の上限（既定 3） */
   maxHumanGates?: number
+  /** 既存コードを調べるポート。start() に codeFindings が渡されなかった run でだけ、Intake の後に呼ぶ */
+  codeResearch?: CodeResearchPort
   /** ゲートの回答期限。未指定なら期限なし。blocking なゲートの期限切れは failed（gate_timeout）で、defaultOnTimeout: 'recommended' のときだけ推奨を自動で選ぶ（risk ゲートは選ばない）。non-blocking なゲートは期限切れで推奨を選ぶ */
   gateTimeout?: GateTimeoutConfig
 }
@@ -60,9 +64,16 @@ export interface ResumeInput {
   signal?: AbortSignal
 }
 
+export interface StartInput {
+  feedback: FeedbackInputInit
+  /** 既存コードを調べ終わった事実。渡すと codeResearch は呼ばない */
+  codeFindings?: CodeFindingInit[]
+  signal?: AbortSignal
+}
+
 export interface ReqPmAgent {
   /** signal で中断すると、モデル呼び出しと待機を止めて中断理由を投げる。run は最後のチェックポイントのまま残る */
-  start(input: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult>
+  start(input: StartInput): Promise<RunResult>
   /** 同じ gateId に同じ決定を何度送っても1回だけ適用する。適用済みのゲートへの異なる決定と、終了した run への決定は version_conflict */
   resume(input: ResumeInput): Promise<RunResult>
   /** 回答期限を過ぎたゲートを処理する。期限前・期限なしなら何もせず現在の結果を返す */
@@ -85,6 +96,7 @@ const OPTIONAL_PORTS = {
   clock: ['now'],
   idGenerator: ['next'],
   judgeModel: ['generateObject'],
+  codeResearch: ['research'],
 } as const
 
 function assertValidConfig(config: unknown): asserts config is ReqPmConfig {
@@ -150,6 +162,7 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     ...(redactor && { redactor }),
     ...(config.logger && { logger: config.logger }),
     ...(config.gateTimeout && { gateTimeout: config.gateTimeout }),
+    ...(config.codeResearch && { codeResearch: config.codeResearch }),
   })
   return {
     start: (input) => runner.start(input),

@@ -64,6 +64,7 @@ describe('createReqPmAgent', () => {
         clock: { now: () => new Date(0) },
         idGenerator: { next: () => 'id' },
         judgeModel: model,
+        codeResearch: { research: async () => [] },
         maxHumanGates: 5,
         gateTimeout: { afterMs: 60_000, defaultOnTimeout: 'recommended' },
       }),
@@ -87,6 +88,7 @@ describe('createReqPmAgent', () => {
     expectConfigError({ model, store, gateTimeout: { afterMs: 1000, defaultOnTimeout: 'approve' } })
     expectConfigError({ model, store, gateTimeout: 'soon' })
     expectConfigError({ model, store, rubric: { ...rubricInit(), dimensions: [] } })
+    expectConfigError({ model, store, codeResearch: { search: async () => [] } })
   })
 
   it('validate() returns SpecIssue[] for an invalid spec', () => {

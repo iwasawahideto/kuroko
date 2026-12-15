@@ -1,4 +1,5 @@
-import type { RunAttempts, RunStatus, SpecDraft, TriageResult } from '../contracts'
+import type { CodeFinding, RunAttempts, RunStatus, SpecDraft, TriageResult } from '../contracts'
+import { codeFindingRefs } from '../contracts/spec-refs'
 
 const TERMINAL: readonly RunStatus[] = ['completed', 'failed', 'cancelled']
 const WAITING: readonly RunStatus[] = ['awaiting_human', 'needs_input']
@@ -41,11 +42,15 @@ export const assertDecisionAllowed = (status: RunStatus): void => {
 export const finalizeBlockers = (
   draft: SpecDraft | undefined,
   triage: TriageResult | undefined,
+  codeFindings: readonly CodeFinding[] = [],
 ): string[] => {
   if (!draft || !triage) return ['the run has no draft or triage to finalize']
   const factIds = new Set(triage.facts.map((fact) => fact.id))
   const acFactIds = new Set(draft.acceptanceCriteria.flatMap((ac) => ac.factIds))
   const traced = new Set(draft.traceability.factIds)
+  const codeFindingIds = new Set(codeFindings.map((finding) => finding.id))
+  const codeRefs = new Set(codeFindingRefs(draft).map((ref) => ref.id))
+  const tracedCode = new Set(draft.traceability.codeFindingIds ?? [])
   return [
     ...draft.openQuestions
       .filter((question) => question.blocking)
@@ -68,6 +73,15 @@ export const finalizeBlockers = (
     ...[...traced]
       .filter((id) => !factIds.has(id))
       .map((id) => `traceability fact ${id} does not exist`),
+    ...[...codeRefs]
+      .filter((id) => !codeFindingIds.has(id))
+      .map((id) => `code finding ${id} referenced by the draft does not exist`),
+    ...[...codeRefs]
+      .filter((id) => !tracedCode.has(id))
+      .map((id) => `code finding ${id} is missing from traceability`),
+    ...[...tracedCode]
+      .filter((id) => !codeFindingIds.has(id))
+      .map((id) => `traceability code finding ${id} does not exist`),
     ...(draft.outOfScope.length === 0 ? ['outOfScope is empty'] : []),
     ...(draft.priorityRules.length === 0 ? ['priorityRules is empty'] : []),
   ]
@@ -76,8 +90,9 @@ export const finalizeBlockers = (
 export const assertCanFinalize = (
   draft: SpecDraft | undefined,
   triage: TriageResult | undefined,
+  codeFindings?: readonly CodeFinding[],
 ): void => {
-  const blockers = finalizeBlockers(draft, triage)
+  const blockers = finalizeBlockers(draft, triage, codeFindings)
   if (blockers.length > 0) {
     throw new Error(`cannot enter finalizing: ${blockers.join('; ')}`)
   }

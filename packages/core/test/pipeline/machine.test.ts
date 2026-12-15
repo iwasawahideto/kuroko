@@ -13,7 +13,7 @@ import {
   isWaiting,
 } from '../../src/pipeline/machine'
 import { RunRecorder } from '../../src/pipeline/recorder'
-import { runSnapshot, spec, triageResult } from '../fixtures'
+import { codeFindings, runSnapshot, spec, triageResult } from '../fixtures'
 import { createFakeClock } from '../helpers'
 
 const ALLOWED: Record<RunStatus, readonly RunStatus[]> = {
@@ -120,6 +120,27 @@ describe('finalizing invariants (§4.2)', () => {
     expect(
       finalizeBlockers({ ...base, acceptanceCriteria: [{ ...ac, factIds: [] }] }, triage()),
     ).toContain(`${ac.id} has no fact`)
+  })
+
+  it('checks the code findings that the draft cites against the run and the traceability', () => {
+    const base = draft()
+    const [ac] = base.acceptanceCriteria
+    if (!ac) throw new Error('fixture')
+    const citing = {
+      ...base,
+      acceptanceCriteria: [{ ...ac, codeFindingIds: ['K1', 'K9'] }],
+      traceability: { ...base.traceability, codeFindingIds: ['K1', 'K8'] },
+    }
+    const known = codeFindings()
+    expect(finalizeBlockers(citing, triage(), known)).toEqual([
+      'code finding K9 referenced by the draft does not exist',
+      'code finding K9 is missing from traceability',
+      'traceability code finding K8 does not exist',
+    ])
+    expect(finalizeBlockers(citing, triage())).toContain(
+      'code finding K1 referenced by the draft does not exist',
+    )
+    expect(finalizeBlockers(base, triage())).toEqual([])
   })
 
   it('needs out-of-scope items, priority rules, a draft and a triage', () => {

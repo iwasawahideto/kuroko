@@ -1,4 +1,5 @@
 import {
+  type CodeFinding,
   type CritiqueReport,
   SCHEMA_VERSION,
   type SpecDraft,
@@ -29,6 +30,7 @@ export interface CriticInput {
   hints: readonly IssueLike[]
   language: OutputLanguage
   inputHash: string
+  codeFindings?: readonly CodeFinding[]
 }
 
 export interface CriticMeta {

@@ -5,6 +5,7 @@ export {
   type ReqPmAgent,
   type ReqPmConfig,
   type ResumeInput,
+  type StartInput,
 } from './agent'
 export * from './contracts'
 export { isKurokoError, KUROKO_ERROR_CODES, KurokoError, type KurokoErrorCode } from './errors'

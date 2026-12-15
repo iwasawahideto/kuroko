@@ -88,7 +88,7 @@ export class RunRecorder {
       updatedAt: this.now(),
     }
     if (status === 'finalizing' && this.snapshot.status !== 'finalizing') {
-      assertCanFinalize(merged.specDraft, merged.triage)
+      assertCanFinalize(merged.specDraft, merged.triage, merged.codeFindings)
     }
     assertWithinAttemptLimits(merged.attempts, this.#limits)
     const next = options.clearGate ? withoutGate(merged) : merged

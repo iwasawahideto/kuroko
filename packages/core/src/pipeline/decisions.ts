@@ -1,6 +1,8 @@
 import type { PmDecision } from '../agents/pm/prompts'
 import { SpecBody } from '../agents/pm/schema'
+import { traceabilityOf } from '../agents/pm/verify'
 import {
+  type CodeFinding,
   type DecisionRecord,
   HumanDecision,
   type HumanDecisionInit,
@@ -122,9 +124,14 @@ const invalidEdit = (gateId: string, detail: string, cause?: unknown) =>
 
 export const parseEditPatch = (
   patch: string,
-  context: { gateId: string; base: SpecDraft; triage: TriageResult },
+  context: {
+    gateId: string
+    base: SpecDraft
+    triage: TriageResult
+    codeFindings?: readonly CodeFinding[] | undefined
+  },
 ): SpecDraft => {
-  const { gateId, base, triage } = context
+  const { gateId, base, triage, codeFindings = [] } = context
   let json: unknown
   try {
     json = JSON.parse(patch)
@@ -133,18 +140,17 @@ export const parseEditPatch = (
   }
   const body = SpecBody.safeParse(json)
   if (!body.success) throw invalidEdit(gateId, `\n${formatIssues(body.error.issues)}`, body.error)
-  const factIds = [...new Set(body.data.acceptanceCriteria.flatMap((ac) => ac.factIds))]
   const draft = SpecDraft.safeParse({
     schemaVersion: SCHEMA_VERSION,
     specId: base.specId,
     version: base.version + 1,
     ...body.data,
-    traceability: { feedbackIds: base.traceability.feedbackIds, factIds },
+    traceability: traceabilityOf(body.data, base.traceability.feedbackIds),
   })
   if (!draft.success) {
     throw invalidEdit(gateId, `\n${formatIssues(draft.error.issues)}`, draft.error)
   }
-  const errors = specLint(draft.data, { phase: 'draft', triage }).filter(
+  const errors = specLint(draft.data, { phase: 'draft', triage, codeFindings }).filter(
     (issue) => issue.severity === 'error',
   )
   if (errors.length > 0) throw invalidEdit(gateId, `\n${formatIssues(errors)}`)

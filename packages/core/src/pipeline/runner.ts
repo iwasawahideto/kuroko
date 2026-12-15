@@ -7,6 +7,9 @@ import { PM_PROMPT_VERSION } from '../agents/pm/prompts'
 import { SpecBody } from '../agents/pm/schema'
 import type { DraftIssue } from '../agents/pm/verify'
 import {
+  type CodeFinding,
+  type CodeFindingInit,
+  CodeFindings,
   type CritiqueFinding,
   type CritiqueReport,
   type DecisionRecord,
@@ -23,10 +26,11 @@ import {
   SpecDraft,
   type TriageResult,
 } from '../contracts'
-import { KurokoError } from '../errors'
+import { isKurokoError, KurokoError } from '../errors'
 import { validateSpec } from '../lint/validate'
 import type {
   Clock,
+  CodeResearchPort,
   HumanGateContext,
   HumanGateHandler,
   IdGenerator,
@@ -83,6 +87,7 @@ export interface RunnerDeps {
   idGenerator: IdGenerator
   maxHumanGates: number
   gateTimeout?: GateTimeoutConfig
+  codeResearch?: CodeResearchPort
 }
 
 export type HumanGateOutcome =
@@ -149,6 +154,13 @@ const issueCodes = (issues: readonly DraftIssue[]): string =>
 const quoteText = (triage: TriageResult | undefined): string =>
   (triage?.facts ?? []).flatMap((fact) => fact.evidence.map((e) => e.quote)).join('\n')
 
+const codeFindingTexts = (findings: readonly CodeFinding[] = []): string[] =>
+  findings.flatMap((finding) => [
+    finding.condition,
+    ...finding.values.flatMap((value) => [value.value, value.result]),
+    ...(finding.valueSource === undefined ? [] : [finding.valueSource]),
+  ])
+
 const draftBody = (draft: SpecDraft): SpecBody => SpecBody.parse(draft)
 
 const isIdentifierKey = (key: string | undefined): boolean =>
@@ -196,7 +208,11 @@ export function createRunner(deps: RunnerDeps) {
   })
 
   const numberSource = (rec: RunRecorder, ctx: RunContext): string =>
-    [ctx.sourceText ?? quoteText(rec.snapshot.triage), ...decisionTexts(rec.snapshot)]
+    [
+      ctx.sourceText ?? quoteText(rec.snapshot.triage),
+      ...decisionTexts(rec.snapshot),
+      ...codeFindingTexts(rec.snapshot.codeFindings),
+    ]
       .filter((text) => text !== '')
       .join('\n')
 
@@ -215,6 +231,9 @@ export function createRunner(deps: RunnerDeps) {
 
   const redactDraft = async (draft: SpecDraft): Promise<SpecDraft> =>
     deps.redactor ? SpecDraft.parse(await redactStrings(draft)) : draft
+
+  const redactCodeFindings = async (findings: CodeFinding[]): Promise<CodeFinding[]> =>
+    deps.redactor ? CodeFindings.parse(await redactStrings(findings)) : findings
 
   const redactDecision = async (decision: HumanDecision): Promise<HumanDecision> => {
     if (decision.type === 'answer') return { ...decision, text: await redact(decision.text) }
@@ -246,6 +265,7 @@ export function createRunner(deps: RunnerDeps) {
         version,
         feedbackIds: [run.input.source.id ?? run.id],
       },
+      ...(run.codeFindings && { codeFindings: run.codeFindings }),
       ...(decisions.length > 0 && { decisions }),
     }
   }
@@ -277,6 +297,7 @@ export function createRunner(deps: RunnerDeps) {
     }
     const validation = validateSpec(spec, {
       triage: state.triage,
+      codeFindings: rec.snapshot.codeFindings ?? [],
       feedback: { text: numberSource(rec, ctx) },
     })
     if (!validation.ok) {
@@ -386,6 +407,7 @@ export function createRunner(deps: RunnerDeps) {
           hints: issues,
           language: ctx.language,
           inputHash: rec.snapshot.inputHash,
+          ...(rec.snapshot.codeFindings && { codeFindings: rec.snapshot.codeFindings }),
         },
         agentDeps(deps.criticModel, ctx.signal),
       )
@@ -473,6 +495,44 @@ export function createRunner(deps: RunnerDeps) {
     return openGate(rec, ctx, candidate, 'awaiting_human', state)
   }
 
+  const researchCode = async (
+    rec: RunRecorder,
+    ctx: RunContext,
+    triage: TriageResult,
+  ): Promise<RunResult | undefined> => {
+    const port = deps.codeResearch
+    if (!port || rec.snapshot.codeFindings !== undefined) return undefined
+    await rec.event('stage_started', { stage: 'code_research' })
+    let returned: unknown
+    try {
+      returned = await port.research({
+        runId: rec.snapshot.id,
+        triage: structuredClone(triage),
+        ...(ctx.signal && { signal: ctx.signal }),
+      })
+    } catch (error) {
+      if (
+        isKurokoError(error) &&
+        (error.code === 'model_unavailable' || error.code === 'invalid_model_output')
+      ) {
+        return rec.fail(error.code, `code research failed: ${error.message}`)
+      }
+      throw error
+    }
+    ctx.signal?.throwIfAborted()
+    const parsed = CodeFindings.safeParse(returned)
+    if (!parsed.success) {
+      return rec.fail(
+        'invalid_model_output',
+        `code research returned invalid code findings:\n${formatIssues(parsed.error.issues)}`,
+      )
+    }
+    const codeFindings = await redactCodeFindings(parsed.data)
+    await rec.update({ codeFindings })
+    await rec.event('stage_completed', { stage: 'code_research', findings: codeFindings.length })
+    return undefined
+  }
+
   const intakeAndDraft = async (rec: RunRecorder, ctx: RunContext, feedback: FeedbackInput) => {
     const attempts = () => rec.snapshot.attempts
     await rec.event('stage_started', { stage: 'intake' })
@@ -504,6 +564,8 @@ export function createRunner(deps: RunnerDeps) {
       return openGate(rec, ctx, intakeGate(intake.triage.unknowns, ctx.language), 'needs_input')
     }
     const triage = intake.triage
+    const researchFailed = await researchCode(rec, ctx, triage)
+    if (researchFailed) return researchFailed
 
     await rec.event('stage_started', { stage: 'pm' })
     const version = (rec.snapshot.specDraft?.version ?? 0) + 1
@@ -563,7 +625,12 @@ export function createRunner(deps: RunnerDeps) {
       throw new Error(`run "${run.id}" waits at gate "${gate.id}" without a draft`)
     }
     if (decision.type === 'edit') {
-      const draft = parseEditPatch(decision.patch, { gateId: gate.id, base, triage })
+      const draft = parseEditPatch(decision.patch, {
+        gateId: gate.id,
+        base,
+        triage,
+        codeFindings: run.codeFindings,
+      })
       return { type: 'edit', draft, base, triage }
     }
     if (decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID) {
@@ -736,6 +803,18 @@ export function createRunner(deps: RunnerDeps) {
     }
   }
 
+  const parseCodeFindings = (init: CodeFindingInit[]): CodeFinding[] => {
+    const parsed = CodeFindings.safeParse(init)
+    if (!parsed.success) {
+      throw new KurokoError(
+        'invalid_input',
+        `codeFindings are invalid:\n${formatIssues(parsed.error.issues)}`,
+        { cause: parsed.error },
+      )
+    }
+    return parsed.data
+  }
+
   const parseFeedback = (init: FeedbackInputInit): FeedbackInput => {
     const parsed = FeedbackInput.safeParse(init)
     if (!parsed.success) {
@@ -843,8 +922,16 @@ export function createRunner(deps: RunnerDeps) {
     })
 
   return {
-    async start(args: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult> {
+    async start(args: {
+      feedback: FeedbackInputInit
+      codeFindings?: CodeFindingInit[]
+      signal?: AbortSignal
+    }): Promise<RunResult> {
       const feedback = parseFeedback(args.feedback)
+      const codeFindings =
+        args.codeFindings === undefined
+          ? undefined
+          : await redactCodeFindings(parseCodeFindings(args.codeFindings))
       const runId = idGenerator.next()
       const inputHash = await computeInputHash(feedback.text)
       const now = clock.now().toISOString()
@@ -854,7 +941,10 @@ export function createRunner(deps: RunnerDeps) {
         runId,
         at: now,
         type: 'run_started',
-        payload: { sourceKind: feedback.source.kind },
+        payload: {
+          sourceKind: feedback.source.kind,
+          ...(codeFindings && { codeFindings: codeFindings.length }),
+        },
         inputHash,
       }
       const snapshot: RunSnapshot = {
@@ -864,6 +954,7 @@ export function createRunner(deps: RunnerDeps) {
         status: 'created',
         input: { source: feedback.source, attachments: feedback.attachments },
         inputHash,
+        ...(codeFindings && { codeFindings }),
         decisions: [],
         events: [started],
         attempts: { intake: 0, pm: 0, critic: 0 },
