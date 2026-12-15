@@ -210,7 +210,7 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 - **冪等**: 同じ `gateId` に同じ決定（`decidedBy` は比べない）を何度送っても1回だけ適用し、2回目以降は現在の結果を返します。適用済みのゲートに異なる決定を送る・`cancelled` / `failed` の run に送る・別の呼び出しが同じゲートの決定を適用している途中に送ると `KurokoError('version_conflict')` です（`getRun()` で読み直してください。適用していたプロセスが落ちて途中の状態に残った run は `cancel()` で片づけます）
 - 新しいゲートが開けば `onHumanGate` をもう一度呼びます。`onHumanGate` を指定していない場合は `failed`（`no_human_gate_handler`）になるので、決定を後から `resume()` で渡す使い方では `onHumanGate: async () => undefined`（常に保留）を指定してください
 - 決定は `RunSnapshot.decisions` と `gate_decided` イベントに「誰が（`decidedBy`）・いつ（`decidedAt`）・どれを（`optionId`）・なぜ（`comment` / `text`）」として残り、ゲートの内容（根拠の事実 ID を含む）は `gate_opened` イベントに残ります
-- プロセスを跨いで再開するには、永続化する `RunStore` を渡してください（`inMemoryStore()` はプロセス内だけです）
+- プロセスを跨いで再開するには、永続化する `RunStore`（`createFileRunStore()` など）を渡してください（`inMemoryStore()` はプロセス内だけです）
 
 #### 回答期限（fail-closed）
 
@@ -254,6 +254,29 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 | `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 7 が受け付けるモデル（`specificationVersion` が `'v2'` / `'v3'` / `'v4'`）か、ゲートウェイのモデル ID 文字列 |
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。
+
+### `@wasao/kuroko/adapters/file`
+
+```ts
+import { createFileRunStore } from '@wasao/kuroko/adapters/file'
+
+const store = createFileRunStore({ dir: './runs' })
+```
+
+| シンボル | 説明 |
+|---|---|
+| `createFileRunStore({ dir })` | 1 run を1つの JSON ファイル（`<dir>/<run-id>.json`。中身は `RunSnapshot`）に置く `RunStore`。プロセスを再起動しても run が残り、別のプロセスから `resume()` できます。`RunStore` の契約どおりに動きます（`inMemoryStore()` と同じ契約テストを通しています）。ディレクトリは無ければ `0700` で作り（既にあるディレクトリの権限は変えません）、ファイルは `0600` で作ります |
+| `FileRunStoreOptions` | オプションの型（`{ dir }`） |
+
+- **Node.js 専用**です（`node:fs/promises` を使います）。ブラウザや Edge のランタイムでは使えません
+- `dir` は run の保存専用にしてください（ほかの `.json` ファイルがあると `list` が壊れます）
+- ファイル名は run ID を `encodeURIComponent` で変換したものです。`/` や `\` は `%2F` などになるため、run ID がどんな文字列でも `dir` の外には書きません。変換した後の長さは約 200 バイトまでです（英数字は 1 文字 1 バイト、日本語は 1 文字 9 バイト）。超えると Node のエラー（`ENAMETOOLONG`）になります
+- 大文字と小文字を区別しないファイルシステム（macOS・Windows の既定）では、大文字と小文字だけが違う run ID は同じファイルになります。ファイルの中の `id` が違えば別の run として扱い、`load` は `null`、`save` は `version_conflict`、`appendEvent` は `run_not_found` になります
+- 書き込みは一時ファイルに書いてから `rename` で置き換えるので、途中で落ちても読みかけの JSON は残りません
+- `create` / `save` / `appendEvent` は、run ごとのロックファイル（`<run-id>.json.lock`）で「読んで比べて書く」を不可分にします。同じディレクトリを使う複数のプロセスが同じ run に同時に書いても、成功するのは1つだけで、ほかは `KurokoError('version_conflict')` になります。ロックが 5 秒のうちに取れなければ `version_conflict`、30 秒より古いロックは異常終了の残りとみなして取り直します
+- **制限**: ロックはロックファイルの作成（`O_EXCL`）と更新時刻に頼るため、1 台のマシンのローカルディスクで使う前提です。NFS などで複数のホストから同じディレクトリを共有する使い方では、同時書き込みの検出を保証しません。複数のホストで run を共有するなら、DB などの `RunStore` を実装してください。また、ロックを持ったまま 30 秒より長く止まったプロセスがあると、ほかのプロセスがロックを取り直すため、同時書き込みを防げません
+- 保存先に書き込めないとき（権限がない・容量が足りないなど）は、Node のエラー（`code` が `EACCES` / `ENOSPC` などの `Error`。`KurokoError` ではありません）をそのまま投げます。そのとき保存済みの run のファイルは書き換えません
+- `load` / `list` はロックを取らずに読みます。`dir` がまだなければ `null` / 空の配列を返します
 
 ### `@wasao/kuroko/adapters/memory`
 
@@ -335,7 +358,7 @@ model.remaining  // 残りの応答数
 
 #### RunStore の契約テスト
 
-コアの `inMemoryStore()` と `@wasao/kuroko-cli` のファイル Store も、これと同じ契約テストを通しています。テストランナーは `describe(name, fn)` / `it(name, fn)` の形なら vitest・Jest・`node:test` などどれでもよく、判定はコア側で行います（ランナーの `expect` は使わず、失敗はメッセージつきの `Error` を投げます）。
+コアの `inMemoryStore()` と `createFileRunStore()`（`@wasao/kuroko-cli` が使うファイル Store）も、これと同じ契約テストを通しています。テストランナーは `describe(name, fn)` / `it(name, fn)` の形なら vitest・Jest・`node:test` などどれでもよく、判定はコア側で行います（ランナーの `expect` は使わず、失敗はメッセージつきの `Error` を投げます）。
 
 ```ts
 import { createRunSnapshot, describeRunStoreContract } from '@wasao/kuroko/testing'
@@ -381,7 +404,7 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 
 ## 状態
 
-`0.x`（`1.0.0` 前）。公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・人間ゲートの中断と再開・回答期限・ルーブリック採点と Golden Dataset（`@wasao/kuroko/eval`）・サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）まで実装済みです。`1.0.0` までは minor で破壊的な変更がありえます（`CHANGELOG.md` に書きます）。契約の破壊的な変更では `schemaVersion` も上げます。
+`0.x`（`1.0.0` 前）。公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・人間ゲートの中断と再開・回答期限・ルーブリック採点と Golden Dataset（`@wasao/kuroko/eval`）・サブパス（`adapters/ai-sdk` / `adapters/file` / `adapters/memory` / `eval` / `testing`）まで実装済みです。`1.0.0` までは minor で破壊的な変更がありえます（`CHANGELOG.md` に書きます）。契約の破壊的な変更では `schemaVersion` も上げます。
 
 ## セキュリティ
 

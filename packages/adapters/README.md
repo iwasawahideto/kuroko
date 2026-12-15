@@ -59,7 +59,7 @@ if (run.status === 'completed') {
    - `exports` は ESM / CJS それぞれに `types` → `default`（コアと同じ形式。[package.md §3](../../docs/package.md#3-corekurokocore)）。ビルドは `tsup`（`format: ['esm', 'cjs']`, `dts: true`）
    - まだ公開しないものは `"private": true` にする
 2. コアの**公開ポート**（上の表）を実装する
-   - import してよいのは `@wasao/kuroko` の `exports` に載ったパス（`@wasao/kuroko`・`/adapters/ai-sdk`・`/adapters/memory`・`/eval`・`/testing`）だけ。`packages/core/src/**` や `@wasao/kuroko/dist/**` は `npm run boundaries`（dependency-cruiser）が拒否する
+   - import してよいのは `@wasao/kuroko` の `exports` に載ったパス（`@wasao/kuroko`・`/adapters/ai-sdk`・`/adapters/file`・`/adapters/memory`・`/eval`・`/testing`）だけ。`packages/core/src/**` や `@wasao/kuroko/dist/**` は `npm run boundaries`（dependency-cruiser）が拒否する
    - コアに足りないものがあれば、アダプタ側で回避せず Issue を立てて相談する（コアの変更は ADR が要る）
 3. テストを書く（下の「テストの方針」）
 4. README を書く（設定例・必要な環境変数・権限・失敗時の挙動）

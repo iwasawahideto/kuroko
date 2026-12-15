@@ -22,6 +22,7 @@
 
 - モデル: `ModelPort`（構造化出力のみ）。Vercel AI SDK は `@wasao/kuroko/adapters/ai-sdk` で適合させる
 - 保存: `RunStore`（インメモリ実装を同梱、永続化は利用側）
+  - 追記（2026-12-15）: ファイルの RunStore を `adapters/file` として core に同梱した（#68）
 - 人間の確認: `HumanGateHandler`（Slack / CLI / Web 何でも）
 - 採点基準: `Rubric`（既定を同梱しつつ差し替え可）
 - 出力先: `SpecExporter`（GitHub / Jira などはアダプタ）

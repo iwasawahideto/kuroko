@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createReqPmAgent, type FeedbackInputInit, type HumanDecisionInit } from '../../../src'
+import { createFileRunStore } from '../../../src/adapters/file'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
-import { fileStore } from '../../file-store'
 
 export type ChildTask = { responses: FakeModelResponse[] } & (
   | { mode: 'start'; feedback: FeedbackInputInit }
@@ -16,7 +16,7 @@ const job = JSON.parse(readFileSync(jobPath, 'utf8')) as ChildJob
 const model = createFakeModel(job.responses)
 const agent = createReqPmAgent({
   model,
-  store: fileStore(job.storeDir),
+  store: createFileRunStore({ dir: job.storeDir }),
   onHumanGate: async () => undefined,
 })
 const result =

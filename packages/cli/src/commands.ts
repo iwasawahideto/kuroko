@@ -15,6 +15,7 @@ import {
   Spec as SpecSchema,
   validateSpec,
 } from '@wasao/kuroko'
+import { createFileRunStore } from '@wasao/kuroko/adapters/file'
 import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
 import type { CommandValues, OutputFormat } from './args'
 import {
@@ -36,7 +37,7 @@ import {
   writeFile,
   writeSpec,
 } from './output'
-import { fileRunStore, prepareStoreDir } from './store'
+import { prepareStoreDir } from './store'
 
 const str = (values: CommandValues, name: string): string | undefined => {
   const value = values[name]
@@ -114,7 +115,7 @@ async function openPipeline(
     const model = await resolveModel(str(values, 'model'), io)
     const rubric = await loadRubric(str(values, 'rubric'), io)
     await confirmOverwrite(existingFiles(target), interactive, reader)
-    const runStore = fileRunStore(storeDir)
+    const runStore = createFileRunStore({ dir: storeDir })
     const loadRun = async (runId: string) => (await runStore.load(runId)) ?? undefined
     let intakePending = options.reportIntake
     const reportIntake = async (runId: string) => {

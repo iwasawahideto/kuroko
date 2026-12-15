@@ -241,6 +241,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 |---|---|---|
 | `@wasao/kuroko` | コア（型・Zod スキーマ・パイプライン・状態機械・検証・Spec Critic） | `zod` のみ |
 | `@wasao/kuroko/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateText` の `Output.object` ベース） | peer: `ai` 7 系（任意） |
+| `@wasao/kuroko/adapters/file` | ファイルの `RunStore`（`createFileRunStore()`。1 run = 1 JSON、ロックファイルで不可分。Node 専用） | なし（`node:` の組み込みモジュール） |
 | `@wasao/kuroko/adapters/memory` | インメモリの `RunStore`（`inMemoryStore()`。テスト・ローカル実行用） | なし |
 | `@wasao/kuroko/eval` | 既定ルーブリック `default-v1`・決定論チェック + LLM 採点・Golden Dataset の解析と実行・回帰ゲート・Markdown レポート | `zod` |
 | `@wasao/kuroko/testing` | フェイクモデル（`createFakeModel()`）とテスト用のゲートハンドラ（`autoApprove()`） | なし |
