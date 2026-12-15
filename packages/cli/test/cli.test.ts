@@ -810,10 +810,11 @@ describe('kuroko spec: the requester gate', () => {
     expect(result.status).toBe(0)
     for (const part of [
       '? 起票者への確認（場面ごとの見え方と決めてほしいこと） [decision]',
-      '  起票者に送る文面:',
-      '    | 1 | 経理担当 | CSV を書き出す | 今と同じ | 変えない |',
-      '    1. 文字コードを指定済みの組織の書き出しも変えますか？',
-      '    推す案でよければ OK とだけ返してください。違う場面があれば行の番号で教えてください。',
+      `起票者に送る文面（区切り線の間をそのまま貼ってください）:\n${'-'.repeat(40)}\n## 場面ごとの見え方\n`,
+      '\n| 1 | 経理担当 | CSV を書き出す | 今と同じ | 変えない |\n',
+      '\n1. 文字コードを指定済みの組織の書き出しも変えますか？\n',
+      `\n推す案でよければ OK とだけ返してください。違う場面があれば行の番号で教えてください。\n${'-'.repeat(40)}\n行の番号と見え方の ID（操作者向け）: 1 = SC-1\n`,
+      '質問: 起票者の返事はどちらですか？（行の番号は場面ごとの見え方の並び順で、1 は最初の見え方）',
       '1) 推す案のまま OK — ',
       '2) 行の番号で直す — ',
       '✔ 決定: 1) 推す案のまま OK',
@@ -846,13 +847,27 @@ describe('kuroko spec: the requester gate', () => {
     })
   })
 
+  it('never picks the reply for the requester with --yes-recommended', () => {
+    const result = w.kuroko([
+      ...spec('store-requester-yes', w.model(opensRequesterGate())),
+      '--yes-recommended',
+      '--non-interactive',
+    ])
+    expect(result.status).toBe(3)
+    expect(result.stderr).toContain('起票者への確認のゲート、推奨のないゲート')
+    expect(w.runs('store-requester-yes')[0]?.decisions).toEqual([])
+  })
+
   it('prints the text and how to send corrected rows when it stops at the gate', () => {
     const result = w.kuroko([
       ...spec('store-requester-stop', w.model(opensRequesterGate())),
       '--non-interactive',
     ])
     expect(result.status).toBe(3)
-    expect(result.stderr).toContain('  起票者に送る文面:\n    ## 場面ごとの見え方')
+    expect(result.stderr).toContain(
+      `起票者に送る文面（区切り線の間をそのまま貼ってください）:\n${'-'.repeat(40)}\n## 場面ごとの見え方\n`,
+    )
+    expect(result.stderr).toContain('行の番号と見え方の ID（操作者向け）: 1 = SC-1')
     expect(result.stderr).toContain('{"type":"edit","patch":"<草案の JSON>"}')
   })
 })

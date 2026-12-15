@@ -178,8 +178,7 @@ async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate
   ui.line(gate.contextSummary.replace(/^/gm, '  '))
   const confirmation = requesterConfirmation(gate, run)
   if (confirmation) {
-    ui.line('  起票者に送る文面:')
-    ui.line(confirmation.replace(/^(?=.)/gm, '    '))
+    for (const line of confirmation) ui.line(line)
   }
   ui.line(`  質問: ${gate.question}`)
   for (const option of gate.options) {

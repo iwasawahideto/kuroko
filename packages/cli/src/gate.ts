@@ -81,7 +81,7 @@ type GateUiOptions = {
 const indent = (text: string, prefix = '  ') =>
   text
     .split('\n')
-    .map((line) => (line === '' ? line : `${prefix}${line}`))
+    .map((line) => `${prefix}${line}`)
     .join('\n')
 
 function evidenceLines(gate: HumanGate, run: RunSnapshot | undefined): string[] {
@@ -94,12 +94,21 @@ function evidenceLines(gate: HumanGate, run: RunSnapshot | undefined): string[] 
   })
 }
 
+const RULE = '-'.repeat(40)
+
 export function requesterConfirmation(
   gate: HumanGate,
   run: RunSnapshot | undefined,
-): string | undefined {
+): string[] | undefined {
   if (!isRequesterGate(gate) || !run?.specDraft) return undefined
-  return formatRequesterConfirmation(run.specDraft).trimEnd()
+  const rows = (run.specDraft.scenarios ?? []).map((scenario, i) => `${i + 1} = ${scenario.id}`)
+  return [
+    '起票者に送る文面（区切り線の間をそのまま貼ってください）:',
+    RULE,
+    formatRequesterConfirmation(run.specDraft).trimEnd(),
+    RULE,
+    ...(rows.length > 0 ? [`行の番号と見え方の ID（操作者向け）: ${rows.join('、')}`] : []),
+  ]
 }
 
 function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void {
@@ -112,8 +121,7 @@ function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void
   const confirmation = requesterConfirmation(gate, run)
   if (confirmation) {
     ui.line()
-    ui.line(indent('起票者に送る文面:'))
-    ui.line(indent(confirmation, '    '))
+    for (const line of confirmation) ui.line(line)
   }
   ui.line()
   ui.line(indent(`質問: ${gate.question}`))
@@ -198,7 +206,7 @@ export function createGateHandler(options: GateUiOptions): HumanGateHandler {
       }
       if (yesRecommended) {
         ui.warn(
-          `このゲートは --yes-recommended の対象外です（risk ゲート、推奨のないゲート、確認が要る推測の前提を承認するゲートは自動で選びません）。人間の判断が必要です: ${gate.title} [${gate.kind}]`,
+          `このゲートは --yes-recommended の対象外です（risk ゲート、起票者への確認のゲート、推奨のないゲート、確認が要る推測の前提を承認するゲートは自動で選びません）。人間の判断が必要です: ${gate.title} [${gate.kind}]`,
         )
       }
     }
