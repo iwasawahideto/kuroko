@@ -83,10 +83,11 @@ async function decide(gate: HumanGate): Promise<HumanDecisionInit | undefined> {
       console.error(`  choose 1-${gate.options.length}, o or s`)
       continue
     }
-    const comment = option.input ? await ask(`how to fix (${option.input}): `) : ''
-    if (comment === undefined) return undefined
+    const typed = option.input ? await ask(`"${option.label}" (${option.input}): `) : ''
+    if (typed === undefined && option.input === 'required') return undefined
+    const comment = typed ?? ''
     if (!comment && option.input === 'required') {
-      console.error('  this option needs how to fix it')
+      console.error(`  "${option.label}" needs some text`)
       continue
     }
     console.error(`✔ decided: ${option.label}`)

@@ -3,7 +3,7 @@
 人間の判断を、外部の画面（Slack・Web など）から渡すときの形のサンプルです。`onHumanGate: deferHumanGates()` でゲートを保留して `start()` から戻し、ゲート（質問・根拠の引用・選択肢と帰結・推奨）を端末に出して、選んだ決定を `agent.resume()` で渡します。画面を端末に置き換えただけで、Slack のボタンや Web のフォームでも同じ流れになります。
 
 - `risk` ゲート（課金・認証・個人情報・不可逆操作）も含め、**すべて人間が選びます**。自動で決める処理はありません
-- 番号: その選択肢を選ぶ（`choose`）。選択肢の `input` が `'required'` / `'optional'` なら続けて直し方を聞き、`comment` に入れる（選択肢の ID で分けない）/ `o`: 自由記述で答える（`answer`）/ `s` か入力の終わり: 保留（`resume()` を呼ばず、run は `awaiting_human` のまま。exit 3）
+- 番号: その選択肢を選ぶ（`choose`）。選択肢に `input` があれば続けて内容を聞き、`comment` に入れる（選択肢の ID で分けない。`'optional'` は空のままでよい）/ `o`: 自由記述で答える（`answer`）/ `s` か入力の終わり: 保留（`resume()` を呼ばず、run は `awaiting_human` のまま。exit 3）
 - 根拠は `gateEvidence(gate, run)` で、`getRun()` の run から引用に引き直して出します
 - 原文（`feedback`）はアプリが持ち、`resume()` のたびに渡します（kuroko は原文を保存しないため。理由と渡さないときに起きることは `@wasao/kuroko` の README の「外部の画面から決める」）
 - 決定には `decidedBy`（環境変数 `USER`）を付けるので、`getRun()` の `decisions` と `gate_decided` イベントに「誰が・いつ・どれを」が残ります
@@ -49,7 +49,7 @@ npm run start:mock          # 対話する
 echo 1 | npm run start:mock # 1（確定）を標準入力から渡す
 ```
 
-`--mock`（または `ANTHROPIC_API_KEY` がないとき）は AI SDK のモックモデル（`ai/test` の `MockLanguageModelV4`）が `mock-model.ts` の応答を返します。`2`（差し戻し）を選ぶと直し方を聞かれ（空のまま Enter で省ける）、作り直した草案でもう一度 `risk` ゲートが開きます。
+`--mock`（または `ANTHROPIC_API_KEY` がないとき）は AI SDK のモックモデル（`ai/test` の `MockLanguageModelV4`）が `mock-model.ts` の応答を返します。`2`（差し戻し）を選ぶと内容を聞かれ（空のまま Enter で省ける）、作り直した草案でもう一度 `risk` ゲートが開きます。
 
 ## 保留した run を続けるには
 

@@ -34,7 +34,8 @@ const HumanGateOption = z.object({
 | `approve`・`resolve`・`proceed`・方針の分岐の選択肢 | なし（入力欄は要らない） |
 
 - `input: 'required'` の選択肢を、`comment` なし（空白だけを含む）で `choose` すると `invalid_human_decision` にし、何も記録しない。`onHumanGate` の戻り値でも `resume()` でも同じ。`revise_rows` を `comment` なしで選ぶと PM に直し方が届かず、同じゲートがもう一度開くだけなので、受け付けずに送り直してもらう
-- 利用側は選択肢の ID ではなく `input` で入力欄を出し分ける。CLI もこれで分け、差し戻しでも直し方を聞く（空のまま Enter で省ける）
+- `input: 'required'` の選択肢は推奨にしない（`checkGateQuality()` で検査する）。推奨を自動で選ぶ経路（`autoApprove()`・期限切れの自動決定）が `comment` なしで選んで断られないようにするため
+- 利用側は選択肢の ID ではなく `input` で入力欄を出し分ける。CLI もこれで分け、差し戻しでも内容を聞く（空のまま Enter や入力の終わりで省ける）
 - 選択肢の ID の定数（`APPROVE_OPTION_ID` など）は公開しない。既に公開している `REVISE_ROWS_OPTION_ID` と `isRequesterGate()` はそのまま残す
 
 ### 2. 根拠を表示用に引き直す `gateEvidence(gate, run)` を公開する
@@ -73,7 +74,7 @@ createReqPmAgent({ model, store, onHumanGate: deferHumanGates() })
 ```
 
 - 動きは `onHumanGate: async () => undefined` と同じ。`start()` / `resume()` はゲートで `awaiting_human` を返す
-- `onHumanGate` を指定しない場合との違い: 指定しないと、blocking なゲートは `failed`（`no_human_gate_handler`）、数値の目標値がないだけの non-blocking なゲートは開かずに確定、見立てのゲート（ADR-0009）は聞かずに仕様を作って進む。`deferHumanGates()` ではどれも開いて人の決定を待つ
+- `onHumanGate` を指定しない場合との違い: 指定しないと、blocking なゲートは `failed`（`no_human_gate_handler`）、数値の目標値がないだけの non-blocking なゲートは開かずに確定、見立てのゲート（ADR-0009）は聞かずに仕様を作って進む。ハンドラを渡していれば（`deferHumanGates()` に限らず）どれも開く
 - テスト用の `autoApprove()`（`@wasao/kuroko/testing`）と同じく、ハンドラを返す関数にした。テスト用ではないのでルートから公開する
 
 ## 後方互換

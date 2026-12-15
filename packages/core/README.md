@@ -24,12 +24,7 @@ npm install ai @ai-sdk/openai
 ## 使い方
 
 ```ts
-import {
-  createReqPmAgent,
-  deferHumanGates,
-  type FeedbackInputInit,
-  formatSpecMarkdown,
-} from '@wasao/kuroko'
+import { createReqPmAgent, formatSpecMarkdown } from '@wasao/kuroko'
 import { createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'
 import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
 import { openai } from '@ai-sdk/openai'
@@ -37,27 +32,25 @@ import { openai } from '@ai-sdk/openai'
 const agent = createReqPmAgent({
   model: createAiSdkModel({ model: openai('gpt-4.1'), temperature: 0 }),
   store: inMemoryStore(),
-  onHumanGate: deferHumanGates(), // ゲートで止まって戻る。人の決定は後から resume() で渡す
+  onHumanGate: async (gate) => {
+    // Slack / CLI / Web のどれでも。ここでは推奨があれば選び、なければ保留する例
+    const recommended = gate.options.find((o) => o.recommended)
+    return recommended && gate.kind !== 'risk'
+      ? { type: 'choose', optionId: recommended.id }
+      : undefined // 保留すると start() は awaiting_human を返す
+  },
 })
 
-const feedback: FeedbackInputInit = {
-  source: { kind: 'support_ticket', id: 'TCK-1042' },
-  text: rawText,
-}
-const run = await agent.start({ feedback })
+const run = await agent.start({
+  feedback: { source: { kind: 'support_ticket', id: 'TCK-1042' }, text: rawText },
+})
 
 if (run.status === 'completed') {
   console.log(formatSpecMarkdown(run.spec)) // 型付き Spec を人間向けに整形
 }
-
-if (run.status === 'awaiting_human') {
-  const decision = await askPerson(run.gate) // 例: { type: 'choose', optionId, comment?, decidedBy: 'pm-1' }
-  const resumed = await agent.resume({ runId: run.runId, gateId: run.gate.id, decision, feedback })
-  console.log(resumed.status)
-}
 ```
 
-`askPerson` は Slack・Web・CLI など利用側の画面で、決まったら `resume()` で続けます（別プロセスから再開するなら永続化する `RunStore` を使います）。ゲートの見せ方と原文の持ち方は「外部の画面から決める」を参照してください。その場で決めるなら、`deferHumanGates()` の代わりに決定を返すハンドラを書きます。
+ハンドラはその場で決定を返すか、`undefined` を返して保留します（`start()` は `awaiting_human` を返します）。決定を後から `resume()` で渡す組み方は「[外部の画面から決める](#外部の画面から決める)」を参照してください。
 
 モデルへ送る前に、既定の `Redactor`（`createDefaultRedactor()`）でメールアドレス・電話番号・カード番号・住所らしき文字列を伏せます。保存・ログには伏せた後の文面から作ったものだけが残ります（人間の決定の本文などの例外は [docs/architecture.md §10.1](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#101-何がどこへ送られるか)）。氏名は伏せないため、必要なら独自の `Redactor` を渡します（[§10.2](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#102-氏名のマスキング既定の-redactor-では行わない)）。マスクしない場合は `redactor: false` を渡します。
 
@@ -75,8 +68,8 @@ if (run.status === 'awaiting_human') {
 | `specLint(spec, options?)` | Spec の決定的な検証（モデル不使用）。`SpecIssue[]` を返す。`options.codeFindings` に `values` を持つコードの事実を渡すと、判定表（`decisionTable`）が `relevant` の事実の値の組み合わせをすべて覆っているかも検査する（判定表のない Spec は、`relevant` の事実があっても warning の `DECISION_TABLE_MISSING` だけ） |
 | `formatSpecMarkdown(spec, options?)` | Spec を人間向けの Markdown に整形する。`options`（`FormatSpecMarkdownOptions`）の `language`（`'ja'`（既定）/ `'en'`）は見出しと項目名の言語で、本文は翻訳しない。任意項目が空のセクションは出さない（禁止事項（`prohibitions`）は制約の後に「禁止事項 / Must not」の節として出し、`undefined` か空なら出さない）。場面ごとの見え方（`scenarios`）があれば題の直後に「場面ごとの見え方 / What each person sees」の表として出し、判定表（`decisionTable`）は最後に「付録: 判定表 / Appendix: decision table」の表として出す（どちらもなければ今までと同じ出力）。表のセルの `\` と `|` はエスケープする。モデルが書いた本文と ID の `<` は `&lt;` にするので、HTML として描画してもタグとして解釈されない |
 | `formatRequesterConfirmation(spec, options?)` | 起票者（ビジネス側）に送る確認の文面を Markdown で作る。場面ごとの見え方の表（行の番号・誰が・どの場面で・今・変更後。変えない行は「変えない」）と、推す案（仮）で埋めた前提（`proposal` を持ち `needsConfirmation` が `true` の `Assumption`）ごとの問い・推す案・ほかの案と作る重さを出し、「推す案でよければ OK とだけ返してください。違う場面があれば行の番号で教えてください。」で結ぶ。ID・ファイルの場所・コードの識別子は出さない。`options`（`FormatRequesterConfirmationOptions`）の `language` は `formatSpecMarkdown` と同じ。表のセルは `formatSpecMarkdown` と同じくエスケープする |
-| `deferHumanGates()` | すべてのゲートを保留する `HumanGateHandler`。`onHumanGate: deferHumanGates()` にすると、`start()` / `resume()` はゲートで `awaiting_human` を返し、決定は後から `resume()` で渡せる（`onHumanGate` を指定しないと `failed`（`no_human_gate_handler`）になる）。使い方は下の「外部の画面から決める」 |
-| `gateEvidence(gate, run)` | ゲートの根拠（`evidence` の ID）を、`run`（`getRun()` の `RunSnapshot`。`triage` / `codeFindings` / `tickets` だけを読む）から引き直して、`evidence` の順に `GateEvidence[]` で返す。顧客の事実は原文の引用（`kind: 'fact'`・`quotes`）、コードの事実は条件と場所（`kind: 'code_finding'`・`condition` / `location`）、関連チケットはタイトル（`kind: 'ticket'`・`title`）、run にない ID は `kind: 'not_found'` |
+| `deferHumanGates()` | すべてのゲートを保留する `HumanGateHandler`。決定を後から `resume()` で渡すときに `onHumanGate` に渡す（[外部の画面から決める](#外部の画面から決める)） |
+| `gateEvidence(gate, run)` | ゲートの根拠（`evidence` の ID）を、run の事実の引用・コードの事実・関連チケットに引き直して `GateEvidence[]` で返す（[外部の画面から決める](#外部の画面から決める)） |
 | `isRequesterGate(gate)` | 起票者への確認のゲート（選択肢に `REVISE_ROWS_OPTION_ID` がある）かどうか。CLI などがゲートと一緒に `formatRequesterConfirmation` の文面を出すのに使う |
 | `formatSpecJson(spec)` | Spec を JSON 文字列（2スペースのインデント）にする。`Spec` のスキーマで解析し直してから出すので、キーはスキーマ定義の順に並び、入力のキー順に左右されない。`prohibitions` / `decisionTable` / `scenarios` のない Spec ではキー自体を出さない |
 | `createDefaultRedactor()` | `Redactor` の既定実装。メールアドレス・電話番号（国内/国際）・Luhn を通るカード番号・住所らしき文字列を `[EMAIL]` / `[PHONE]` / `[CARD]` / `[ADDRESS]` に置き換える。正規表現による近似。氏名は誤検知が多いため対象外で、必要なら独自の `Redactor` で補う。`createReqPmAgent` と `scoreSpec` / `runDataset` は `redactor` を指定しなければこれを既定で使う（適用範囲は「使い方」の末尾） |
@@ -119,7 +112,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `ReqPmConfig` / `ReqPmAgent` | `createReqPmAgent` の設定とエージェント |
 | `StartInput` | `start()` の入力（`feedback` / `codeFindings?` / `signal?`） |
 | `ResumeInput` | `resume()` の入力（`runId` / `gateId` / `decision` / `feedback?` / `signal?`） |
-| `GateEvidence` | `gateEvidence()` が返す根拠の1件（`kind` で `fact` / `code_finding` / `ticket` / `not_found` を見分ける） |
+| `GateEvidence` | `gateEvidence()` が返す根拠の1件。`kind` は `fact` / `code_finding` / `ticket` / `not_found` |
 | `GateTimeoutConfig` | `ReqPmConfig.gateTimeout` の型（`afterMs` / `defaultOnTimeout?: 'recommended'`） |
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
@@ -147,7 +140,7 @@ try {
 }
 ```
 
-`onHumanGate` を指定しない場合、人間の判断が必要になった時点で run は `failed`（`reason: 'no_human_gate_handler'`）になります。暗黙に自動承認することはありません。決定を後から `resume()` で渡すなら `onHumanGate: deferHumanGates()` を指定します。
+`onHumanGate` を指定しない場合、人間の判断が必要になった時点で run は `failed`（`reason: 'no_human_gate_handler'`）になります。暗黙に自動承認することはありません。
 
 ### ReqPmAgent
 
@@ -242,7 +235,7 @@ const result = await agent.resume({
 })
 ```
 
-- `deferHumanGates()` はすべてのゲートを保留し、`start()` / `resume()` はゲートで `awaiting_human` を返します。`onHumanGate` を指定しない場合と違い、数値目標がないだけの non-blocking のゲートと、仕様を作らずに片付くかの確認のゲートも開いて人の決定を待ちます（指定しなければ、それぞれ開かずに確定・聞かずに進みます）
+- `deferHumanGates()` はすべてのゲートを保留し、`start()` / `resume()` はゲートで `awaiting_human` を返します。ハンドラを渡していれば（`deferHumanGates()` に限らず）、数値目標がないだけの non-blocking のゲートと、仕様を作らずに片付くかの確認のゲートも開きます。`onHumanGate` を指定しない場合だけ、それぞれ開かずに確定・聞かずに進みます
 - 入力欄は選択肢の ID ではなく `input` で出し分けます。ゲートが増えても利用側の分岐は要りません
 
   | `input` | 画面 | `choose` |
