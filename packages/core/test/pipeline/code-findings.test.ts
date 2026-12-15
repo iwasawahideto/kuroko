@@ -321,6 +321,27 @@ describe('start(): the code research port', () => {
     expect(run.triage?.facts.map((fact) => fact.id)).toEqual(['F1', 'F2', 'F3'])
   })
 
+  it('researches only after the new intake when the first intake asks for missing information', async () => {
+    const original = sample('synthetic-04').feedback
+    const research = researching()
+    const { agent } = setup(
+      [intakeOf('synthetic-04'), intakeOf('synthetic-01'), pmCiting(['K1']), noFindings()],
+      { codeResearch: { research }, onHumanGate: defer },
+    )
+    const started = expectStatus(await agent.start({ feedback: original }), 'awaiting_human')
+    expect(research).not.toHaveBeenCalled()
+    expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'answer', text: csv().feedback.text },
+        feedback: original,
+      }),
+      'completed',
+    )
+    expect(research).toHaveBeenCalledTimes(1)
+  })
+
   it('stops with the abort reason when aborted during the research', async () => {
     const controller = new AbortController()
     const research = vi.fn<CodeResearchPort['research']>(async ({ signal }) => {
