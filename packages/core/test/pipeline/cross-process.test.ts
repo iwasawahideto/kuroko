@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'tsup'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { type RunResult, RunSnapshot } from '../../src'
+import { createFileRunStore } from '../../src/adapters/file'
 import { sample } from '../agents/intake/load-fixtures'
-import { fileStore } from '../file-store'
 import type { ChildTask } from './cross-process/child'
 import { noFindings, pmResponseFor } from './helpers'
 
@@ -86,7 +86,7 @@ describe('suspend and resume across Node processes', () => {
     expect(again.modelCalls).toBe(0)
     expect(again.result).toEqual(resumed.result)
 
-    const run = await fileStore(storeDir).load(runId)
+    const run = await createFileRunStore({ dir: storeDir }).load(runId)
     expect(RunSnapshot.safeParse(run).success).toBe(true)
     expect(run).toMatchObject({ status: 'completed', spec: { version: 2 } })
     expect(run?.decisions).toEqual([
