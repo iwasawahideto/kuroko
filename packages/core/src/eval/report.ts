@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { checkUniqueIds } from '../contracts/common'
+import { markdownCell, markdownTable } from '../format/table'
 import {
   type DatasetResult,
   judgementReasons,
@@ -339,15 +340,8 @@ export function evaluateGate(
   }
 }
 
-const cell = (text: string): string =>
-  text.replace(/</g, '&lt;').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ')
-
 const table = (header: readonly string[], rows: readonly (readonly string[])[]): string =>
-  [
-    `| ${header.join(' | ')} |`,
-    `|${header.map(() => '---').join('|')}|`,
-    ...rows.map((row) => `| ${row.map(cell).join(' | ')} |`),
-  ].join('\n')
+  markdownTable(header, rows).join('\n')
 
 const STATUS_LABELS: Record<RecordResult['status'], string> = {
   scored: '採点済み',
@@ -452,8 +446,8 @@ const caseRegressionSection = (result: DatasetResult, gate: EvalGateResult): str
     const reasons = record ? failureReasons(result, record) : []
     lines.push(
       [
-        `### ${cell(c.id)} が転落した理由${reference ? '（参考）' : ''}（${score3(c.baseline?.weightedScore)} → ${score3(c.current?.weightedScore)}）`,
-        ...reasons.map((reason) => `- ${cell(reason)}`),
+        `### ${markdownCell(c.id)} が転落した理由${reference ? '（参考）' : ''}（${score3(c.baseline?.weightedScore)} → ${score3(c.current?.weightedScore)}）`,
+        ...reasons.map((reason) => `- ${markdownCell(reason)}`),
       ].join('\n'),
     )
   }
@@ -627,8 +621,8 @@ export function formatEvalReport(
         : failed
             .map((r) =>
               [
-                `### ${cell(r.id)}（${r.split}、${score3(r.weightedScore)}${r.passRate === undefined ? '' : `、pass ${passRateCell(r, repeats)}`}）`,
-                ...failureReasons(result, r).map((reason) => `- ${cell(reason)}`),
+                `### ${markdownCell(r.id)}（${r.split}、${score3(r.weightedScore)}${r.passRate === undefined ? '' : `、pass ${passRateCell(r, repeats)}`}）`,
+                ...failureReasons(result, r).map((reason) => `- ${markdownCell(reason)}`),
               ].join('\n'),
             )
             .join('\n\n'),
@@ -665,7 +659,7 @@ export function formatEvalReport(
   const warnings = result.records.flatMap((r) =>
     r.issues
       .filter((issue) => issue.severity === 'warning')
-      .map((issue) => `- ${cell(r.id)}: ${issue.code}: ${cell(issue.message)}`),
+      .map((issue) => `- ${markdownCell(r.id)}: ${issue.code}: ${markdownCell(issue.message)}`),
   )
   if (warnings.length > 0) {
     sections.push(

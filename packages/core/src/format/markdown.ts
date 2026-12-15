@@ -6,6 +6,7 @@ import type {
   DecisionRow,
   Spec,
 } from '../contracts'
+import { markdownInline as inline, markdownTable } from './table'
 
 export interface FormatSpecMarkdownOptions {
   /** 見出しと項目名の言語。既定 'ja'。Spec の本文は翻訳しない */
@@ -195,28 +196,13 @@ const LABELS: Record<'ja' | 'en', Labels> = {
   },
 }
 
-const inline = (text: string): string =>
-  text
-    .replace(/\s*[\r\n]+\s*/g, ' ')
-    .trim()
-    .replace(/</g, '&lt;')
-
 const idList = (ids: readonly string[]): string => ids.map(inline).join(', ')
 
 const section = (title: string, lines: readonly string[]): string[] =>
   lines.length === 0 ? [] : [`## ${title}`, '', ...lines, '']
 
-const cell = (text: string): string => inline(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
-
-const tableRow = (cells: readonly string[]): string => `| ${cells.join(' | ')} |`
-
-const table = (
-  columns: readonly string[],
-  rows: readonly (readonly string[])[],
-): readonly string[] =>
-  rows.length === 0
-    ? []
-    : [tableRow(columns), tableRow(columns.map(() => '---')), ...rows.map(tableRow)]
+const table = (columns: readonly string[], rows: readonly (readonly string[])[]): string[] =>
+  rows.length === 0 ? [] : markdownTable(columns, rows)
 
 const conditionText = (condition: DecisionCondition): string =>
   `${condition.codeFindingId} = ${condition.value}`
@@ -231,15 +217,13 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
 
   const scenarios = table(
     l.scenarioColumns,
-    (spec.scenarios ?? []).map((scenario) =>
-      [
-        scenario.id,
-        scenario.who,
-        scenario.situation,
-        scenario.now,
-        scenario.after ?? l.unchanged,
-      ].map(cell),
-    ),
+    (spec.scenarios ?? []).map((scenario) => [
+      scenario.id,
+      scenario.who,
+      scenario.situation,
+      scenario.now,
+      scenario.after ?? l.unchanged,
+    ]),
   )
   const scenarioIdsOf = (row: DecisionRow): string =>
     (spec.scenarios ?? [])
@@ -248,19 +232,17 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       .join(', ')
   const decisionTable = table(
     l.decisionColumns,
-    (spec.decisionTable ?? []).map((row) =>
-      [
-        row.id,
-        `${row.conditions.map(conditionText).join(', ')}${
-          row.covers && row.covers.length > 0
-            ? l.folded(row.covers.join(', '), row.foldedReason ?? '')
-            : ''
-        }`,
-        row.current,
-        row.changed ? (row.after ?? '') : l.unchanged,
-        scenarioIdsOf(row),
-      ].map(cell),
-    ),
+    (spec.decisionTable ?? []).map((row) => [
+      row.id,
+      `${row.conditions.map(conditionText).join(', ')}${
+        row.covers && row.covers.length > 0
+          ? l.folded(row.covers.join(', '), row.foldedReason ?? '')
+          : ''
+      }`,
+      row.current,
+      row.changed ? (row.after ?? '') : l.unchanged,
+      scenarioIdsOf(row),
+    ]),
   )
 
   const criteria = spec.acceptanceCriteria.flatMap((ac) => [
