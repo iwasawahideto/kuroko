@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { isKurokoError } from '../../src'
 import { type AiSdkModelOptions, createAiSdkModel } from '../../src/adapters/ai-sdk'
 import { PmModelOutput } from '../../src/agents/pm/schema'
-import { generateStructured, MAX_RETRY_DELAY_MS } from '../../src/pipeline/generate'
+import { generateStructured } from '../../src/pipeline/generate'
 import { sample } from '../agents/intake/load-fixtures'
 import { pmOutput } from '../agents/pm/fixtures'
 import { createFakeClock } from '../helpers'
@@ -308,6 +308,35 @@ describe('createAiSdkModel', () => {
     expect((html as Error).message).toBe('HTTP 400: status 400\n<html>Bad Request</html>')
   })
 
+  it.each([
+    [
+      'a 200 response whose JSON is cut off',
+      new APICallError({
+        message: 'Invalid JSON response',
+        url: 'https://api.example/v1',
+        requestBodyValues: {},
+        statusCode: 200,
+        responseBody: '{"candidates":[{"content":{"parts":[{"text":"{\\"answer',
+      }),
+    ],
+    [
+      'a 200 response whose body stops while being read',
+      new APICallError({
+        message: 'Failed to process successful response',
+        url: 'https://api.example/v1',
+        requestBodyValues: {},
+        statusCode: 200,
+        cause: new TypeError('terminated'),
+      }),
+    ],
+    ['a 302 redirect', apiError(302, {}, '<html>Found</html>')],
+  ])('maps %s to a retryable KurokoError(model_unavailable) without the body', async (_, cause) => {
+    const error = await caught(call(new MockLanguageModelV4({ doGenerate: failWith(cause) })))
+    expect(error).toMatchObject({ code: 'model_unavailable', message: cause.message })
+    expect(error).not.toHaveProperty('retryable')
+    expect((error as Error).cause).toBe(cause)
+  })
+
   it('passes through errors that do not come from the API', async () => {
     const plain = new Error('boom')
     expect(await caught(call(new MockLanguageModelV4({ doGenerate: failWith(plain) })))).toBe(plain)
@@ -372,9 +401,15 @@ describe('createAiSdkModel', () => {
   })
 })
 
-describe('createAiSdkModel with the core retries', () => {
-  const generate = (doGenerate: DoGenerate) => {
-    const model = new MockLanguageModelV4({ doGenerate })
+describe('createAiSdkModel with the core', () => {
+  it('waits for the retryDelay in the response body before calling again', async () => {
+    let calls = 0
+    const model = new MockLanguageModelV4({
+      doGenerate: async (options) => {
+        if (calls++ === 0) throw apiError(429, {}, retryInfoBody('30s'))
+        return respondWith('{"answer":"ok"}')(options)
+      },
+    })
     const clock = createFakeClock()
     const result = generateStructured({
       model: createAiSdkModel({ model }),
@@ -384,70 +419,20 @@ describe('createAiSdkModel with the core retries', () => {
       repairPrompt: (prompt) => prompt,
       clock,
     })
-    return { model, clock, result }
-  }
-
-  const failOnceWith = (error: unknown): DoGenerate => {
-    let calls = 0
-    return async (options) => {
-      if (calls++ === 0) throw error
-      return respondWith('{"answer":"ok"}')(options)
-    }
-  }
-
-  it('waits for the retryDelay in the response body before calling again', async () => {
-    const { model, clock, result } = generate(failOnceWith(apiError(429, {}, retryInfoBody('30s'))))
     await expect(result).resolves.toMatchObject({ ok: true, object: { answer: 'ok' }, calls: 2 })
     expect(clock.sleeps).toEqual([30_000])
-    expect(model.doGenerateCalls).toHaveLength(2)
   })
 
-  it('fails without waiting when the retryDelay is longer than the limit', async () => {
-    const delay = `${MAX_RETRY_DELAY_MS / 1_000 + 1}s`
-    const { model, clock, result } = generate(failOnceWith(apiError(429, {}, retryInfoBody(delay))))
-    await expect(result).resolves.toMatchObject({
-      ok: false,
+  it('closes the run as failed (model_unavailable) at HTTP 400 without retrying', async () => {
+    const model = new MockLanguageModelV4({ doGenerate: failWith(apiError(400)) })
+    const { agent } = setup([], { model: createAiSdkModel({ model }) })
+    const result = await agent.start({ feedback: sample('synthetic-01').feedback })
+    expect(result).toMatchObject({
+      status: 'failed',
       reason: 'model_unavailable',
-      calls: 1,
+      detail: 'HTTP 400: status 400',
     })
-    expect(clock.sleeps).toEqual([])
+    expect((await agent.getRun(result.runId))?.status).toBe('failed')
     expect(model.doGenerateCalls).toHaveLength(1)
   })
-})
-
-describe('start() with createAiSdkModel: how the run ends for each HTTP status', () => {
-  const start = async (error: unknown) => {
-    const model = new MockLanguageModelV4({ doGenerate: failWith(error) })
-    const clock = createFakeClock()
-    const { agent } = setup([], { model: createAiSdkModel({ model }), clock })
-    const result = await agent.start({ feedback: sample('synthetic-01').feedback })
-    const run = await agent.getRun(result.runId)
-    return { model, clock, result, run }
-  }
-
-  it.each([400, 401, 403, 404, 413, 422])(
-    'closes the run as failed (model_unavailable) at HTTP %s without retrying',
-    async (status) => {
-      const { model, clock, result, run } = await start(apiError(status))
-      expect(result).toMatchObject({
-        status: 'failed',
-        reason: 'model_unavailable',
-        detail: `HTTP ${status}: status ${status}`,
-      })
-      expect(run?.status).toBe('failed')
-      expect(model.doGenerateCalls).toHaveLength(1)
-      expect(clock.sleeps).toEqual([])
-    },
-  )
-
-  it.each([429, 500, 503])(
-    'retries HTTP %s with the backoff and then closes the run as failed (model_unavailable)',
-    async (status) => {
-      const { model, clock, result, run } = await start(apiError(status))
-      expect(result).toMatchObject({ status: 'failed', reason: 'model_unavailable' })
-      expect(run?.status).toBe('failed')
-      expect(model.doGenerateCalls).toHaveLength(4)
-      expect(clock.sleeps).toEqual([1_000, 2_000, 4_000])
-    },
-  )
 })

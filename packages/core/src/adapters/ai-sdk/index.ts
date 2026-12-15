@@ -120,6 +120,8 @@ const toKurokoError = (error: unknown): unknown => {
     })
   }
   if (isApiError(error)) {
+    if (error.statusCode < 400)
+      return new KurokoError('model_unavailable', error.message, { cause: error })
     return new KurokoError('model_unavailable', describeApiError(error), {
       cause: error,
       retryable: false,
