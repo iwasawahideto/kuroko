@@ -182,7 +182,7 @@ Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?
 - 長文の説明文を書かない。`problemStatement` は400字以内、各フィールドは箇条書き相当の短文
 - コードの事実（`CodeFinding`。§5.3）がある run では、今の動きはコードの事実からだけ書く。変えない動きは AC にして `codeFindingIds` と `factIds` の両方を持たせ、依頼の前提とコードの事実が食い違えば `openQuestions` か確認が要る推測の前提にしてコードの事実を指す（[ADR-0005](adr/0005-code-findings.md)）
 - コードの事実がある run では、判定表（`decisionTable`。エンジニア向けの付録）と場面ごとの見え方（`scenarios`。起票者向け）も書く。判定表は関係する事実の値の組み合わせを1行ずつ「今の結果 → 変更後（変えないなら `changed: false`）」で並べ、変わらない行も消さない。前提で効かなくなる組み合わせは、前提条件の事実の ID（`precondition`）・値を問わない事実（`covers`）・理由（`foldedReason`）を付けて1行に畳んでよい。起きない組み合わせも、理由を付け、`current` に起きないと書いて畳んでよい。見え方は判定表から作り、変わる行はすべて、変えない行は依頼に近い1〜2行、全体で 10 行程度まで。コードの言葉を使わない。食い違えば判定表が正。AC は `decisionRowIds` で、変わる行をすべてと、変えない行を少なくとも1つ指す。行数の目安は見え方にだけ置き、判定表には置かない。コードの事実がない run では、どちらも書かない（[ADR-0006](adr/0006-decision-table.md)）
-- コードの事実がある run では、起票者（ビジネス側）が決める仕様の分かれ目（今の挙動を変えるか、どこまで広げるか）を blocking な質問にせず、推す案（仮）で埋める。推す案は一番小さく作れる案で、`source: 'inferred'`・`needsConfirmation: true` の前提の `statement` に書き、`proposal` に起票者への問い（`question`）・推す案の作る重さ（`effort`）・ほかの案（1〜3件。`statement` と `effort`）を持たせる。作る重さはビジネスの言葉で1行にし、`alsoUsedAt` などのコードの事実から書く（同じ条件をほかの画面も使っている、など）。分かれ目は最大3件。ほかの推測の前提を残したり、起票者の言葉で書けない問いを推す案にしたりすると、起票者への確認のゲートは開かない（§4.5）。コードの事実がない run では書かない（[ADR-0007](adr/0007-requester-gate.md)）。Critic が `alternative` つきで出した「見え方は変わるが、もっと小さく作れる案」は、草案の見え方を変えずに、その分かれ目の推す案のほかの案に足す（推す案がなければ、草案が従っている答えを推す案にする）。推す案は入れ替えない。`alternative` のない「同じ見え方をもっと小さく作れる」指摘は草案を直して取り込む（[ADR-0008](adr/0008-lighter-spec.md)）
+- コードの事実がある run では、起票者（ビジネス側）が決める仕様の分かれ目（今の挙動を変えるか、どこまで広げるか）を blocking な質問にせず、推す案（仮）で埋める。推す案は一番小さく作れる案で、`source: 'inferred'`・`needsConfirmation: true` の前提の `statement` に書き、`proposal` に起票者への問い（`question`）・推す案の作る重さ（`effort`）・ほかの案（1〜3件。`statement` と `effort`）を持たせる。作る重さはビジネスの言葉で1行にし、`alsoUsedAt` などのコードの事実から書く（同じ条件をほかの画面も使っている、など）。分かれ目は最大3件。ほかの推測の前提を残したり、起票者の言葉で書けない問いを推す案にしたりすると、起票者への確認のゲートは開かない（§4.5）。コードの事実がない run では書かない（[ADR-0007](adr/0007-requester-gate.md)）。Critic が `alternative` つきで出した「見え方は変わるが、もっと小さく作れる案」は、草案の見え方を変えずに、その分かれ目の推す案のほかの案に足す（推す案がなければ、草案が従っている答えを推す案にする。推す案がすでに3件なら作らない）。推す案は入れ替えない。どの指摘が届くかは §3.3.1。`alternative` のない「同じ見え方をもっと小さく作れる」指摘は草案を直して取り込む（[ADR-0008](adr/0008-lighter-spec.md)）
 
 #### 3.2.1 実装（`agents/pm`）
 
@@ -210,7 +210,7 @@ Critic は**指摘を返すだけ**で、修正は PM が行う。指摘ゼロ�
 
 #### 3.3.1 実装（`agents/critic`）
 
-Critic は内部関数 `critiqueSpec(input, deps)` として、PM とは別のプロンプトで実行する。モデルは `ReqPmConfig.judgeModel`（未指定なら `model`）を使う。入力は草案（`schemaVersion` / `specId` / `version` を除く）・Triage（PM と同じ形）・コードの事実（1件以上あるときだけ。上の表の追加の観点も足す。版（`CRITIC_PROMPT_VERSION`）の上げ方は §9.2.1 と同じ規則）・PM の事後検証で残った warning / info（ヒントとして渡し、草案と照らして確かめてから指摘するよう指示する）。モデル出力用のスキーマは `CritiqueReport.omit({ schemaVersion })` で、指摘の `id` はパイプラインが `CR1` から振り直す。起票者への確認のゲートで `edit` された草案をかけ直すときは、直した項目とそれを `decisionRowIds` で指す完了条件・見え方の ID（`focusIds`）を `changed_items_` のブロックで渡し、それ以外は起票者が確かめた前提で見るよう指示する。返った指摘は、`targetIds` が空か `focusIds` と重なるものだけを残す（捨てた件数は `meta.outsideFocus` と `critique_recorded` の `outsideFocus`）。指摘の `alternative`（見え方が変わる小さい案）は、`codeFindingIds` が1件以上あり、すべて run のコードの事実にあるときだけ残し、そうでなければ `alternative` だけを外して普通の指摘として残す（ログの `droppedAlternatives` に件数。事実のない run では必ず外れる）。Spec を返させるフィールドはスキーマに存在せず、モデルが余計なキーを返しても捨てる。
+Critic は内部関数 `critiqueSpec(input, deps)` として、PM とは別のプロンプトで実行する。モデルは `ReqPmConfig.judgeModel`（未指定なら `model`）を使う。入力は草案（`schemaVersion` / `specId` / `version` を除く）・Triage（PM と同じ形）・コードの事実（1件以上あるときだけ。上の表の追加の観点も足す。版（`CRITIC_PROMPT_VERSION`）の上げ方は §9.2.1 と同じ規則）・PM の事後検証で残った warning / info（ヒントとして渡し、草案と照らして確かめてから指摘するよう指示する）。モデル出力用のスキーマは `CritiqueReport.omit({ schemaVersion })` で、指摘の `id` はパイプラインが `CR1` から振り直す。起票者への確認のゲートで `edit` された草案をかけ直すときは、直した項目とそれを `decisionRowIds` で指す完了条件・見え方の ID（`focusIds`）を `changed_items_` のブロックで渡し、それ以外は起票者が確かめた前提で見るよう指示する。返った指摘は、`targetIds` が空か `focusIds` と重なるものだけを残す（捨てた件数は `meta.outsideFocus` と `critique_recorded` の `outsideFocus`）。指摘の `alternative`（見え方が変わるがもっと小さく作れる案。形は推す案のほかの案（`ProposalAlternative`）と同じ）は `missing` の指摘にだけ認め、ほかの種類に付いていれば `alternative` だけを外して指摘は残す。`missing` の指摘でも、`codeFindingIds` が1件もないか run のコードの事実にない ID を含むとき、`targetIds` が指す推す案のほかの案がすでに `PROPOSAL_MAX_ALTERNATIVES`（3）件あるとき、推す案を指さず草案の推す案がすでに `REQUESTER_MAX_DECISIONS`（3）件あるときは、指摘ごと捨てる（ログの `droppedAlternatives` に件数。事実のない run では必ず捨てる）。根拠のない作る重さや足す先のない案を、指摘の文のまま PM に渡さないため（[ADR-0008](adr/0008-lighter-spec.md)）。Spec を返させるフィールドはスキーマに存在せず、モデルが余計なキーを返しても捨てる。
 
 ---
 
@@ -738,7 +738,7 @@ const CritiqueReport = z.object({
 })
 ```
 
-`alternative` は、見え方が変わるがもっと小さく作れる案（形は推す案のほかの案と同じ）。PM はこれを推す案のほかの案に足し、起票者に選ばせる（[ADR-0008](adr/0008-lighter-spec.md)）。
+`alternative`（見え方が変わる小さい案）の扱いは §3.2 と §3.3.1。
 
 ### 5.3.2 PRD / Design Doc / AI Spec の責務
 
@@ -1349,7 +1349,7 @@ type SpecLintOptions = {
 |---|---|---|---|---|
 | Grounding（根拠性） | 0.20 | 事実・完了条件が原文に根拠を持つか。捏造がないか | 原文にない数値・機能を追加 | 全 AC が原文の引用に紐づく |
 | Testability（検証可能性） | 0.20 | AC が Given/When/Then で観測可能か | 「使いやすくする」 | 各 AC に検証手段と数値・文言・状態つきの期待結果があり、そのまま確かめる手順に書ける（testPlan は任意） |
-| Boundary clarity（境界） | 0.15 | 非対象・制約・禁止事項が明示されているか | outOfScope が空 | 非対象と理由、変えない範囲が具体的で、書いた制約・禁止事項・影響範囲は根拠のあるものだけ（根拠がなければ空でよい。`prohibitions` と `constraints` の「〜しない」のどちらに書いてもよい） |
+| Boundary clarity（境界） | 0.15 | 非対象・制約・禁止事項が明示されているか | outOfScope が空 | 非対象と理由、変える範囲の境目が具体的で、書いた制約・禁止事項・影響範囲は根拠のあるものだけ（根拠がなければ空でよい。`prohibitions` と `constraints` の「〜しない」のどちらに書いてもよい） |
 | Ambiguity handling（迷いどころ） | 0.15 | 分かれ目への答え（優先順位ルール・推す案・質問）と未確定事項の扱い | 推測で埋めている | 分かれ目ごとに優先ルールか推す案か質問で答えがあり（優先ルールの件数は問わない）、未確定は質問化 |
 | Completeness（充足性） | 0.15 | 誰が・何に困り・どの場面で何が見えれば解決かが揃う | 課題が1行で不明 | 事実・課題・期待結果が揃い、利用者ごとにどの場面で何が見えるかが読み取れ、原文の事実が漏れない（影響範囲・制約・禁止事項が空でも減点しない） |
 | Scope discipline（スコープ規律） | 0.10 | 要望を超えた解決策の押し付けがなく、作り方まで決めていない | 依頼外の機能を追加 | 作り方を決めておらず、顧客提案の採否理由が残る（提案が無ければ、要望の範囲に収まり作り方を決めていなければ 4） |
