@@ -1,5 +1,12 @@
 import { normalizeForQuote } from '../agents/intake/verify'
-import { type DeterministicChecks, Spec, SpecDraft, type TriageResult } from '../contracts'
+import {
+  type CodeFinding,
+  type DeterministicChecks,
+  Spec,
+  SpecDraft,
+  type TriageResult,
+} from '../contracts'
+import { referencedCodeFindingIds } from '../contracts/spec-refs'
 import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../lint'
 import { bigrams, extractNumbers } from '../lint/spec-lint'
 import { GoldenExpectations, type GoldenExpectationsInit } from './golden'
@@ -30,6 +37,8 @@ export interface CheckSpecOptions {
   feedback?: { text: string }
   /** 指定すると AC_NO_TRACE・SCOPE_CREEP を triage の facts で照合し、feedback があれば facts の引用を原文と突き合わせる */
   triage?: TriageResult
+  /** 指定すると CODE_FINDING_UNKNOWN をこのコードの事実で照合する */
+  codeFindings?: readonly CodeFinding[]
   glossary?: readonly string[]
   expectations?: GoldenExpectationsInit
 }
@@ -50,6 +59,7 @@ const SKIPPED_KEYS = new Set([
   'version',
   'id',
   'factIds',
+  'codeFindingIds',
   'criterionId',
   'traceability',
   'provenance',
@@ -128,16 +138,30 @@ const checkTraceability = (spec: Draft): EvalIssue[] => {
   const missing = [...new Set(spec.acceptanceCriteria.flatMap((ac) => ac.factIds))].filter(
     (id) => !declared.has(id),
   )
-  return missing.length === 0
-    ? []
-    : [
-        {
-          code: 'TRACEABILITY_INCOMPLETE',
-          severity: 'warning',
-          message: `traceability.factIds is missing ${missing.join(', ')} referenced by acceptance criteria`,
-          path: ['traceability', 'factIds'],
-        },
-      ]
+  const declaredCode = new Set(spec.traceability.codeFindingIds ?? [])
+  const missingCode = referencedCodeFindingIds(spec).filter((id) => !declaredCode.has(id))
+  return [
+    ...(missing.length === 0
+      ? []
+      : [
+          {
+            code: 'TRACEABILITY_INCOMPLETE' as const,
+            severity: 'warning' as const,
+            message: `traceability.factIds is missing ${missing.join(', ')} referenced by acceptance criteria`,
+            path: ['traceability', 'factIds'],
+          },
+        ]),
+    ...(missingCode.length === 0
+      ? []
+      : [
+          {
+            code: 'TRACEABILITY_INCOMPLETE' as const,
+            severity: 'warning' as const,
+            message: `traceability.codeFindingIds is missing ${missingCode.join(', ')} referenced by the spec`,
+            path: ['traceability', 'codeFindingIds'],
+          },
+        ]),
+  ]
 }
 
 const checkExpectations = (
@@ -240,6 +264,7 @@ export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): Determ
   const issues: EvalIssue[] = specLint(draft, {
     phase,
     ...(options.triage && { triage: options.triage }),
+    ...(options.codeFindings && { codeFindings: options.codeFindings }),
     ...(options.feedback && { feedback: options.feedback }),
     ...(options.glossary && { glossary: options.glossary }),
   })
@@ -272,6 +297,7 @@ export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): Determ
   const unsupportedClaims = issues.flatMap((issue) => {
     switch (issue.code) {
       case 'AC_NO_TRACE':
+      case 'CODE_FINDING_UNKNOWN':
       case 'METRIC_UNSOURCED':
       case 'QUOTE_MISMATCH':
       case 'CLAIM_FORBIDDEN':
@@ -290,7 +316,10 @@ export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): Determ
       untestableAcs: issues.filter((issue) => issue.code === 'AC_UNVERIFIABLE').map(acIdAt),
       unsupportedClaims,
       traceabilityComplete: !issues.some(
-        (issue) => issue.code === 'AC_NO_TRACE' || issue.code === 'TRACEABILITY_INCOMPLETE',
+        (issue) =>
+          issue.code === 'AC_NO_TRACE' ||
+          issue.code === 'CODE_FINDING_UNKNOWN' ||
+          issue.code === 'TRACEABILITY_INCOMPLETE',
       ),
     },
     issues,

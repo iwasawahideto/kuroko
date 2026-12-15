@@ -212,6 +212,7 @@ async function evaluateRecord(
   const context = {
     phase: generated.phase,
     expectations: record.expectations,
+    ...(record.codeFindings && { codeFindings: record.codeFindings }),
     ...(generated.triage && { triage: generated.triage }),
     ...(options.glossary && { glossary: options.glossary }),
   }

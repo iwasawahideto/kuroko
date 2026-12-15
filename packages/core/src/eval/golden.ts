@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { FeedbackInput } from '../contracts'
+import { CodeFindings, FeedbackInput } from '../contracts'
 
 const phrases = z.array(z.string().trim().min(1)).default([])
 
@@ -20,6 +20,8 @@ export const GoldenRecord = z.object({
   /** holdout はプロンプト調整に使わない */
   split: GoldenSplit,
   feedback: FeedbackInput,
+  /** 既存コードを調べた事実。start() にそのまま渡す */
+  codeFindings: CodeFindings.optional(),
   /** 人手で書いた理想の Spec。部分的な期待値でもよい（SpecDraft として妥当な場合だけ決定論チェックにかける） */
   idealSpec: z.record(z.string(), z.unknown()).optional(),
   expectations: GoldenExpectations,

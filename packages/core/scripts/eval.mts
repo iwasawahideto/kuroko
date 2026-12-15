@@ -198,7 +198,10 @@ const generator =
       store: inMemoryStore(),
       onHumanGate: autoApprove({ decidedBy: 'eval' }),
     })
-    const result = await agent.start({ feedback: record.feedback })
+    const result = await agent.start({
+      feedback: record.feedback,
+      ...(record.codeFindings && { codeFindings: record.codeFindings }),
+    })
     const snapshot = await agent.getRun(result.runId)
     const triage = snapshot.triage && { triage: snapshot.triage }
     if (result.status === 'completed') {

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { buildRepairPrompt, detectLanguage } from '../agents/boundary'
 import {
+  type CodeFinding,
   type DimensionScore,
   type EvalScore,
   FeedbackInput,
@@ -35,11 +36,13 @@ export interface ScoreSpecOptions {
   rubric?: Rubric
   phase?: CheckSpecOptions['phase']
   triage?: TriageResult
+  /** Spec が codeFindingIds で参照するコードの事実。決定論チェックの照合に使い、採点モデルにも渡す */
+  codeFindings?: readonly CodeFinding[]
   glossary?: readonly string[]
   expectations?: GoldenExpectationsInit
   /** 人手で書いた理想の Spec。採点モデルに参考として渡す（正解として扱わせない） */
   idealSpec?: unknown
-  /** 原文（引用の照合の前にも）・expectations・idealSpec を採点モデルへ送る前に適用する。expectations の決定論チェックには適用前の値を使う。未指定なら createDefaultRedactor()、false で無効 */
+  /** 原文（引用の照合の前にも）・expectations・idealSpec・codeFindings を採点モデルへ送る前に適用する。expectations の決定論チェックには適用前の値を使う。未指定なら createDefaultRedactor()、false で無効 */
   redactor?: Redactor | false
   logger?: Logger
   clock?: Clock
@@ -142,6 +145,7 @@ export async function evaluateSpec(
     ...(options.phase && { phase: options.phase }),
     ...(feedback && { feedback: { text: feedback.text } }),
     ...(options.triage && { triage: options.triage }),
+    ...(options.codeFindings && { codeFindings: options.codeFindings }),
     ...(options.glossary && { glossary: options.glossary }),
     ...(expectations && { expectations }),
   })
@@ -185,6 +189,10 @@ export async function evaluateSpec(
       ...(options.idealSpec !== undefined && {
         idealSpec: await forJudge(options.idealSpec, redactor),
       }),
+      ...(options.codeFindings &&
+        options.codeFindings.length > 0 && {
+          codeFindings: await forJudge(options.codeFindings, redactor),
+        }),
     }),
     repairPrompt: buildRepairPrompt,
     temperature: JUDGE_TEMPERATURE,
