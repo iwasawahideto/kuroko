@@ -3,11 +3,13 @@ import { checkUniqueIds } from './common'
 
 type Identified = { id: string }
 
+type RowReferencing = Identified & { decisionRowIds?: readonly string[] | undefined }
+
 export type SpecReferenceTarget = {
   goals: readonly Identified[]
   decisionTable?: readonly Identified[] | undefined
-  scenarios?: readonly Identified[] | undefined
-  acceptanceCriteria: readonly Identified[]
+  scenarios?: readonly RowReferencing[] | undefined
+  acceptanceCriteria: readonly RowReferencing[]
   outOfScope: readonly Identified[]
   constraints: readonly Identified[]
   prohibitions?: readonly Identified[] | undefined
@@ -40,16 +42,29 @@ export const refineSpecReferences = (spec: SpecReferenceTarget, ctx: z.Refinemen
       })
     }
   })
+  const rowIds = new Set((spec.decisionTable ?? []).map((row) => row.id))
+  const checkRowIds = (items: readonly RowReferencing[], key: string) => {
+    items.forEach((item, i) => {
+      item.decisionRowIds?.forEach((id, j) => {
+        if (!rowIds.has(id)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Unknown decision table row id "${id}"`,
+            path: [key, i, 'decisionRowIds', j],
+          })
+        }
+      })
+    })
+  }
+  checkRowIds(spec.acceptanceCriteria, 'acceptanceCriteria')
+  checkRowIds(spec.scenarios ?? [], 'scenarios')
 }
 
 type CodeReferencing = { codeFindingIds?: readonly string[] | undefined }
 
-type ConditionLike = { codeFindingId: string }
-
 type DecisionRowRefs = {
-  conditions: readonly ConditionLike[]
+  conditions: readonly { codeFindingId: string }[]
   covers?: readonly string[] | undefined
-  precondition?: ConditionLike | undefined
 }
 
 export type CodeFindingRefTarget = {
@@ -70,14 +85,6 @@ const decisionTableRefs = (rows: readonly DecisionRowRefs[]): CodeFindingRef[] =
       path: ['decisionTable', i, 'conditions', j, 'codeFindingId'],
     })),
     ...(row.covers ?? []).map((id, j) => ({ id, path: ['decisionTable', i, 'covers', j] })),
-    ...(row.precondition
-      ? [
-          {
-            id: row.precondition.codeFindingId,
-            path: ['decisionTable', i, 'precondition', 'codeFindingId'],
-          },
-        ]
-      : []),
   ])
 
 export const codeFindingRefs = (spec: CodeFindingRefTarget): CodeFindingRef[] => [

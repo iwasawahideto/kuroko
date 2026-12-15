@@ -51,7 +51,7 @@ const tabledSpec = (): Spec => {
         current: '403 画面に移る',
         changed: false,
         covers: ['K2', 'K3'],
-        precondition: { codeFindingId: 'K1', value: "'owner' 以外" },
+        precondition: 'K1',
         foldedReason: '契約画面に\n来られない',
       },
       {

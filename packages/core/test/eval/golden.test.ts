@@ -157,8 +157,19 @@ describe('test/golden', () => {
         record.id,
       ).toBe(true)
       for (const row of ideal.decisionTable ?? []) {
+        const others = (ids: readonly string[]) => ids.filter((id) => id !== row.id)
         const report = checkSpec(
-          { ...ideal, decisionTable: ideal.decisionTable?.filter((r) => r.id !== row.id) },
+          {
+            ...ideal,
+            decisionTable: ideal.decisionTable?.filter((r) => r.id !== row.id),
+            scenarios: ideal.scenarios
+              ?.map((s) => ({ ...s, decisionRowIds: others(s.decisionRowIds) }))
+              .filter((s) => s.decisionRowIds.length > 0),
+            acceptanceCriteria: ideal.acceptanceCriteria.map((ac) => ({
+              ...ac,
+              decisionRowIds: others(ac.decisionRowIds ?? []),
+            })),
+          },
           { phase: 'draft', ...(record.codeFindings && { codeFindings: record.codeFindings }) },
         )
         expect(report.passed, `${record.id} without ${row.id}`).toBe(false)

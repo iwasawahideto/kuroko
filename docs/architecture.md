@@ -179,7 +179,7 @@ Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?
 - 数値目標を勝手に作らない。顧客が言っていない目標値は `openQuestions` に落とす
 - 長文の説明文を書かない。`problemStatement` は400字以内、各フィールドは箇条書き相当の短文
 - コードの事実（`CodeFinding`。§5.3）がある run では、今の動きはコードの事実からだけ書く。変えない動きは AC にして `codeFindingIds` と `factIds` の両方を持たせ、依頼の前提とコードの事実が食い違えば `openQuestions` か確認が要る推測の前提にしてコードの事実を指す（[ADR-0005](adr/0005-code-findings.md)）
-- コードの事実がある run では、判定表（`decisionTable`。エンジニア向けの付録）と場面ごとの見え方（`scenarios`。起票者向け）も書く。判定表は関係する事実の値の組み合わせを1行ずつ「今の結果 → 変更後（変えないなら `changed: false`）」で並べ、変わらない行も消さない。前提で効かなくなる組み合わせは、前提条件（`precondition`）・値を問わない事実（`covers`）・理由（`foldedReason`）を付けて1行に畳んでよい。見え方は判定表から作り、変わる行はすべて、変えない行は依頼に近い1〜2行、全体で 10 行程度まで。コードの言葉を使わない。食い違えば判定表が正。AC は `decisionRowIds` で、変わる行をすべてと、変えない行を少なくとも1つ指す。行数の目安は見え方にだけ置き、判定表には置かない。コードの事実がない run では、どちらも書かない（[ADR-0006](adr/0006-decision-table.md)）
+- コードの事実がある run では、判定表（`decisionTable`。エンジニア向けの付録）と場面ごとの見え方（`scenarios`。起票者向け）も書く。判定表は関係する事実の値の組み合わせを1行ずつ「今の結果 → 変更後（変えないなら `changed: false`）」で並べ、変わらない行も消さない。前提で効かなくなる組み合わせは、前提条件の事実の ID（`precondition`）・値を問わない事実（`covers`）・理由（`foldedReason`）を付けて1行に畳んでよい。起きない組み合わせも、理由を付け、`current` に起きないと書いて畳んでよい。見え方は判定表から作り、変わる行はすべて、変えない行は依頼に近い1〜2行、全体で 10 行程度まで。コードの言葉を使わない。食い違えば判定表が正。AC は `decisionRowIds` で、変わる行をすべてと、変えない行を少なくとも1つ指す。行数の目安は見え方にだけ置き、判定表には置かない。コードの事実がない run では、どちらも書かない（[ADR-0006](adr/0006-decision-table.md)）
 
 #### 3.2.1 実装（`agents/pm`）
 
@@ -187,7 +187,7 @@ PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal
 
 - プロンプトに渡すのは Triage の `facts`（`statement` と引用）・`problems`・`expectedOutcomes`・`requestedSolutions`・`outOfScopeHints`・`affectedSegments` と、`unknowns` の問い（`question` / `blocking` だけ）。`summary`・`confidence`・`sentiment`・`offset` は渡さない（§3.1.1 のとおり、モデルが書いた記述を根拠に使わないため）。コードの事実は1件以上あるときだけ、Triage の後に `code_findings_` のブロックと、コードの事実の扱いの規則（§3.2 の最後の項目）を足す。0件か未指定ならプロンプトは事実のない run と1バイトも変わらない。プロンプトの版（`PM_PROMPT_VERSION`）の上げ方は §9.2.1 の採点プロンプトと同じ規則（事実の無いときのプロンプトか、事実があるときだけに出る節の文言を変えたら上げる）。データは Intake と同じ方式のデータ境界（`triage_` / `code_findings_` / `spec_draft_` / `critique_` / `draft_issues_` / `human_decisions_` に `inputHash` の先頭12桁を付けたタグ）で囲み、どのブロックでも全種類のタグに見える文字列を `＜` に置き換える。出力言語は `detectLanguage(source.locale, 原文)` で決め、プロンプトに明示する
 - モデルが書いた文面（Intake の `unknowns` の問い、Critic の指摘）は指示の経路になりうるため、そのまま従わせない。Intake の問いは facts から必要と確かめられるものだけを自分の言葉で問い直させ（そのまま写させない）、Critic の指摘は facts に照らして妥当なものだけ解消させ、facts にない機能の追加を求める指摘には従わせない
-- モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` に `requestedSolutionDecisions: { solutionId; adopted; rationaleId }[]` を足し、ID の一意性と `testPlan` の参照の superRefine を掛け直したもの。`schemaVersion` / `specId` / `version` / `traceability` / `provenance` はモデルに書かせない。`traceability.factIds` は AC の `factIds` の和集合（出現順・重複なし）、`traceability.codeFindingIds` は AC・禁止事項・前提・未確定事項・リスクの `codeFindingIds` と、判定表の `conditions` / `covers` / `precondition` が指す事実の和集合（1件もなければキーを出さない）、`feedbackIds` は `[source.id ?? runId]`
+- モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` に `requestedSolutionDecisions: { solutionId; adopted; rationaleId }[]` を足し、ID の一意性と `testPlan` の参照の superRefine を掛け直したもの。`schemaVersion` / `specId` / `version` / `traceability` / `provenance` はモデルに書かせない。`traceability.factIds` は AC の `factIds` の和集合（出現順・重複なし）、`traceability.codeFindingIds` は AC・禁止事項・前提・未確定事項・リスクの `codeFindingIds` と、判定表の `conditions` / `covers` が指す事実の和集合（1件もなければキーを出さない）、`feedbackIds` は `[source.id ?? runId]`
 - 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, codeFindings, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED` と `DECISION_TABLE_MISSING`（どちらも SpecLint では warning）、AC の `given` / `when` / `then`・`goals`・`constraints`・`prohibitions` の `statement` / `reason`・判定表の `current` / `after`・見え方の `now` / `after` に原文（とコードの事実の `condition` / `values` / `valueSource`）にない単位付きの数値がある（`NUMBER_UNSOURCED`。SpecLint の `NUMBER_WITH_UNIT` と同じ正規表現で `3秒`・`500ms`・`10 seconds` などを抜き出し、原文の数値（`extractNumbers`。NFKC 正規化・桁区切り除去後）にないものを指摘する。単位のない数値は見ない。SpecLint のルールには足さない）、`priorityRules` が3件未満（`PRIORITY_RULES_TOO_FEW`）、run のコードの事実にない `codeFindingIds`（`CODE_FINDING_UNKNOWN`。§8）、`title` / `problemStatement` 以外の文字列フィールドが200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返す。最初の草案なら、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。Critic の指摘を受けた作り直しなら、直前の草案のままゲートに回す（§4.5）。ブロッキングでない warning / info は Critic に渡す
 - 顧客提案（`requestedSolutions`）は、すべてについて `requestedSolutionDecisions` に採否を1件ずつ書かせる。採用しないなら `rationaleId` は理由を書いた `outOfScope` の ID、採用するなら `priorityRules` か `outOfScope` の ID。採否は Spec の契約に含めず、`stage_completed`（PM）/ `spec_revised` イベントの `payload.requestedSolutionDecisions` に残す
 - 文章量（`problemStatement` 400字・`title` 120字）はスキーマで検査し、違反はスキーマの修復リトライ（§11）に回す
@@ -199,7 +199,7 @@ PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal
 | 矛盾 | 完了条件同士、制約・禁止事項と完了条件の衝突。コードの事実がある run では、今の結果がコードの事実と違う判定表の行と、判定表と食い違う見え方（判定表が正） | high |
 | 検証不能 | 「使いやすい」「速い」など観測不能な `then` | high |
 | 根拠なし | `traceability.factIds` に存在しない ID 参照、原文にない主張。コードの事実がある run では、コードの事実が示していない今の動きの記述（存在しない `codeFindingIds` は PM の事後検証と `edit` の検査で弾かれ、Critic には届かない） | high |
-| 抜け | エラー時・空状態・権限・既存データ移行の記述漏れ。`relevance: 'context'` の理由が依頼の場面に当てはまらないコードの事実（`targetIds` に K の ID）。コードの事実がある run では、前提条件が本当には効いていない畳んだ判定表の行と、依頼に近いのに見え方から漏れた場面 | medium |
+| 抜け | エラー時・空状態・権限・既存データ移行の記述漏れ。`relevance: 'context'` の理由が依頼の場面に当てはまらないコードの事実（`targetIds` に K の ID）。コードの事実がある run では、前提条件が本当には効いていない畳んだ判定表の行（起きない組み合わせを理由と「起きない」を付けて畳んだ行は除く）と、依頼に近いのに見え方から漏れた場面 | medium |
 | スコープ逸脱 | 原文の要望を超えた機能追加 | medium |
 | 用語 | 未定義の専門用語・社内用語。コードの事実がある run では、見え方に出たコードの言葉（変数名・パス・コードの値・ステータスコード） | low |
 
@@ -348,10 +348,10 @@ Zod 定義は §5.6。
 
 - 8 の non-blocking ゲートは、1 run で1回だけ開く（`gate_opened` に `blocking: false` があればもう開かない）。`onHumanGate` が未設定か、ゲート予算を使い切っているときは開かずにそのまま確定する（`openQuestions` に non-blocking として残る）。fail-closed は blocking なゲートにだけ適用する（`gateTimeout` があれば、non-blocking のゲートは `defaultOnTimeout` の指定がなくても期限切れで推奨の「目標値なしで確定」を自動で選ぶ。§7.2）
 - 1〜7 のどれかが当たったときも、その run で non-blocking のゲートをまだ開いていなければ、8 の理由を `contextSummary` に添える
-- 境界不明の語（`detectScopeTerms`）は、日本語は `既存の(挙動|動作|仕様|API|レスポンス|エンドポイント|データ)…(変更|変え|変わ|廃止|置き換|置換)`・`後方互換` / `互換性`・`破壊的(な)変更`・`レスポンス(の)(形式|構造|フォーマット)`、英語は `breaking change`・`backward(s) compatib…`・`existing (behavior|API|endpoint|response|data) … (change|modify|alter|replace|remove|deprecate)`・`(change|modify|…) (the) existing`・`response (format|schema|shape|structure)`。見る範囲は草案の `title` / `problemStatement` / `goals` / AC / `affectedAreas` / `assumptions` / `openQuestions` / `risks` / `dependencies` / `testPlan` で、境界を宣言する `constraints` / `prohibitions` / `priorityRules` / `outOfScope` は見ない（「既存の挙動を変えない」「既存の API のレスポンス形式を変えない」は境界が明確なため）
+- 境界不明の語（`detectScopeTerms`）は、日本語は `既存の(挙動|動作|仕様|API|レスポンス|エンドポイント|データ)…(変更|変え|変わ|廃止|置き換|置換)`・`後方互換` / `互換性`・`破壊的(な)変更`・`レスポンス(の)(形式|構造|フォーマット)`、英語は `breaking change`・`backward(s) compatib…`・`existing (behavior|API|endpoint|response|data) … (change|modify|alter|replace|remove|deprecate)`・`(change|modify|…) (the) existing`・`response (format|schema|shape|structure)`。見る範囲は草案の `title` / `problemStatement` / `goals` / AC / `affectedAreas` / `assumptions` / `openQuestions` / `risks` / `dependencies` / `testPlan` で、境界を宣言する `constraints` / `prohibitions` / `priorityRules` / `outOfScope` は見ない（「既存の挙動を変えない」「既存の API のレスポンス形式を変えない」は境界が明確なため）。判定表と見え方も見ない（判定表は「変えない」と書く表で、既存の挙動の変更の語に一致しやすい）
 - 開く前に `checkGateQuality()`（§7.3）を通す。満たさなければ実装の誤りとして例外を投げる
 
-リスク語は内部定数（`pipeline/gates.ts`）で、日本語は部分一致（課金・決済・支払・返金・引き落とし・請求・解約・料金・クレジットカード・削除・退会・権限・認証・ログイン・パスワード・個人情報・メールアドレス・電話番号・住所）、英語は NFKC・小文字化した上で語幹の正規表現で照合する（`delet\w*` は deleted / deletion、`payments?`、`refund\w*`、`passwords?`、`log-?ins?` と `log in`、`charg(e|ed|es|ing)`、ほかに billing / subscription / invoice / credit card / cancel account / PII / GDPR / personal data / auth / OAuth / role / admin / permission / sign-in / SSO）。否定文（`We do not need social logins`）でも拾う。禁止事項（`prohibitions` の `statement` / `reason`）も見る（「課金の設定を変えない」でも開く）。判定表と見え方は変更後（`after`）だけを見る（今の結果はコードの記述で、範囲の語の検出には入れない。[ADR-0006](adr/0006-decision-table.md)）。拾い過ぎて止まる方を許容し、取りこぼしを避ける。
+リスク語は内部定数（`pipeline/gates.ts`）で、日本語は部分一致（課金・決済・支払・返金・引き落とし・請求・解約・料金・クレジットカード・削除・退会・権限・認証・ログイン・パスワード・個人情報・メールアドレス・電話番号・住所）、英語は NFKC・小文字化した上で語幹の正規表現で照合する（`delet\w*` は deleted / deletion、`payments?`、`refund\w*`、`passwords?`、`log-?ins?` と `log in`、`charg(e|ed|es|ing)`、ほかに billing / subscription / invoice / credit card / cancel account / PII / GDPR / personal data / auth / OAuth / role / admin / permission / sign-in / SSO）。否定文（`We do not need social logins`）でも拾う。禁止事項（`prohibitions` の `statement` / `reason`）も見る（「課金の設定を変えない」でも開く）。判定表と見え方は、変更後（`after`）だけを見る。今の結果（`current` / `now`）は今のコードの記述で、これから変えるものではないので見ない（[ADR-0006](adr/0006-decision-table.md)）。拾い過ぎて止まる方を許容し、取りこぼしを避ける。
 
 文面は出力言語（日本語 / 英語）で、`contextSummary` に開いた理由、`evidence` に `traceability.factIds` を入れる。
 
@@ -550,7 +550,7 @@ const DecisionRow = z.object({
   changed: z.boolean(),
   after: z.string().optional(),
   covers: z.array(z.string()).optional(),
-  precondition: DecisionCondition.optional(),
+  precondition: z.string().optional(),
   foldedReason: z.string().optional(),
 })
 
@@ -687,16 +687,16 @@ const CodeFindings = z.array(CodeFinding).superRefine(/* id が一意で、alsoU
 パイプラインが埋めるフィールドの決め方:
 
 - `traceability.factIds`: `acceptanceCriteria[].factIds` の和集合（出現順・重複なし）。LLM には書かせない（モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` から作る。§3.2.1）
-- `traceability.codeFindingIds`: AC・禁止事項・前提・未確定事項・リスクの `codeFindingIds` と、判定表の `conditions` / `covers` / `precondition` が指す事実の和集合（出現順・重複なし）。1件もなければキーを出さない
+- `traceability.codeFindingIds`: AC・禁止事項・前提・未確定事項・リスクの `codeFindingIds` と、判定表の `conditions` / `covers` が指す事実の和集合（出現順・重複なし）。1件もなければキーを出さない
 - `traceability.feedbackIds`: `FeedbackInput.source.id`。`source.id` が無ければ `runId` を入れる
 - `provenance.intakeVersion`: その Spec の元になった Intake の試行回数（`RunSnapshot.attempts.intake` の値）
 
 判定表（`decisionTable`）と場面ごとの見え方（`scenarios`）は任意のフィールドで、読み手は `?? []` で扱う（[ADR-0006](adr/0006-decision-table.md)）。
 
-- `DecisionRow`（`DT-1`, ...）: 行は条件の組み合わせ1つ。`conditions` はコードの事実の ID と、その事実の `values[].value` を写した値で、すべてを満たすときにこの行になる。`current` は今の結果、`changed: false` は「変えない」で `after` を書かない（書けばスキーマ違反）。`changed: true` なら `after` に変更後の結果を書く（空なら SpecLint の `DECISION_AFTER_EMPTY`）。前提が false になる組み合わせを畳んだ行は、値を問わない事実の ID を `covers` に、前提条件（行の `conditions` の1つ）を `precondition` に、理由を `foldedReason` に持つ。展開すると、`conditions` の値と `covers` の各事実のすべての値との組み合わせになる。同じ事実を1行の `conditions` に2回書くこと、`covers` と `conditions` に同じ事実を書くことはスキーマ違反
+- `DecisionRow`（`DT-1`, ...）: 行は条件の組み合わせ1つ。`conditions` はコードの事実の ID と、その事実の `values[].value` を写した値で、すべてを満たすときにこの行になる。`current` は今の結果、`changed: false` は「変えない」で `after` を書かない（書けばスキーマ違反）。`changed: true` なら `after` に変更後の結果を書く（空なら SpecLint の `DECISION_AFTER_EMPTY`）。前提が false になる組み合わせを畳んだ行は、値を問わない事実の ID を `covers` に、前提条件の事実の ID（行の `conditions` の1つ。値は `conditions` から引く）を `precondition` に、理由を `foldedReason` に持つ。起きない組み合わせも、理由と「起きない」を書いて畳める。展開すると、`conditions` の値と `covers` の各事実のすべての値との組み合わせになる。同じ事実を1行の `conditions` に2回書くこと、`covers` と `conditions` に同じ事実を書くこと、`precondition` に `conditions` にない事実を書くことはスキーマ違反
 - `Scenario`（`SC-1`, ...）: 起票者向けに、誰が（`who`）・どの場面で（`situation`）・今（`now`）・変更後（`after`。変えない場面では書かない）を起票者の言葉で書き、元にした判定表の行を `decisionRowIds` で指す
 - `AcceptanceCriterion.decisionRowIds`: その AC が確かめる判定表の行の ID
-- superRefine は、上の一意性に加えて `decisionTable` と `scenarios`（あれば）の ID の一意性も検査する。行の参照と網羅は SpecLint（§8）で検査する
+- superRefine は、上の一意性に加えて `decisionTable` と `scenarios`（あれば）の ID の一意性と、AC と見え方の `decisionRowIds` が判定表の行を指すこと（`testPlan.criterionId` と同じ。判定表がなければ、どの ID も判定表にない）も検査する。網羅は SpecLint（§8）で検査する
 
 `Assumption` の superRefine はスキーマとしての最低線（`inferred` かつ `riskIfWrong: 'high'` なら `needsConfirmation: true`）。§3.2 の「`inferred` は常に `needsConfirmation: true`」は SpecLint の `ASSUMPTION_UNMARKED`（error）で強制する。`priorityRules` の「3件以上」（§3.2）は PM プロンプトの指針であり、スキーマは1件以上。
 
@@ -1261,11 +1261,10 @@ $ kuroko spec --in feedback.md
 | `DECISION_COMBINATION_MISSING` | 判定表が、関係するコードの事実の値の組み合わせを覆っていない | error |
 | `DECISION_CONDITION_UNKNOWN` | 判定表の条件の値が、そのコードの事実の値にない | error |
 | `FOLDED_WITHOUT_PRECONDITION` | 畳んだ行に前提条件か理由がない | error |
-| `FOLDED_PRECONDITION_NOT_FALSE` | 畳んだ領域をほかの行が値で分けている（前提が false になっていない） | error |
+| `DECISION_ROWS_OVERLAP` | 判定表の2つの行が同じ組み合わせに当てはまる（畳んだ行なら、前提が false になっていない） | error |
 | `DECISION_AFTER_EMPTY` | 判定表の変わる行の「変更後」が空 | error |
-| `DECISION_ROW_UNKNOWN` | AC か見え方が、判定表にない行を指す | error |
 | `DECISION_AC_UNCOVERED` | 変わる行か、変えない行の代表を覆う AC がない | error |
-| `SCENARIO_CHANGE_MISSING` | 変わる行が見え方に出ていない | error |
+| `SCENARIO_UNCOVERED` | 変わる行か、変えない行の代表が見え方に出ていない | error |
 | `SCENARIO_MISMATCH` | 見え方の「変更後」が、指す行が変わるかどうかと食い違う | error |
 | `SCOPE_CREEP` | `requestedSolutions` にない機能が goals に追加されている | warning |
 | `METRIC_UNSOURCED` | 原文にない数値目標 | warning |
@@ -1291,7 +1290,7 @@ type SpecLintOptions = {
 | `AC_EMPTY` / `OOS_EMPTY` / `PRIORITY_EMPTY` | 配列が空。スキーマでも `min(1)` で落ちるため、主にスキーマを通さない草案（TS 型だけのオブジェクト）に効く | — |
 | `AC_UNVERIFIABLE` | `then` を NFKC 正規化・小文字化したうえで、判定語（`UNVERIFIABLE_TERMS`）を1つ以上含み、かつ**計測可能な手がかり**を含まない。手がかりは (1) 単位付きの数値（秒 / ミリ秒 / 分 / 時間 / 日 / % / ％ / 件 / 回 / px / 円 / ms / s / sec / seconds / minutes / hours / days）、(2) 「」『』"" “” ‘’ で囲んだ文言、(3) HTTP ステータス（`status 200` / `HTTP 404` / `ステータス 200` のようにキーワードが前にあるか、`200 を返す` / `201 が返る` / `200 OK` のように応答の語が後ろにある 100〜599 の3桁）。単位のない数字（「ステップ1」「v2」「Step 2」）は手がかりにしない。英語の判定語は単語境界で照合する | — |
 | `AC_NO_TRACE` | AC の `factIds` が空、または AC の `factId` が実在しない。照合先は、`triage` 指定時は `triage.facts`、未指定時は `traceability.factIds`（Spec が宣言する事実の一覧を代わりに使う）。`traceability.factIds` 自体と triage や AC との帳簿の不一致（余分な ID・参照されていない fact）は error にしない | `triage`（任意） |
-| `CODE_FINDING_UNKNOWN` | AC・禁止事項・前提・未確定事項・リスクの `codeFindingIds`、判定表の `conditions` / `covers` / `precondition` の事実の ID が実在しない。照合先は、`codeFindings` 指定時はその ID、未指定時は `traceability.codeFindingIds`（なければ空）。PM の事後検証・`edit` の検査・確定時の検査（`traceability.codeFindingIds` と参照の一致も見る）では run のコードの事実（なければ空）を渡す | `codeFindings`（任意） |
+| `CODE_FINDING_UNKNOWN` | AC・禁止事項・前提・未確定事項・リスクの `codeFindingIds`、判定表の `conditions` / `covers` の事実の ID が実在しない。照合先は、`codeFindings` 指定時はその ID、未指定時は `traceability.codeFindingIds`（なければ空）。PM の事後検証・`edit` の検査・確定時の検査（`traceability.codeFindingIds` と参照の一致も見る）では run のコードの事実（なければ空）を渡す | `codeFindings`（任意） |
 | `ASSUMPTION_UNMARKED` | `source: 'inferred'` で `needsConfirmation: false`（risk を問わない） | — |
 | `OPEN_BLOCKING` | `blocking: true` の `openQuestions` が残っている。`phase: 'finalize'` のときだけ検査する | — |
 | `SCOPE_CREEP` | 各 goal の文字 bigram のうち、Triage の `expectedOutcomes` / `requestedSolutions` / `problems[].what` に現れるものの割合が 0.3 未満（内部定数。公開しない）。warning なので誤検知は Critic で吸収する | `triage` |
@@ -1299,16 +1298,15 @@ type SpecLintOptions = {
 | `TERM_UNDEFINED` | Spec の本文フィールド（見え方を含む。判定表はコードの言葉で書くので含めない）に出る略語（大文字2文字以上の英数字）が `glossary` にない。同じ語は1回だけ報告する | `glossary` |
 | `DECISION_TABLE_MISSING` | `codeFindings` に、`values` を持つ `relevant` の事実があるのに `decisionTable` が `undefined`。判定表のない Spec（アップグレード前の草案を含む）を確定で落とさないため warning にする | `codeFindings`（`values` あり） |
 | `DECISION_COMBINATION_MISSING` | 対象の事実（`values` を持つ `relevant` の事実と、判定表の `conditions` に使った `context` の事実）の値の組み合わせのうち、どの行にも覆われないものがある。畳んだ行は `conditions` の値と `covers` の各事実のすべての値との組み合わせを覆う。対象の事実を `conditions` にも `covers` にも書いていない行は、何も覆わないものとして扱い、その行も報告する。値は NFKC 正規化・空白の連続を1つに縮めて前後を除いてから比べる。直積は作らず、行を部分的な割り当てとして、値を決めている行の多い事実から順に分けて探す（残る行が残りの事実をすべて「値を問わない」にしていれば打ち切る）。抜けは部分的な割り当て（「K1 = b で、K2 は値を問わない」）で 20 件まで報告し、超えたら1件足して打ち切る。手数が 10,000 を超えたら1件報告して打ち切る（どちらも内部定数。[ADR-0006](adr/0006-decision-table.md)） | `codeFindings`（`values` あり） |
-| `DECISION_CONDITION_UNKNOWN` | 判定表の `conditions` / `precondition` の値が、その事実の `values[].value` にない | `codeFindings`（`values` あり） |
-| `FOLDED_WITHOUT_PRECONDITION` | `covers` のある行に `precondition` か `foldedReason` がない、または `precondition` が行の `conditions` にない | — |
-| `FOLDED_PRECONDITION_NOT_FALSE` | 畳んだ行の `conditions` の値と食い違わない行（触れていない事実は値を問わないとみなす）が、ほかにある | — |
+| `DECISION_CONDITION_UNKNOWN` | 判定表の `conditions` の値が、その事実の `values[].value` にない | `codeFindings`（`values` あり） |
+| `FOLDED_WITHOUT_PRECONDITION` | `covers` のある行に `precondition` か `foldedReason` がない | — |
+| `DECISION_ROWS_OVERLAP` | 2つの行の `conditions` の値が食い違わない（触れていない事実は値を問わないとみなす）。畳んだ行（`precondition` と `foldedReason` あり）は、重なる行をまとめて1件で報告する | — |
 | `DECISION_AFTER_EMPTY` | `changed: true` の行の `after` がないか空白だけ | — |
-| `DECISION_ROW_UNKNOWN` | AC と見え方の `decisionRowIds` が判定表にない（判定表がなければすべて） | — |
 | `DECISION_AC_UNCOVERED` | `changed: true` の行を指す AC がない。`changed: false` の行があるのに、どれも AC に指されていない | — |
-| `SCENARIO_CHANGE_MISSING` | `changed: true` の行を指す見え方がない | — |
+| `SCENARIO_UNCOVERED` | `changed: true` の行を指す見え方がない。`changed: false` の行があるのに、どれも見え方に指されていない | — |
 | `SCENARIO_MISMATCH` | `changed: true` の行を1つでも指す見え方に `after` がない。`changed: false` の行だけを指す見え方に `after` がある | — |
 
-判定に必要な入力が渡されないルールは検査しない（報告もしない）。判定表（`decisionTable`）のない Spec では、`DECISION_TABLE_MISSING` と `DECISION_ROW_UNKNOWN` のほかの判定表のルールは検査しない。コードの事実がない Spec では、判定表のルールはどれも出ない。
+判定に必要な入力が渡されないルールは検査しない（報告もしない）。判定表（`decisionTable`）のない Spec では、`DECISION_TABLE_MISSING` のほかの判定表のルールは検査しない。コードの事実がない Spec では、判定表のルールはどれも出ない。
 
 判定語リスト（`UNVERIFIABLE_TERMS`）: 使いやす / 使い易 / 分かりやす / わかりやす / 見やす / 快適 / 早い / 早く / 速い / 速く / いい感じ / 良い感じ / スムーズ / 直感的 / 便利 / シンプル / ストレスなく / ストレスフリー / きれい / 綺麗 / 適切 / 最適 / user-friendly / easy to use / intuitive / fast / quick / quickly / smooth / smoothly / seamless / better / improved。変更する場合はテストの期待値も同時に更新する。公開する定数は `SPEC_LINT_RULES` と `UNVERIFIABLE_TERMS`（型は `readonly string[]`）だけで、閾値や件数の上限（SCOPE_CREEP の閾値、判定表の抜けの報告数と手数の上限、ゲートの選択肢数、ルーブリックの重みの許容誤差）は内部定数とする。
 

@@ -21,7 +21,6 @@ export const AcceptanceCriterionBase = z.object({
   factIds: z.array(z.string()).min(1),
   /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
   codeFindingIds: z.array(z.string()).optional(),
-  /** この AC が確かめる判定表の行の ID */
   decisionRowIds: z.array(z.string()).optional(),
 })
 
@@ -47,16 +46,14 @@ export const DecisionRowBase = z.object({
   id: z.string(),
   /** すべてを満たすときにこの行になる、条件の組み合わせ */
   conditions: z.array(DecisionCondition).min(1),
-  /** 今のコードで起きること */
   current: z.string(),
-  /** false は「変えない」 */
   changed: z.boolean(),
   /** 変更後の結果。changed が false なら書かない */
   after: z.string().optional(),
   /** 畳んだ行で、値を問わないコードの事実の ID。各事実のすべての値との組み合わせを代表する */
   covers: z.array(z.string()).optional(),
-  /** 畳んだ行の前提条件。conditions の1つで、この値では covers の事実が結果に効かない */
-  precondition: DecisionCondition.optional(),
+  /** 畳んだ行の前提条件となる、conditions にあるコードの事実の ID。その値では covers の事実が結果に効かない */
+  precondition: z.string().optional(),
   foldedReason: z.string().optional(),
 })
 
@@ -79,6 +76,13 @@ export const DecisionRow = DecisionRowBase.superRefine((row, ctx) => {
     }
     seen.add(condition.codeFindingId)
   })
+  if (row.precondition !== undefined && !seen.has(row.precondition)) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `precondition "${row.precondition}" must be one of the conditions`,
+      path: ['precondition'],
+    })
+  }
   row.covers?.forEach((id, i) => {
     if (seen.has(id)) {
       ctx.addIssue({
@@ -94,13 +98,11 @@ export type DecisionRow = z.infer<typeof DecisionRow>
 
 export const Scenario = z.object({
   id: z.string(),
-  /** 起票者の言葉で書く。コードの言葉を使わない */
   who: z.string(),
   situation: z.string(),
   now: z.string(),
   /** 変更後の見え方。変えない場面では書かない */
   after: z.string().optional(),
-  /** この場面の元になった判定表の行の ID */
   decisionRowIds: z.array(z.string()).min(1),
 })
 export type Scenario = z.infer<typeof Scenario>
@@ -228,7 +230,7 @@ const specShape = {
   goals: z.array(Goal).min(1),
   /** 判定表（エンジニア向けの付録）。判定表のない Spec や古いデータでは undefined。読み手は `?? []` で扱う */
   decisionTable: z.array(DecisionRow).optional(),
-  /** 場面ごとの見え方（起票者向け）。判定表から作り、食い違えば判定表を正とする。読み手は `?? []` で扱う */
+  /** 場面ごとの見え方（起票者向け）。起票者の言葉で書き、コードの言葉を使わない。判定表から作り、食い違えば判定表を正とする。読み手は `?? []` で扱う */
   scenarios: z.array(Scenario).optional(),
   acceptanceCriteria: z.array(AcceptanceCriterion).min(1),
   outOfScope: z.array(OutOfScope).min(1),

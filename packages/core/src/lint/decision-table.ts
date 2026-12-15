@@ -19,45 +19,86 @@ type Dimension = { id: string; values: { label: string; key: string }[] }
 
 const valueKey = (value: string): string => value.normalize('NFKC').replace(/\s+/g, ' ').trim()
 
-const sameCondition = (a: DecisionCondition, b: DecisionCondition): boolean =>
-  a.codeFindingId === b.codeFindingId && valueKey(a.value) === valueKey(b.value)
-
 const isBlank = (text: string | undefined): boolean => (text ?? '').trim() === ''
 
 const isFolded = (row: DecisionRow): boolean => (row.covers ?? []).length > 0
 
-const overlaps = (folded: DecisionRow, other: DecisionRow): boolean =>
-  folded.conditions.every((condition) => {
-    const theirs = other.conditions.find((c) => c.codeFindingId === condition.codeFindingId)
-    return theirs === undefined || valueKey(theirs.value) === valueKey(condition.value)
+const overlappingRows = (rows: readonly DecisionRow[]): Set<number>[] => {
+  const keyed = rows.map(
+    (row) => new Map(row.conditions.map((c) => [c.codeFindingId, valueKey(c.value)])),
+  )
+  const groups = new Map<string, { ids: string[]; members: number[] }>()
+  keyed.forEach((conditions, i) => {
+    const ids = [...conditions.keys()].sort()
+    const signature = JSON.stringify(ids)
+    const group = groups.get(signature) ?? { ids, members: [] }
+    group.members.push(i)
+    groups.set(signature, group)
   })
+  const overlapping = rows.map(() => new Set<number>())
+  const all = [...groups.values()]
+  all.forEach((a, x) => {
+    for (const b of all.slice(x)) {
+      const shared = a.ids.filter((id) => b.ids.includes(id))
+      const keyOf = (i: number) => JSON.stringify(shared.map((id) => keyed[i]?.get(id)))
+      const byKey = new Map<string, number[]>()
+      for (const i of a.members) {
+        const key = keyOf(i)
+        const same = byKey.get(key)
+        if (same) same.push(i)
+        else byKey.set(key, [i])
+      }
+      for (const j of b.members) {
+        for (const i of byKey.get(keyOf(j)) ?? []) {
+          if (i === j) continue
+          overlapping[i]?.add(j)
+          overlapping[j]?.add(i)
+        }
+      }
+    }
+  })
+  return overlapping
+}
+
+const preconditionOf = (row: DecisionRow): DecisionCondition | undefined =>
+  isFolded(row) && !isBlank(row.foldedReason)
+    ? row.conditions.find((condition) => condition.codeFindingId === row.precondition)
+    : undefined
 
 const checkFolds = (rows: readonly DecisionRow[], report: Report): void => {
   rows.forEach((row, i) => {
-    if (!isFolded(row)) return
-    const { precondition } = row
-    if (precondition === undefined || isBlank(row.foldedReason)) {
+    if (isFolded(row) && preconditionOf(row) === undefined) {
       report(
         'FOLDED_WITHOUT_PRECONDITION',
         `${row.id}: a folded row needs a precondition and a foldedReason`,
         ['decisionTable', i],
       )
+    }
+  })
+}
+
+const checkOverlaps = (rows: readonly DecisionRow[], report: Report): void => {
+  const overlapping = overlappingRows(rows)
+  rows.forEach((row, i) => {
+    const others = [...(overlapping[i] ?? [])].sort((a, b) => a - b)
+    const precondition = preconditionOf(row)
+    if (precondition !== undefined) {
+      if (others.length > 0) {
+        report(
+          'DECISION_ROWS_OVERLAP',
+          `${row.id}: ${precondition.codeFindingId} = ${precondition.value} does not make ${(row.covers ?? []).join(', ')} irrelevant, because ${others.map((j) => rows[j]?.id).join(', ')} also applies to it`,
+          ['decisionTable', i, 'precondition'],
+        )
+      }
       return
     }
-    if (!row.conditions.some((condition) => sameCondition(condition, precondition))) {
+    for (const j of others) {
+      const other = rows[j]
+      if (j < i || other === undefined || preconditionOf(other) !== undefined) continue
       report(
-        'FOLDED_WITHOUT_PRECONDITION',
-        `${row.id}: the precondition must be one of the row's conditions`,
-        ['decisionTable', i, 'precondition'],
-      )
-      return
-    }
-    const splitting = rows.filter((other) => other !== row && overlaps(row, other))
-    if (splitting.length > 0) {
-      report(
-        'FOLDED_PRECONDITION_NOT_FALSE',
-        `${row.id}: ${precondition.codeFindingId} = ${precondition.value} does not make ${(row.covers ?? []).join(', ')} irrelevant, because ${splitting.map((other) => other.id).join(', ')} also applies to it`,
-        ['decisionTable', i, 'precondition'],
+        'DECISION_ROWS_OVERLAP',
+        `${row.id} and ${other.id} apply to the same combination; split their conditions or merge them`,
+        ['decisionTable', i],
       )
     }
   })
@@ -82,9 +123,6 @@ const checkConditionValues = (
     row.conditions.forEach((condition, j) => {
       check(condition, row.id, ['decisionTable', i, 'conditions', j, 'value'])
     })
-    if (row.precondition) {
-      check(row.precondition, row.id, ['decisionTable', i, 'precondition', 'value'])
-    }
   })
 }
 
@@ -191,27 +229,6 @@ const checkCoverage = (
   search(0, cubes, [])
 }
 
-const checkReferences = (spec: Spec | SpecDraft, report: Report): void => {
-  const rowIds = new Set((spec.decisionTable ?? []).map((row) => row.id))
-  const check = (ids: readonly string[], owner: string, path: SpecIssue['path']) => {
-    ids.forEach((id, j) => {
-      if (!rowIds.has(id)) {
-        report('DECISION_ROW_UNKNOWN', `${owner}: decision table row "${id}" does not exist`, [
-          ...path,
-          j,
-        ])
-      }
-    })
-  }
-  spec.acceptanceCriteria.forEach((ac, i) => {
-    check(ac.decisionRowIds ?? [], ac.id, ['acceptanceCriteria', i, 'decisionRowIds'])
-  })
-  const scenarios = spec.scenarios ?? []
-  scenarios.forEach((scenario, i) => {
-    check(scenario.decisionRowIds, scenario.id, ['scenarios', i, 'decisionRowIds'])
-  })
-}
-
 const checkRows = (spec: Spec | SpecDraft, rows: readonly DecisionRow[], report: Report): void => {
   const acRows = new Set(spec.acceptanceCriteria.flatMap((ac) => ac.decisionRowIds ?? []))
   const scenarios = spec.scenarios ?? []
@@ -232,11 +249,10 @@ const checkRows = (spec: Spec | SpecDraft, rows: readonly DecisionRow[], report:
       )
     }
     if (row.changed && !scenarioRows.has(row.id)) {
-      report(
-        'SCENARIO_CHANGE_MISSING',
-        `${row.id}: this changed row does not appear in the scenarios`,
-        ['decisionTable', i],
-      )
+      report('SCENARIO_UNCOVERED', `${row.id}: this changed row does not appear in the scenarios`, [
+        'decisionTable',
+        i,
+      ])
     }
   })
   const unchanged = rows.filter((row) => !row.changed)
@@ -245,6 +261,13 @@ const checkRows = (spec: Spec | SpecDraft, rows: readonly DecisionRow[], report:
       'DECISION_AC_UNCOVERED',
       `no acceptance criterion keeps any unchanged row (${unchanged.map((row) => row.id).join(', ')})`,
       ['acceptanceCriteria'],
+    )
+  }
+  if (unchanged.length > 0 && !unchanged.some((row) => scenarioRows.has(row.id))) {
+    report(
+      'SCENARIO_UNCOVERED',
+      `no scenario shows any unchanged row (${unchanged.map((row) => row.id).join(', ')})`,
+      ['scenarios'],
     )
   }
   const byId = new Map(rows.map((row) => [row.id, row]))
@@ -273,7 +296,6 @@ export const lintDecisionTable = (
   codeFindings: readonly LintCodeFinding[] | undefined,
   report: Report,
 ): void => {
-  checkReferences(spec, report)
   const rows = spec.decisionTable
   const dimensions = relevantDimensions(codeFindings ?? [], rows ?? [])
   if (rows === undefined) {
@@ -288,6 +310,7 @@ export const lintDecisionTable = (
   }
   checkRows(spec, rows, report)
   checkFolds(rows, report)
+  checkOverlaps(rows, report)
   if (codeFindings === undefined) return
   checkConditionValues(rows, new Map(codeFindings.map((f) => [f.id, f])), report)
   if (dimensions.length > 0) checkCoverage(rows, dimensions, report)

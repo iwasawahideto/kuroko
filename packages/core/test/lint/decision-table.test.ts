@@ -44,7 +44,7 @@ const rows = (): DecisionRow[] => [
     current: '403 画面に移る',
     changed: false,
     covers: ['K2'],
-    precondition: { codeFindingId: 'K1', value: "'owner' 以外" },
+    precondition: 'K1',
     foldedReason: '契約画面に来られない',
   },
   {
@@ -98,6 +98,27 @@ const tabled = (): Spec => {
 }
 
 const withRows = (decisionTable: DecisionRow[]): Spec => ({ ...tabled(), decisionTable })
+
+const onlyRow = (row: DecisionRow): Spec => {
+  const target = tabled()
+  return {
+    ...target,
+    decisionTable: [row],
+    scenarios: [
+      {
+        id: 'SC-1',
+        who: 'オーナー',
+        situation: '契約画面を開く',
+        now: '今と同じ',
+        decisionRowIds: [row.id],
+      },
+    ],
+    acceptanceCriteria: target.acceptanceCriteria.map((ac) => ({
+      ...ac,
+      decisionRowIds: [row.id],
+    })),
+  }
+}
 
 const lint = (target: Spec) => specLint(target, { codeFindings: findings() })
 
@@ -156,6 +177,7 @@ describe('specLint: decision table', () => {
       if (!dt1 || !dt2 || !dt3) throw new Error('fixture')
       const vague = { ...dt2, conditions: dt2.conditions.slice(0, 1) }
       expect(messages(lint(withRows([dt1, vague, dt3])))).toEqual([
+        'DT-2 and DT-3 apply to the same combination; split their conditions or merge them',
         'DT-2: neither sets nor folds K2; add a condition or list it in covers',
         "no row of the decision table covers K1 = 'owner', K2 = 日付あり",
       ])
@@ -200,15 +222,10 @@ describe('specLint: decision table', () => {
         current: '来られない',
         changed: false,
         covers: many.slice(1).map((f) => f.id),
-        precondition: { codeFindingId: 'K1', value: 'a' },
+        precondition: 'K1',
         foldedReason: '画面に来られない',
       }
-      const target = { ...withRows([folded]), scenarios: [] }
-      target.acceptanceCriteria = target.acceptanceCriteria.map((ac) => ({
-        ...ac,
-        decisionRowIds: ['DT-1'],
-      }))
-      expect(messages(specLint(target, { codeFindings: many }))).toEqual([
+      expect(messages(specLint(onlyRow(folded), { codeFindings: many }))).toEqual([
         'no row of the decision table covers K1 = b with any value of K2, K3, K4, K5, K6, K7, K8, K9, K10, K11, K12',
         'no row of the decision table covers K1 = c with any value of K2, K3, K4, K5, K6, K7, K8, K9, K10, K11, K12',
       ])
@@ -225,12 +242,7 @@ describe('specLint: decision table', () => {
         current: '今の結果',
         changed: false,
       }
-      const target = { ...withRows([single]), scenarios: [] }
-      target.acceptanceCriteria = target.acceptanceCriteria.map((ac) => ({
-        ...ac,
-        decisionRowIds: ['DT-1'],
-      }))
-      const issues = specLint(target, { codeFindings: many })
+      const issues = specLint(onlyRow(single), { codeFindings: many })
       expect(issues).toHaveLength(21)
       expect(issues.at(-1)?.message).toBe(
         'more combinations are missing; only the first 20 are listed',
@@ -251,11 +263,7 @@ describe('specLint: decision table', () => {
         current: '今の結果',
         changed: false,
       }))
-      const target = { ...withRows(full), scenarios: [] }
-      target.acceptanceCriteria = target.acceptanceCriteria.map((ac) => ({
-        ...ac,
-        decisionRowIds: ['DT-1'],
-      }))
+      const target = { ...onlyRow(full[0] as DecisionRow), decisionTable: full }
       expect(specLint(target, { codeFindings: many })).toEqual([
         {
           code: 'DECISION_COMBINATION_MISSING',
@@ -284,13 +292,9 @@ describe('specLint: decision table', () => {
       expect(codes(lint(withRows([{ ...dt1, foldedReason: ' ' }, ...rest])))).toEqual([
         'FOLDED_WITHOUT_PRECONDITION',
       ])
-      const elsewhere = { ...dt1, precondition: { codeFindingId: 'K1', value: "'owner'" } }
-      expect(messages(lint(withRows([elsewhere, ...rest])))).toEqual([
-        "DT-1: the precondition must be one of the row's conditions",
-      ])
     })
 
-    it('FOLDED_PRECONDITION_NOT_FALSE when another row still tells the folded values apart', () => {
+    it('DECISION_ROWS_OVERLAP when another row still tells the folded values apart', () => {
       const splitting: DecisionRow = {
         id: 'DT-4',
         conditions: [
@@ -302,7 +306,7 @@ describe('specLint: decision table', () => {
       }
       expect(lint(withRows([...rows(), splitting]))).toEqual([
         {
-          code: 'FOLDED_PRECONDITION_NOT_FALSE',
+          code: 'DECISION_ROWS_OVERLAP',
           severity: 'error',
           message:
             "DT-1: K1 = 'owner' 以外 does not make K2 irrelevant, because DT-4 also applies to it",
@@ -310,6 +314,23 @@ describe('specLint: decision table', () => {
         },
       ])
     })
+  })
+
+  it('DECISION_ROWS_OVERLAP when two rows give the same combination different results', () => {
+    const [dt1, dt2, dt3] = rows()
+    if (!dt1 || !dt2 || !dt3) throw new Error('fixture')
+    const twice: DecisionRow = { ...dt3, id: 'DT-4', changed: false, after: undefined }
+    const target = withRows([dt1, dt2, dt3, twice])
+    expect(lint(target)).toEqual([
+      {
+        code: 'DECISION_ROWS_OVERLAP',
+        severity: 'error',
+        message:
+          'DT-3 and DT-4 apply to the same combination; split their conditions or merge them',
+        path: ['decisionTable', 2],
+      },
+    ])
+    expect(codes(specLint(target))).toEqual(['DECISION_ROWS_OVERLAP'])
   })
 
   it('DECISION_CONDITION_UNKNOWN', () => {
@@ -347,30 +368,6 @@ describe('specLint: decision table', () => {
     }
   })
 
-  it('DECISION_ROW_UNKNOWN for acceptance criteria and scenarios, even without a table', () => {
-    const target = tabled()
-    target.scenarios = target.scenarios?.map((s) => ({ ...s, decisionRowIds: ['DT-8'] }))
-    target.acceptanceCriteria = target.acceptanceCriteria.map((ac) => ({
-      ...ac,
-      decisionRowIds: [...(ac.decisionRowIds ?? []), 'DT-9'],
-    }))
-    const unknown = lint(target).filter((issue) => issue.code === 'DECISION_ROW_UNKNOWN')
-    expect(unknown.map((issue) => [issue.message, issue.path])).toEqual([
-      [
-        'AC-1: decision table row "DT-9" does not exist',
-        ['acceptanceCriteria', 0, 'decisionRowIds', 2],
-      ],
-      ['SC-1: decision table row "DT-8" does not exist', ['scenarios', 0, 'decisionRowIds', 0]],
-      ['SC-2: decision table row "DT-8" does not exist', ['scenarios', 1, 'decisionRowIds', 0]],
-    ])
-    const { decisionTable: _table, scenarios: _scenarios, ...plain } = target
-    expect(messages(specLint(plain))).toEqual([
-      'AC-1: decision table row "DT-3" does not exist',
-      'AC-1: decision table row "DT-2" does not exist',
-      'AC-1: decision table row "DT-9" does not exist',
-    ])
-  })
-
   it('DECISION_AC_UNCOVERED for a changed row and for the unchanged rows', () => {
     const setAc = (decisionRowIds: string[]): Spec => {
       const target = tabled()
@@ -398,17 +395,26 @@ describe('specLint: decision table', () => {
     ])
   })
 
-  it('SCENARIO_CHANGE_MISSING', () => {
+  it('SCENARIO_UNCOVERED for a changed row and for the unchanged rows', () => {
     for (const scenarios of [undefined, []]) {
       expect(lint({ ...tabled(), scenarios })).toEqual([
         {
-          code: 'SCENARIO_CHANGE_MISSING',
+          code: 'SCENARIO_UNCOVERED',
           severity: 'error',
           message: 'DT-3: this changed row does not appear in the scenarios',
           path: ['decisionTable', 2],
         },
+        {
+          code: 'SCENARIO_UNCOVERED',
+          severity: 'error',
+          message: 'no scenario shows any unchanged row (DT-1, DT-2)',
+          path: ['scenarios'],
+        },
       ])
     }
+    const target = tabled()
+    target.scenarios = target.scenarios?.filter((scenario) => scenario.id === 'SC-1')
+    expect(messages(lint(target))).toEqual(['no scenario shows any unchanged row (DT-1, DT-2)'])
   })
 
   it('SCENARIO_MISMATCH when a scenario disagrees with whether its rows change', () => {
@@ -468,6 +474,31 @@ describe('DecisionRow schema', () => {
     expect(parse({ ...dt1, covers: ['K1'] }).error?.issues[0]?.message).toBe(
       '"K1" is already in conditions or covers',
     )
+    expect(parse({ ...dt1, precondition: 'K2' }).error?.issues[0]?.message).toBe(
+      'precondition "K2" must be one of the conditions',
+    )
+  })
+
+  it('rejects acceptance criteria and scenarios that cite a row the table does not have', () => {
+    const target = tabled()
+    const result = SpecDraft.safeParse({
+      ...target,
+      scenarios: target.scenarios?.map((scenario) => ({ ...scenario, decisionRowIds: ['DT-8'] })),
+      acceptanceCriteria: target.acceptanceCriteria.map((ac) => ({
+        ...ac,
+        decisionRowIds: [...(ac.decisionRowIds ?? []), 'DT-9'],
+      })),
+    })
+    expect(result.error?.issues.map((issue) => [issue.message, issue.path])).toEqual([
+      ['Unknown decision table row id "DT-9"', ['acceptanceCriteria', 0, 'decisionRowIds', 2]],
+      ['Unknown decision table row id "DT-8"', ['scenarios', 0, 'decisionRowIds', 0]],
+      ['Unknown decision table row id "DT-8"', ['scenarios', 1, 'decisionRowIds', 0]],
+    ])
+    const { decisionTable: _table, scenarios: _scenarios, ...plain } = tabled()
+    expect(SpecDraft.safeParse(plain).error?.issues.map((issue) => issue.message)).toEqual([
+      'Unknown decision table row id "DT-3"',
+      'Unknown decision table row id "DT-2"',
+    ])
   })
 
   it('rejects duplicate ids in the decision table and the scenarios', () => {
@@ -476,11 +507,11 @@ describe('DecisionRow schema', () => {
     const scenario = target.scenarios?.[0]
     const result = SpecDraft.safeParse({
       ...target,
-      decisionTable: [dt1, dt1],
+      decisionTable: [...rows(), dt1],
       scenarios: [scenario, scenario],
     })
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([
-      ['decisionTable', 1, 'id'],
+      ['decisionTable', 3, 'id'],
       ['scenarios', 1, 'id'],
     ])
   })

@@ -307,6 +307,13 @@ describe('draftSpec: checks after generation', () => {
             after: '日本語がそのまま読める',
             decisionRowIds: ['DT-2'],
           },
+          {
+            id: 'SC-2',
+            who: '経理担当者',
+            situation: 'CSV を会計ソフトに取り込む',
+            now: 'そのまま取り込める',
+            decisionRowIds: ['DT-1'],
+          },
         ],
         acceptanceCriteria: [{ ...ac, decisionRowIds: ['DT-2', 'DT-1'] }],
       })

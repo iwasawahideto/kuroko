@@ -37,6 +37,16 @@ const decisionTable = (findings: readonly CodeFindingInit[] = codeFindings()) =>
     changed: false,
   }))
 
+const scenarios = [
+  {
+    id: 'SC-1',
+    who: '経理担当',
+    situation: 'CSV を書き出す',
+    now: '今と同じ',
+    decisionRowIds: ['DT-1'],
+  },
+]
+
 const pmCiting = (
   codeFindingIds: string[],
   findings?: CodeFindingInit[],
@@ -47,6 +57,7 @@ const pmCiting = (
     object: {
       ...response,
       decisionTable: decisionTable(findings),
+      scenarios,
       acceptanceCriteria: [...acceptanceCriteria, keepAc(codeFindingIds)],
     },
   }
@@ -103,6 +114,7 @@ describe('start(): code findings passed in', () => {
         object: {
           ...response,
           decisionTable: decisionTable(findings),
+          scenarios,
           acceptanceCriteria: [...response.acceptanceCriteria, ac],
         },
       },
@@ -330,7 +342,7 @@ describe('resume(): code findings', () => {
     )
     const run = await agent.getRun(started.runId)
     if (!run.specDraft) throw new Error('no draft')
-    const { decisionTable: _table, ...draft } = run.specDraft
+    const { decisionTable: _table, scenarios: _scenarios, ...draft } = run.specDraft
     const old = {
       ...draft,
       acceptanceCriteria: draft.acceptanceCriteria.map(({ decisionRowIds: _rows, ...ac }) => ac),

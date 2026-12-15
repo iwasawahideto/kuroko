@@ -39,7 +39,7 @@ const DecisionRow = z.object({
   changed: z.boolean(),
   after: z.string().optional(),
   covers: z.array(z.string()).optional(),
-  precondition: DecisionCondition.optional(),
+  precondition: z.string().optional(),
   foldedReason: z.string().optional(),
 })
 
@@ -64,24 +64,25 @@ const Spec = z.object({
 })
 ```
 
-- **判定表の行（`DecisionRow`、ID は `DT-1`, ...）**: 行は条件の組み合わせ1つ。`conditions` はコードの事実の ID と、その事実の `values[].value` を写した値の組で、すべてを満たすときにこの行になる。`current` は今の結果、`changed: false` は「変えない」、`changed: true` なら `after` に変更後の結果を書く。`changed: false` に `after` を書くとスキーマで落とす（「変えない」と「変更後」が二重に書かれ、どちらが正か分からなくなるため）。同じ事実を1行に2回書くこと・`covers` と `conditions` に同じ事実を書くこともスキーマで落とす
+- **判定表の行（`DecisionRow`、ID は `DT-1`, ...）**: 行は条件の組み合わせ1つ。`conditions` はコードの事実の ID と、その事実の `values[].value` を写した値の組で、すべてを満たすときにこの行になる。`current` は今の結果、`changed: false` は「変えない」、`changed: true` なら `after` に変更後の結果を書く。`changed: false` に `after` を書くとスキーマで落とす（「変えない」と「変更後」が二重に書かれ、どちらが正か分からなくなるため）。同じ事実を1行に2回書くこと・`covers` と `conditions` に同じ事実を書くこと・`precondition` に `conditions` にない事実を書くこともスキーマで落とす
 - **場面ごとの見え方（`Scenario`、ID は `SC-1`, ...）**: 誰が（`who`）・どの場面で（`situation`）・今（`now`）・変更後（`after`。変えない場面では書かない）を、起票者の言葉で書く。元になった判定表の行を `decisionRowIds` で指す。#42 の「違う場面があれば行の番号で」は、この ID で返してもらえる
+- **行の ID の参照はスキーマで照合する**: AC と見え方の `decisionRowIds` が判定表にない行を指していれば、`testPlan.criterionId` と同じく `refineSpecReferences` で落とす（判定表がなければ、どの ID も判定表にない）。参照の一致は Spec の形の問題で、SpecLint の質の検査ではないため
 - **AC から行を引く**: `AcceptanceCriterion.decisionRowIds` に、その AC が確かめる行の ID を書く。行の側に AC の ID を持たせない（AC が根拠を指す、という `factIds` / `codeFindingIds` と同じ向きにそろえる）
 - **置き場所**: `goals` の直後に `decisionTable`、`scenarios` の順に置く。構造化出力はキーの順に書かれるので、PM は判定表を書いてから見え方と AC を書く
 - **ID の接頭辞**: `DT-` と `SC-`。`DT` / `SC` は既存の接頭辞（`F` / `P` / `E` / `S` / `U` / `G` / `AC` / `OOS` / `C` / `PH` / `PR` / `A` / `Q` / `R` / `K` / `CR`）と衝突しない。`S` は Triage の `requestedSolutions` が使っているので、見え方には使わない
 - **事実は Spec に埋め込まない**: 条件は事実の ID と値だけを持ち、事実そのもの（場所・経緯）は run の `codeFindings` に置く（ADR-0005 §6 と同じ）。値の文字列は Spec に写すので、Markdown・JSON の判定表は Spec だけで読める
-- **traceability**: 判定表の `conditions` / `covers` / `precondition` が指す事実も `traceability.codeFindingIds`（参照の和集合）に入れ、`CODE_FINDING_UNKNOWN`・確定時の検査の対象にする
+- **traceability**: 判定表の `conditions` / `covers` が指す事実も `traceability.codeFindingIds`（参照の和集合）に入れ、`CODE_FINDING_UNKNOWN`・確定時の検査の対象にする
 
 ### 2. 畳み込み
 
-畳んだ行は、`covers`（値を問わない事実の ID）・`precondition`（前提条件）・`foldedReason`（理由）を持つ。
+畳んだ行は、`covers`（値を問わない事実の ID）・`precondition`（前提条件の事実の ID）・`foldedReason`（理由）を持つ。
 
 - **機械で展開できる形**: 行を「事実ごとに値を1つ決めるか、値を問わないか」の部分的な割り当てとして扱う。`conditions` の事実は値が決まり、`covers` の事実は値を問わない。展開すると、`conditions` の値と、`covers` の各事実のすべての値との組み合わせになる。条件式の文字列ではないので、パーサなしで展開できる
-- **前提条件は `conditions` の1つ**: 「この値では `covers` の事実が結果に効かない」という条件を、行の条件の中から1つ指す。行の領域（その行が覆う組み合わせ）と結びつくので、機械で検査できる
+- **前提条件は `conditions` の1つ**: 「この値では `covers` の事実が結果に効かない」という条件を、行の条件の中から事実の ID で1つ指す。値は `conditions` から引くので、写し間違いが起きない。行の領域（その行が覆う組み合わせ）と結びつくので、機械で検査できる
+- **起きない組み合わせも畳める**: 同じものを見る2つの事実のように、値の組み合わせが実際には起きないときも、理由を `foldedReason` に、起きないことを `current` に書いて畳んでよい（`gd-012` の DT-2）
 - **「前提が false になる」の検査**: 意味（その値のときに本当にほかの分岐に届かないか）はコアでは確かめられない。機械で見られる範囲として、次を error にする
-  - 前提条件か理由がない、または前提条件が行の `conditions` にない（`FOLDED_WITHOUT_PRECONDITION`）
-  - 前提条件の値が、その事実の値にない（`DECISION_CONDITION_UNKNOWN`）
-  - 畳んだ領域に、ほかの行が重なる（`FOLDED_PRECONDITION_NOT_FALSE`）。前提が false で `covers` の事実が効かないなら、その領域を値で分ける行はないはずだからである。重なりの判定では、行が触れていない事実は値を問わないものとして扱う
+  - 前提条件か理由がない（`FOLDED_WITHOUT_PRECONDITION`）
+  - 畳んだ領域に、ほかの行が重なる（`DECISION_ROWS_OVERLAP`）。前提が false で `covers` の事実が効かないなら、その領域を値で分ける行はないはずだからである
   - 意味の検査（コードの事実の結果から見て、前提条件が本当に `covers` の事実を無関係にしているか）は Critic の `missing` に任せる
 - **触れていない事実を暗黙に「値を問わない」としない**: 網羅の検査では、各行が対象の事実すべてを `conditions` か `covers` に書いていなければならない。書いていない行は覆う範囲がないものとして扱い、`DECISION_COMBINATION_MISSING`（「DT-2 は K3 を決めても畳んでもいない」）を出す。暗黙の「値を問わない」を許すと、前提条件と理由のない畳み込みが書けてしまう
 
@@ -91,19 +92,19 @@ const Spec = z.object({
 |---|---|---|
 | `DECISION_TABLE_MISSING` | `relevant` の事実（`values` あり）を渡したのに、`decisionTable` がない（`undefined`） | warning |
 | `DECISION_COMBINATION_MISSING` | 対象の事実の値の組み合わせのうち、どの行（畳んだ行は展開後）にも覆われないものがある。行が対象の事実を決めても畳んでもいない。検査が上限の手数を超えた | error |
-| `DECISION_CONDITION_UNKNOWN` | `conditions` / `precondition` の値が、その事実の `values[].value` にない | error |
-| `FOLDED_WITHOUT_PRECONDITION` | `covers` のある行に、前提条件か理由がない。前提条件が行の `conditions` にない | error |
-| `FOLDED_PRECONDITION_NOT_FALSE` | 畳んだ領域に、ほかの行が重なる | error |
+| `DECISION_CONDITION_UNKNOWN` | `conditions` の値が、その事実の `values[].value` にない | error |
+| `FOLDED_WITHOUT_PRECONDITION` | `covers` のある行に、前提条件か理由がない | error |
+| `DECISION_ROWS_OVERLAP` | 2つの行が同じ組み合わせに当てはまる。畳んだ行なら、畳んだ領域にほかの行が重なる（前提が false になっていない） | error |
 | `DECISION_AFTER_EMPTY` | `changed: true` の行の `after` が空 | error |
-| `DECISION_ROW_UNKNOWN` | AC か見え方の `decisionRowIds` が、判定表にない行を指す | error |
 | `DECISION_AC_UNCOVERED` | 変わる行を確かめる AC がない。変えない行があるのに、どの AC も変えない行を1つも指さない | error |
-| `SCENARIO_CHANGE_MISSING` | 変わる行が、見え方のどこにも出ていない | error |
+| `SCENARIO_UNCOVERED` | 変わる行が、見え方のどこにも出ていない。変えない行があるのに、どの見え方も変えない行を1つも指さない | error |
 | `SCENARIO_MISMATCH` | 変わる行を指す見え方に `after` がない。変えない行だけを指す見え方に `after` がある | error |
 
+- **重なり**: 1つの組み合わせに当てはまる行は1つだけにする。同じ組み合わせを「変えない」行と「変える」行の両方に書くと、どちらが正か分からない。畳んだ行とそうでない行の重なりも、2つのふつうの行の重なりも、同じ `DECISION_ROWS_OVERLAP` で受け持つ（畳んだ行の重なりは「前提が false になっていない」と同じことなので、ルールを分けない）。行が触れていない事実は値を問わないものとして扱う。行を「条件に使った事実の組」でまとめ、まとまりどうしで共通の事実の値を鍵に突き合わせるので、行どうしを総当たりにしない
 - **網羅の対象（以下「対象の事実」）**: `specLint` の `codeFindings` のうち `values` を持つもので、`relevance` が `relevant` のものと、`context` でも判定表の `conditions` に使ったもの。PM が `contextReason` を当てはまらないと判断して条件に使った事実は、関係する分岐として扱われたもの（ADR-0005 の PM の規則5）なので、その値の組み合わせも覆わせる。条件に使っていない `context` の事実は検査しない
 - **照合**: 値は NFKC 正規化・空白の連続を1つに縮めて前後を除いてから比べる。モデルが値の前後に空白を足しても落とさない
-- **`specLint` の入力**: `SpecLintOptions.codeFindings` の型を `{ id; values?; relevance? }[]` に広げた（既存の呼び出し方 `{ id }[]` もそのまま通る）。`values` を渡さなければ、網羅と値の検査はしない。ID の照合（`CODE_FINDING_UNKNOWN`）と、事実なしで決まる検査（`DECISION_AFTER_EMPTY` / `DECISION_ROW_UNKNOWN` / `DECISION_AC_UNCOVERED` / `SCENARIO_*` / `FOLDED_WITHOUT_PRECONDITION` / `FOLDED_PRECONDITION_NOT_FALSE`）は、判定表があれば行う。PM の事後検証・`edit` の検査・確定時の検査・`checkSpec` には、run のコードの事実をそのまま渡しているので、どれも網羅まで検査される
-- **「変えない行の代表」**: 変えない行が1つ以上あるとき、どれか1つを指す AC があればよい。どの行を代表にするかは PM が依頼に近い場面で選ぶ（プロンプトで指示する）。1つずつ AC を要求すると、畳んだ「来られない人」の行まで AC が要り、AC が判定表の写しになる
+- **`specLint` の入力**: `SpecLintOptions.codeFindings` の型を `{ id; values?; relevance? }[]` に広げた（既存の呼び出し方 `{ id }[]` もそのまま通る）。`values` を渡さなければ、網羅と値の検査はしない。ID の照合（`CODE_FINDING_UNKNOWN`）と、事実なしで決まる検査（`DECISION_AFTER_EMPTY` / `DECISION_AC_UNCOVERED` / `SCENARIO_*` / `FOLDED_WITHOUT_PRECONDITION` / `DECISION_ROWS_OVERLAP`）は、判定表があれば行う。PM の事後検証・`edit` の検査・確定時の検査・`checkSpec` には、run のコードの事実をそのまま渡しているので、どれも網羅まで検査される
+- **「変えない行の代表」**: 変えない行が1つ以上あるとき、どれか1つを指す AC と見え方があればよい。どの行を代表にするかは PM が依頼に近い場面で選ぶ（プロンプトで指示する）。1つずつ AC を要求すると、畳んだ「来られない人」の行まで AC が要り、AC が判定表の写しになる。見え方も AC と対称にし、全行が「変えない」表でも見え方が空のまま通らないようにする
 - **見え方の行数（10 行程度）は SpecLint のルールにしない**: Issue の設計メモのとおり、行数そのものを error にするかは実データを見て決める。目安は PM のプロンプトにだけ置く。判定表の行数にも目安を置かない
 
 #### 組み合わせの爆発を抑える
@@ -131,14 +132,14 @@ const Spec = z.object({
 コードの事実がある run でだけ、PM のプロンプトの事実の規則に次を足した（規則 6〜10）。
 
 - 判定表を書く。行は関係する事実の値の組み合わせ1つで、値は事実から正確に写す。`changed: false` は「変えない」で `after` を書かない。変わらない行も消さない。すべての組み合わせを覆う
-- 前提で効かなくなる組み合わせは、`conditions` と `precondition` に前提の条件、`covers` に効かなくなる事実、`foldedReason` に理由を書いて1行に畳んでよい。ほかの行が値で分けている領域は畳まない。どの行でも、関係する事実は `conditions` か `covers` のどちらかに出す
+- 前提で効かなくなる組み合わせは、`conditions` に前提の条件、`precondition` にその事実の ID、`covers` に効かなくなる事実、`foldedReason` に理由を書いて1行に畳んでよい。起きない組み合わせも、理由を `foldedReason` に、起きないことを `current` に書いて畳んでよい。ほかの行が値で分けている領域は畳まない。どの行でも、関係する事実は `conditions` か `covers` のどちらかに出す
 - AC の `decisionRowIds` に確かめる行を書く。変わる行はすべて、変えない行は依頼に一番近いものを少なくとも1つ
 - 見え方を、判定表から、起票者の言葉で書く。変わる行はすべて、変えない行は依頼に近い1〜2行、全体で 10 行程度まで。変数名・パス・コードの値・ステータスコードを使わない。食い違えば判定表が正
 - ID は `DT-1`, ... と `SC-1`, ...
 
 PM の事後検証では、`DECISION_TABLE_MISSING` をブロッキングとして扱う（SpecLint では warning。`METRIC_UNSOURCED` と同じ扱い）。判定表の `current` / `after` / `foldedReason` と見え方の各項目は `TEXT_TOO_LONG` の、`current` / `after` と見え方の `now` / `after` は `NUMBER_UNSOURCED` の対象にした。
 
-Critic にも、事実がある run でだけ次を足した。判定表の今の結果がコードの事実と違う行・判定表と食い違う見え方は `contradiction`（判定表が正）、前提条件が本当には効いていない畳んだ行・依頼に近いのに見え方から漏れた場面は `missing`、見え方に出たコードの言葉は `terminology`。
+Critic にも、事実がある run でだけ次を足した。判定表の今の結果がコードの事実と違う行・判定表と食い違う見え方は `contradiction`（判定表が正）、前提条件が本当には効いていない畳んだ行・依頼に近いのに見え方から漏れた場面は `missing`（起きない組み合わせを畳んだ行は、理由と「起きない」があれば `missing` にしない）、見え方に出たコードの言葉は `terminology`。
 
 **版**: [architecture.md §9.2.1](../architecture.md#921-実装eval) の規則（事実がある run だけに出る節の文言を変えたら上げる）に従い、`pm-v2` → `pm-v3`、`critic-v2` → `critic-v3` に上げた。事実のない run のプロンプトはバイト単位で同じ。採点プロンプト（`judge-v1`）とルーブリック（`default-v1` の `version: '2'`）は変えない。判定表の良し悪しは、網羅・空き・AC との対応を決定論チェック（SpecLint）で見て、残りは既存の軸（Testability・Boundary clarity・Ambiguity handling）で採点できる。アンカー文を変えると holdout の物差しが変わり、baseline と比べられなくなる。baseline はまだ作られていない。
 
@@ -204,12 +205,15 @@ Critic にも、事実がある run でだけ次を足した。判定表の今�
 | 判定表を直積で必須にし、畳み込みを許さない | 来られない人の行を読み飛ばす作業が残り、行数が事実の数に対して指数的に増える |
 | `covers` を条件式の文字列（`K2 != 'owner'`）で持つ | 式の文法とパーサが要り、値の書き方の揺れで照合が壊れる。事実の ID の配列なら、値を問わない次元としてそのまま展開できる |
 | `covers` に展開前の組み合わせを列挙する | 畳む意味がなく、行数の爆発がそのまま JSON に残る |
+| `precondition` に条件（事実の ID と値）を写す | 値の写し間違いを検査するルールが別に要る。事実の ID だけを持ち、値は `conditions` から引けば、写し間違いが起きない |
 | 前提条件を自由な文で書く（`conditions` と結びつけない） | 行の領域と結びつかないので、前提があることも、ほかの行と重ならないことも機械で確かめられない |
 | 行が触れていない事実を暗黙に「値を問わない」とみなす | 前提条件と理由のない畳み込みが書けてしまう（`FOLDED_WITHOUT_PRECONDITION` が骨抜きになる） |
 | `changed` を持たず、`after` の省略を「変えない」とみなす | 「書き忘れ」と「変えない」を区別できず、「変更後に空きがない」を検査できない |
 | `after: '変えない'` の文字列で表す | 出力の言語ごとに語が変わり、機械で判定できない |
 | 条件の値を `values` の添字で指す | Spec だけでは表が読めない（Markdown・JSON に値が出ない）。事実の値の並びを変えると意味が変わる |
 | AC の ID を判定表の行に持たせる | AC が根拠を指す向き（`factIds` / `codeFindingIds`）と逆になる。人間が AC を消したときに、行の側の参照が残る |
+| 畳んだ行の重なりだけを検査する | 同じ組み合わせを「変えない」行と「変える」行に二重に書いた表が通る |
+| AC と見え方の行の ID の参照を SpecLint のルールにする | 参照の一致は Spec の形の問題で、`testPlan.criterionId` はスキーマで落としている。前例にそろえた |
 | `DECISION_TABLE_MISSING` を error にする | アップグレード前に止まった、事実のある run の草案が確定で落ちる。PM の事後検証でだけブロッキングにすれば、新しく作る草案には必ず判定表が付く |
 | 網羅を直積の列挙で検査する | 事実が十数件で数十万通りになり、検査も報告も爆発する |
 | 手数の上限を超えたら warning にして通す | 確かめていない表を通すことになり、抜けを見逃す |

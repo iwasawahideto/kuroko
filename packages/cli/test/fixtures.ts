@@ -191,6 +191,15 @@ export const completesWithDecisionTable = (intake = csvIntake()): Response[] => 
             changed: false,
           },
         ],
+        scenarios: [
+          {
+            id: 'SC-1',
+            who: '経理担当',
+            situation: 'CSV を書き出す',
+            now: '今と同じ',
+            decisionRowIds: ['DT-1'],
+          },
+        ],
         acceptanceCriteria: pm.acceptanceCriteria.map((ac) => ({
           ...ac,
           decisionRowIds: ['DT-1'],
