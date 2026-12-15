@@ -8,12 +8,11 @@ import {
 import { referencedCodeFindingIds } from '../../contracts/spec-refs'
 import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../../lint'
 import { extractNumbers, NUMBER_WITH_UNIT } from '../../lint/spec-lint'
-import { PM_MAX_SHORT_TEXT_LENGTH, PM_MIN_PRIORITY_RULES } from './prompts'
+import { PM_MAX_SHORT_TEXT_LENGTH } from './prompts'
 import type { PmModelOutput, RequestedSolutionDecision, SpecBody } from './schema'
 
 export type DraftCheckCode =
   | SpecIssueCode
-  | 'PRIORITY_RULES_TOO_FEW'
   | 'NUMBER_UNSOURCED'
   | 'TEXT_TOO_LONG'
   | 'SOLUTION_DECISION_MISSING'
@@ -245,14 +244,6 @@ export const checkDraft = (
     codeFindings: context.codeFindings ?? [],
     feedback: { text: context.feedbackText },
   })
-  if (draft.priorityRules.length < PM_MIN_PRIORITY_RULES) {
-    issues.push({
-      code: 'PRIORITY_RULES_TOO_FEW',
-      severity: 'error',
-      message: `priorityRules needs at least ${PM_MIN_PRIORITY_RULES} rules, got ${draft.priorityRules.length}`,
-      path: ['priorityRules'],
-    })
-  }
   for (const [text, path] of shortTexts(draft)) {
     const length = [...text].length
     if (length > PM_MAX_SHORT_TEXT_LENGTH) {

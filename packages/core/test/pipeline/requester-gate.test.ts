@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { isRequesterGate, type RunResult, RunSnapshot, type SpecDraft } from '../../src'
+import {
+  formatRequesterConfirmation,
+  isRequesterGate,
+  type RunResult,
+  RunSnapshot,
+  type SpecDraft,
+} from '../../src'
 import type { FakeModelResponse } from '../../src/testing'
 import { sample } from '../agents/intake/load-fixtures'
 import { codeFindings, provisionalAnswer, requesterSpec } from '../fixtures'
@@ -69,6 +75,57 @@ const takeAlternative = (draft: SpecDraft): SpecDraft => ({
 })
 
 describe('the requester gate', () => {
+  it('offers the requester a smaller answer from the critic that changes what people see', async () => {
+    const smaller = {
+      statement: '文字化けする組織にだけ、Excel での開き方の案内を出す',
+      effort: '案内を足すだけで、書き出しは変えない',
+      codeFindingIds: ['K1'],
+    }
+    const answer = provisionalAnswer()
+    if (!answer.proposal) throw new Error('fixture')
+    const withSmaller = {
+      ...answer,
+      proposal: { ...answer.proposal, alternatives: [...answer.proposal.alternatives, smaller] },
+    }
+    const { agent, model } = setup(
+      [
+        intake(),
+        pmWith([answer]),
+        {
+          object: {
+            findings: [
+              {
+                id: 'x',
+                aspect: 'missing',
+                severity: 'medium',
+                message: '見え方は変わるが、もっと小さく作れる案がある',
+                targetIds: ['A2'],
+                alternative: smaller,
+              },
+            ],
+          },
+        },
+        pmWith([withSmaller]),
+        noFindings(),
+      ],
+      { onHumanGate: defer },
+    )
+    const started = expectStatus(
+      await agent.start({ feedback: csv().feedback, codeFindings: codeFindings() }),
+      'awaiting_human',
+    )
+    expect(isRequesterGate(started.gate)).toBe(true)
+    expect(model.calls[3]?.prompt).toContain(smaller.statement)
+    const run = await agent.getRun(started.runId)
+    expect(run.critique?.findings).toEqual([])
+    expect(run.events.find((e) => e.type === 'critique_recorded')?.payload).toMatchObject({
+      medium: 1,
+    })
+    expect(formatRequesterConfirmation(run.specDraft as SpecDraft)).toContain(
+      `ほかの案: ${smaller.statement}（作る重さ: ${smaller.effort}）`,
+    )
+  })
+
   it('opens after the code findings, the PM draft and the critic, and finalizes on OK with one resume()', async () => {
     const { agent, model, started } = await pausedAtRequester()
     expect(model.calls.map((call) => call.prompt.match(/^\w{1,32}/)?.[0])).toEqual([

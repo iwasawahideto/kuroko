@@ -1,10 +1,13 @@
 import {
   type CodeFinding,
   type CritiqueReport,
+  type ProposalAlternative,
   SCHEMA_VERSION,
   type SpecDraft,
   type TriageResult,
 } from '../../contracts'
+import { PROPOSAL_MAX_ALTERNATIVES } from '../../contracts/limits'
+import { isProvisional, REQUESTER_MAX_DECISIONS } from '../../pipeline/gates'
 import { generateStructured, type ModelFailureReason } from '../../pipeline/generate'
 import type { Clock, Logger, ModelPort } from '../../ports'
 import { buildRepairPrompt, type IssueLike, type OutputLanguage } from '../boundary'
@@ -80,9 +83,31 @@ export async function critiqueSpec(input: CriticInput, deps: CriticDeps): Promis
           finding.targetIds.length === 0 || finding.targetIds.some((id) => focus.has(id)),
       )
     : generated.object.findings
+  const known = new Set((input.codeFindings ?? []).map((finding) => finding.id))
+  const provisional = input.draft.assumptions.filter(isProvisional)
+  const hasRoom = (targetIds: readonly string[]): boolean => {
+    const targeted = input.draft.assumptions.filter(
+      (assumption) => assumption.proposal && targetIds.includes(assumption.id),
+    )
+    return targeted.length > 0
+      ? targeted.some(
+          (assumption) =>
+            (assumption.proposal?.alternatives.length ?? 0) < PROPOSAL_MAX_ALTERNATIVES,
+        )
+      : provisional.length < REQUESTER_MAX_DECISIONS
+  }
+  const offersAlternative = ({ codeFindingIds = [] }: ProposalAlternative, targetIds: string[]) =>
+    codeFindingIds.length > 0 && codeFindingIds.every((id) => known.has(id)) && hasRoom(targetIds)
+  let droppedAlternatives = 0
+  const reviewed = kept.flatMap(({ alternative, ...finding }) => {
+    if (!alternative || finding.aspect !== 'missing') return [finding]
+    if (offersAlternative(alternative, finding.targetIds)) return [{ ...finding, alternative }]
+    droppedAlternatives++
+    return []
+  })
   const report: CritiqueReport = {
     schemaVersion: SCHEMA_VERSION,
-    findings: kept.map((finding, i) => ({ ...finding, id: `CR${i + 1}` })),
+    findings: reviewed.map((finding, i) => ({ ...finding, id: `CR${i + 1}` })),
   }
   const count = (severity: string) => report.findings.filter((f) => f.severity === severity).length
   logger?.info('critic reviewed the draft', {
@@ -92,6 +117,7 @@ export async function critiqueSpec(input: CriticInput, deps: CriticDeps): Promis
     high: count('high'),
     medium: count('medium'),
     low: count('low'),
+    ...(droppedAlternatives > 0 && { droppedAlternatives }),
   })
   return {
     kind: 'reviewed',

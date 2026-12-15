@@ -1,4 +1,6 @@
 import type { CodeFinding, SpecDraft, TriageResult } from '../../contracts'
+import { PROPOSAL_MAX_ALTERNATIVES } from '../../contracts/limits'
+import { REQUESTER_MAX_DECISIONS } from '../../pipeline/gates'
 import {
   boundaryTag,
   CHANGED_ITEMS_TAG,
@@ -14,7 +16,7 @@ import {
 } from '../boundary'
 import { codeFindingsSection, triageForPrompt } from '../pm/prompts'
 
-export const CRITIC_PROMPT_VERSION = 'critic-v4'
+export const CRITIC_PROMPT_VERSION = 'critic-v5'
 export const CRITIC_TEMPERATURE = 0
 export const CRITIC_MAX_OUTPUT_TOKENS = 4_096
 
@@ -25,7 +27,7 @@ Check these aspects and use exactly these severities:
 - unverifiable (high): a "then" that cannot be observed, such as "easy to use" or "fast"
 - unsupported (high): a factIds reference to a fact that does not exist, or a claim that the facts do not support
 - missing (medium): no behavior for errors, empty states, permissions or migration of existing data where the change needs it
-- scope_creep (medium): features beyond what the customer asked for
+- scope_creep (medium): features beyond what the customer asked for, or a decision on how to build the change, such as how to split it into components, the names of new values or functions, sizes such as pixel margins, or which parts or libraries to use. The spec decides only what people will see (who, in which situation, and what they see); how to build it is left to the engineers. Naming an existing screen, API or value that the change depends on is not deciding how to build it
 - terminology (low): undefined jargon or internal terms
 
 Rules:
@@ -44,7 +46,12 @@ const CRITIC_CODE_FINDING_RULES = `Also check the draft against the code finding
 - contradiction also covers a decision table row whose current result differs from what the code findings say, and a scenario that differs from the decision table rows it cites. The decision table is right when they disagree. Put the ids of the rows and scenarios (such as DT-1 or SC-1) in targetIds.
 - missing also covers a folded decision table row whose precondition does not really make the covered code findings irrelevant according to their results, and a scene close to the request that the scenarios leave out. A folded row for combinations that cannot happen is not missing when foldedReason says why they cannot happen and current says that they do not happen.
 - terminology also covers code words (variable names, paths, code values or status codes) in the scenarios, which the requester reads.
-- An assumption with proposal is a provisional answer that the requester will confirm: its statement is the recommended answer and the spec is written as if it holds. contradiction also covers a decision table row, scenario or acceptance criterion that does not follow the recommended answer. unsupported also covers an effort that the code findings do not support, such as a number of days or another screen that alsoUsedAt does not list. terminology also covers code words in the question, the answers and the efforts, which the requester reads. Put the id of the assumption in targetIds.`
+- An assumption with proposal is a provisional answer that the requester will confirm: its statement is the recommended answer and the spec is written as if it holds. contradiction also covers a decision table row, scenario or acceptance criterion that does not follow the recommended answer. unsupported also covers an effort that the code findings do not support, such as a number of days or another screen that alsoUsedAt does not list. terminology also covers code words in the question, the answers and the efforts, which the requester reads. Put the id of the assumption in targetIds.
+
+Also read the draft as the engineer who will build it. Judge how heavy something is to build only from the code findings, such as alsoUsedAt, and never guess it from anything else:
+- scope_creep also covers a part of the draft that needs more building than the same scenes need, such as changing a condition that alsoUsedAt shows other places also use when another code finding gives the same scenes. Name the smaller way in message and put the ids of the affected items and code findings in targetIds.
+- missing also covers a concern about building the change that the code findings show and the draft leaves out, such as the other places in alsoUsedAt that a changed row also changes.
+- When a smaller way to build changes what people see, the requester chooses it. Report it as missing with severity medium and fill alternative: statement is the answer in the requester's words, effort is how heavy it is to build in one short line of business words, and codeFindingIds lists the code findings the effort rests on. Put the id of the provisional answer about that choice in targetIds, or the rows and scenarios it changes when there is none. Report it only when it still solves the problem in the facts and is not already one of the alternatives. Do not report it when that provisional answer already has ${PROPOSAL_MAX_ALTERNATIVES} alternatives, or when there is none and the draft already has ${REQUESTER_MAX_DECISIONS} provisional answers. Fill alternative for nothing else.`
 
 const draftForPrompt = (draft: SpecDraft) => {
   const { schemaVersion: _schemaVersion, specId: _specId, version: _version, ...body } = draft
