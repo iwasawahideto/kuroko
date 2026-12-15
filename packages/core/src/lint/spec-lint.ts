@@ -1,5 +1,6 @@
 import type { CodeFinding, Spec, SpecDraft, TriageResult } from '../contracts'
 import { codeFindingRefs } from '../contracts/spec-refs'
+import { type LintCodeFinding, lintDecisionTable } from './decision-table'
 import {
   SCOPE_CREEP_MIN_COVERAGE,
   SPEC_LINT_RULES,
@@ -13,8 +14,8 @@ export interface SpecLintOptions {
   phase?: 'draft' | 'finalize'
   /** 指定すると SCOPE_CREEP を検査し、AC_NO_TRACE の照合先を traceability.factIds から triage の facts に替える */
   triage?: TriageResult
-  /** CODE_FINDING_UNKNOWN の照合先。未指定なら traceability.codeFindingIds と照合する */
-  codeFindings?: readonly Pick<CodeFinding, 'id'>[]
+  /** CODE_FINDING_UNKNOWN の照合先。未指定なら traceability.codeFindingIds と照合する。values を持つ事実を渡すと、判定表の網羅と条件の値も検査する */
+  codeFindings?: readonly LintCodeFinding[]
   /** 指定すると原文と照合して METRIC_UNSOURCED を検査する */
   feedback?: { text: string }
   /** 指定すると辞書にない略語を TERM_UNDEFINED として報告する */
@@ -78,6 +79,12 @@ const textFields = (spec: SpecDraft): [string, Path][] => [
   [spec.title, ['title']],
   [spec.problemStatement, ['problemStatement']],
   ...spec.goals.map((goal, i): [string, Path] => [goal.statement, ['goals', i, 'statement']]),
+  ...(spec.scenarios ?? []).flatMap((scenario, i): [string, Path][] => [
+    [scenario.who, ['scenarios', i, 'who']],
+    [scenario.situation, ['scenarios', i, 'situation']],
+    [scenario.now, ['scenarios', i, 'now']],
+    [scenario.after ?? '', ['scenarios', i, 'after']],
+  ]),
   ...spec.acceptanceCriteria.flatMap((ac, i): [string, Path][] => [
     [ac.given, ['acceptanceCriteria', i, 'given']],
     [ac.when, ['acceptanceCriteria', i, 'when']],
@@ -166,6 +173,8 @@ export function specLint(spec: Spec | SpecDraft, options: SpecLintOptions = {}):
       )
     }
   }
+
+  lintDecisionTable(spec, options.codeFindings, report)
 
   if (spec.outOfScope.length === 0) {
     report('OOS_EMPTY', 'outOfScope must not be empty', ['outOfScope'])

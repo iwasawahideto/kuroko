@@ -30,8 +30,18 @@ describe('rule table', () => {
       PRIORITY_EMPTY: 'error',
       ASSUMPTION_UNMARKED: 'error',
       OPEN_BLOCKING: 'error',
+      DECISION_COMBINATION_MISSING: 'error',
+      DECISION_CONDITION_UNKNOWN: 'error',
+      FOLDED_WITHOUT_PRECONDITION: 'error',
+      FOLDED_PRECONDITION_NOT_FALSE: 'error',
+      DECISION_AFTER_EMPTY: 'error',
+      DECISION_ROW_UNKNOWN: 'error',
+      DECISION_AC_UNCOVERED: 'error',
+      SCENARIO_CHANGE_MISSING: 'error',
+      SCENARIO_MISMATCH: 'error',
       SCOPE_CREEP: 'warning',
       METRIC_UNSOURCED: 'warning',
+      DECISION_TABLE_MISSING: 'warning',
       TERM_UNDEFINED: 'info',
     })
   })

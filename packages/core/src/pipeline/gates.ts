@@ -79,6 +79,9 @@ const draftTexts = (draft: SpecDraft): string[] => [
   draft.title,
   draft.problemStatement,
   ...draft.goals.map((g) => g.statement),
+  ...[...(draft.decisionTable ?? []), ...(draft.scenarios ?? [])].flatMap((item) =>
+    item.after === undefined ? [] : [item.after],
+  ),
   ...draft.acceptanceCriteria.flatMap((ac) => [
     ac.given,
     ac.when,

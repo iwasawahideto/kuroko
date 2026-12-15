@@ -145,6 +145,44 @@ describe('test/golden', () => {
     }
   })
 
+  it('gives the ideal specs with code findings a decision table whose gaps are errors', () => {
+    const { records } = parseGoldenDataset(goldenFiles)
+    const tabled = records.filter((r) => r.idealSpec !== undefined && r.codeFindings !== undefined)
+    expect(tabled.map((r) => r.id)).toEqual(['gd-012', 'gd-107'])
+    for (const record of tabled) {
+      const ideal = SpecDraft.parse(record.idealSpec)
+      expect(ideal.scenarios?.length, record.id).toBeGreaterThan(0)
+      expect(
+        ideal.decisionTable?.some((row) => (row.covers ?? []).length > 0),
+        record.id,
+      ).toBe(true)
+      for (const row of ideal.decisionTable ?? []) {
+        const report = checkSpec(
+          { ...ideal, decisionTable: ideal.decisionTable?.filter((r) => r.id !== row.id) },
+          { phase: 'draft', ...(record.codeFindings && { codeFindings: record.codeFindings }) },
+        )
+        expect(report.passed, `${record.id} without ${row.id}`).toBe(false)
+        expect(
+          report.issues.map((issue) => issue.code),
+          `${record.id} without ${row.id}`,
+        ).toContain('DECISION_COMBINATION_MISSING')
+      }
+    }
+  })
+
+  it('reads the ideal specs without code findings, which have no decision table, as before', () => {
+    const { records } = parseGoldenDataset(goldenFiles)
+    const plain = records.filter((r) => r.idealSpec !== undefined && r.codeFindings === undefined)
+    expect(plain.length).toBeGreaterThanOrEqual(3)
+    for (const record of plain) {
+      expect(record.idealSpec, record.id).not.toHaveProperty('decisionTable')
+      expect(record.idealSpec, record.id).not.toHaveProperty('scenarios')
+      const draft = SpecDraft.parse(record.idealSpec)
+      expect(draft.decisionTable, record.id).toBeUndefined()
+      expect(draft.scenarios, record.id).toBeUndefined()
+    }
+  })
+
   it('reads the ideal specs written before prohibitions existed without rewriting them', () => {
     const { records } = parseGoldenDataset(goldenFiles)
     const before = ['gd-001', 'gd-003', 'gd-008', 'gd-009', 'gd-010', 'gd-101', 'gd-102', 'gd-106']
