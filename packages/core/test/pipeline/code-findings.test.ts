@@ -1,7 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   type CodeFindingInit,
-  type CodeResearchPort,
   KurokoError,
   type ReqPmConfig,
   type RunResult,
@@ -12,34 +11,12 @@ import {
 import { inMemoryStore } from '../../src/adapters/memory'
 import type { FakeModelResponse } from '../../src/testing'
 import { sample } from '../agents/intake/load-fixtures'
+import { codeFindings } from '../fixtures'
 import { noFindings, pmResponseFor, setup } from './helpers'
 
 const csv = () => sample('synthetic-01')
 const intakeOf = (id: string): FakeModelResponse => ({ object: sample(id).modelResponse })
 const defer = async () => undefined
-
-const codeFindings = (): CodeFindingInit[] => [
-  {
-    id: 'K1',
-    condition: "org.csvEncoding === 'shift_jis'",
-    values: [
-      { value: "'shift_jis'", result: 'Shift_JIS で書き出す' },
-      { value: "'utf-8'", result: 'BOM なしの UTF-8 で書き出す' },
-    ],
-    location: 'src/export/csv.ts:12',
-    valueSource: '組織の設定 csvEncoding',
-    history: { change: 'PR #10', intent: null },
-  },
-  {
-    id: 'K2',
-    condition: 'columns.sortBy',
-    values: [{ value: "'createdAt'", result: '列を作成日順に並べる' }],
-    location: 'src/export/columns.ts:5',
-    relevance: 'context',
-    contextReason: '列の並びは文字化けに関係しない',
-    history: { intent: null },
-  },
-]
 
 const keepAc = (codeFindingIds: string[]) => ({
   id: 'AC-9',
@@ -69,11 +46,6 @@ const expectStatus = <S extends RunResult['status']>(result: RunResult, status: 
   return result as Extract<RunResult, { status: S }>
 }
 
-const researchReturning = (result: () => Promise<unknown>) => {
-  const research = vi.fn(result)
-  return { port: { research } as unknown as CodeResearchPort, research }
-}
-
 describe('start(): code findings passed in', () => {
   it('sends them to the PM and the critic, and keeps their references in the spec', async () => {
     const { agent, model } = setup([intakeOf('synthetic-01'), pmCiting(['K1']), noFindings()])
@@ -97,9 +69,9 @@ describe('start(): code findings passed in', () => {
 
     const run = await agent.getRun(result.runId)
     expect(RunSnapshot.safeParse(run).success).toBe(true)
-    expect(run.codeFindings?.map((f) => [f.id, f.relevance, f.alsoUsedAt])).toEqual([
-      ['K1', 'relevant', []],
-      ['K2', 'context', []],
+    expect(run.codeFindings?.map((f) => [f.id, f.relevance, f.alsoUsedAt.length])).toEqual([
+      ['K1', 'relevant', 1],
+      ['K2', 'context', 0],
     ])
     expect(run.events[0]?.payload).toEqual({ sourceKind: 'support_ticket', codeFindings: 2 })
   })
@@ -215,28 +187,21 @@ describe('start(): the redactor and code findings', () => {
     return { recording, writes }
   }
 
-  it.each([
-    ['passed to start()', {}, withPii()],
-    ['returned by the port', { codeResearch: { research: async () => withPii() } }, undefined],
-  ] as [string, Partial<ReqPmConfig>, CodeFindingInit[] | undefined][])(
-    'masks code findings %s before the model and the RunStore',
-    async (_, config, findings) => {
-      const { recording, writes } = writesOf(inMemoryStore())
-      const { agent, model } = setup([intakeOf('synthetic-01'), pm(), noFindings()], {
-        store: recording,
-        ...config,
-      })
-      await agent.start({ feedback: csv().feedback, ...(findings && { codeFindings: findings }) })
-      const sent = JSON.stringify(model.calls.map((c) => c.prompt))
-      for (const text of [sent, JSON.stringify(writes)]) {
-        expect(text).not.toContain(email)
-        expect(text).not.toContain(phone)
-      }
-      expect(model.calls[1]?.prompt).toContain("user.email === '[EMAIL]'")
-      expect(model.calls[1]?.prompt).toContain('[PHONE] に通知する')
-      expect(model.calls[1]?.prompt).toContain('"location": "src/export/csv.ts:12"')
-    },
-  )
+  it('masks code findings before the model and the RunStore', async () => {
+    const { recording, writes } = writesOf(inMemoryStore())
+    const { agent, model } = setup([intakeOf('synthetic-01'), pm(), noFindings()], {
+      store: recording,
+    })
+    await agent.start({ feedback: csv().feedback, codeFindings: withPii() })
+    const sent = JSON.stringify(model.calls.map((c) => c.prompt))
+    for (const text of [sent, JSON.stringify(writes)]) {
+      expect(text).not.toContain(email)
+      expect(text).not.toContain(phone)
+    }
+    expect(model.calls[1]?.prompt).toContain("user.email === '[EMAIL]'")
+    expect(model.calls[1]?.prompt).toContain('[PHONE] に通知する')
+    expect(model.calls[1]?.prompt).toContain('"location": "src/export/csv.ts:12"')
+  })
 
   it('sends code findings as they are with redactor: false', async () => {
     const { agent, model } = setup([intakeOf('synthetic-01'), pm(), noFindings()], {
@@ -244,106 +209,6 @@ describe('start(): the redactor and code findings', () => {
     })
     await agent.start({ feedback: csv().feedback, codeFindings: withPii() })
     expect(model.calls[1]?.prompt).toContain(email)
-  })
-})
-
-describe('start(): the codeResearch port', () => {
-  it('is called after intake when start() has no code findings, and its findings reach the PM', async () => {
-    const { port, research } = researchReturning(async () => codeFindings())
-    const { agent, model } = setup([intakeOf('synthetic-01'), pmCiting(['K1']), noFindings()], {
-      codeResearch: port,
-    })
-    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
-    expect(research).toHaveBeenCalledTimes(1)
-    const [ctx] = research.mock.calls[0] as unknown as [Parameters<CodeResearchPort['research']>[0]]
-    expect(ctx.runId).toBe(result.runId)
-    expect(ctx.triage.facts.map((f) => f.id)).toEqual(['F1', 'F2', 'F3'])
-    expect(ctx).not.toHaveProperty('feedback')
-    expect(model.calls[1]?.prompt).toContain("org.csvEncoding === 'shift_jis'")
-    expect(result.spec.traceability.codeFindingIds).toEqual(['K1'])
-
-    const run = await agent.getRun(result.runId)
-    expect(run.codeFindings?.map((f) => f.id)).toEqual(['K1', 'K2'])
-    const stages = run.events.map((e) => `${e.type}:${String(e.payload.stage ?? '')}`)
-    expect(stages.slice(1, 6)).toEqual([
-      'stage_started:intake',
-      'stage_completed:intake',
-      'stage_started:code_research',
-      'stage_completed:code_research',
-      'stage_started:pm',
-    ])
-    expect(run.events[4]?.payload).toEqual({ stage: 'code_research', findings: 2 })
-  })
-
-  it.each([
-    ['code findings', codeFindings()],
-    ['an empty list', []],
-  ])('is not called when start() has %s', async (_, findings) => {
-    const { port, research } = researchReturning(async () => codeFindings())
-    const { agent } = setup([intakeOf('synthetic-01'), pm(), noFindings()], {
-      codeResearch: port,
-    })
-    await agent.start({ feedback: csv().feedback, codeFindings: findings })
-    expect(research).not.toHaveBeenCalled()
-  })
-
-  it('is not called before the missing_info gate, and is called once after the answer re-runs intake', async () => {
-    const { port, research } = researchReturning(async () => codeFindings())
-    const { agent } = setup(
-      [intakeOf('synthetic-04'), intakeOf('synthetic-01'), pm(), noFindings()],
-      {
-        codeResearch: port,
-        onHumanGate: async () => {
-          expect(research).not.toHaveBeenCalled()
-          return { type: 'answer', text: csv().feedback.text }
-        },
-      },
-    )
-    const result = await agent.start({ feedback: sample('synthetic-04').feedback })
-    expect(result.status).toBe('completed')
-    expect(research).toHaveBeenCalledTimes(1)
-  })
-
-  it.each([
-    [
-      'returns findings that are not valid',
-      async () => [{ id: 'X1' }],
-      'invalid_model_output',
-      'code research returned invalid code findings',
-    ],
-    [
-      'throws model_unavailable',
-      async () => {
-        throw new KurokoError('model_unavailable', 'rate limited')
-      },
-      'model_unavailable',
-      'code research failed: rate limited',
-    ],
-  ])('fails the run when the port %s', async (_, research, reason, detail) => {
-    const { agent, model } = setup([intakeOf('synthetic-01')], {
-      codeResearch: { research } as unknown as CodeResearchPort,
-    })
-    const result = await agent.start({ feedback: csv().feedback })
-    expect(result).toMatchObject({
-      status: 'failed',
-      reason,
-      detail: expect.stringContaining(detail),
-    })
-    expect(model.calls).toHaveLength(1)
-  })
-
-  it('lets any other error of the port reach the caller and leaves the last checkpoint', async () => {
-    const { agent, store } = setup([intakeOf('synthetic-01')], {
-      codeResearch: {
-        research: async () => {
-          throw new Error('git is not available')
-        },
-      },
-    })
-    await expect(agent.start({ feedback: csv().feedback })).rejects.toThrow('git is not available')
-    const [run] = await store.list()
-    expect(run?.status).toBe('drafting')
-    expect(run).not.toHaveProperty('codeFindings')
   })
 })
 
@@ -400,7 +265,7 @@ describe('resume(): code findings', () => {
     })
   })
 
-  it('resumes a run saved before code findings existed without calling the port', async () => {
+  it('resumes a run saved before code findings existed', async () => {
     const store = inMemoryStore()
     const before = await pausedAtGate({ store }, [])
     const started = expectStatus(
@@ -410,13 +275,11 @@ describe('resume(): code findings', () => {
     const saved = await store.load(started.runId)
     expect(saved).not.toHaveProperty('codeFindings')
 
-    const { port, research } = researchReturning(async () => codeFindings())
-    const after = setup([pm(), noFindings()], { store, codeResearch: port })
+    const after = setup([pm(), noFindings()], { store })
     const result = expectStatus(
       await after.agent.resume({ runId: started.runId, gateId: started.gate.id, decision: revise }),
       'completed',
     )
-    expect(research).not.toHaveBeenCalled()
     expect(after.model.calls[0]?.prompt).not.toContain('code_findings')
     expect(result.spec.traceability).not.toHaveProperty('codeFindingIds')
     expect(RunSnapshot.safeParse(await after.agent.getRun(started.runId)).success).toBe(true)

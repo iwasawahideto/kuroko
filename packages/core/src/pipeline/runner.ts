@@ -30,7 +30,6 @@ import { isKurokoError, KurokoError } from '../errors'
 import { validateSpec } from '../lint/validate'
 import type {
   Clock,
-  CodeResearchPort,
   HumanGateContext,
   HumanGateHandler,
   IdGenerator,
@@ -87,7 +86,6 @@ export interface RunnerDeps {
   idGenerator: IdGenerator
   maxHumanGates: number
   gateTimeout?: GateTimeoutConfig
-  codeResearch?: CodeResearchPort
 }
 
 export type HumanGateOutcome =
@@ -495,44 +493,6 @@ export function createRunner(deps: RunnerDeps) {
     return openGate(rec, ctx, candidate, 'awaiting_human', state)
   }
 
-  const researchCode = async (
-    rec: RunRecorder,
-    ctx: RunContext,
-    triage: TriageResult,
-  ): Promise<RunResult | undefined> => {
-    const port = deps.codeResearch
-    if (!port || rec.snapshot.codeFindings !== undefined) return undefined
-    await rec.event('stage_started', { stage: 'code_research' })
-    let returned: unknown
-    try {
-      returned = await port.research({
-        runId: rec.snapshot.id,
-        triage: structuredClone(triage),
-        ...(ctx.signal && { signal: ctx.signal }),
-      })
-    } catch (error) {
-      if (
-        isKurokoError(error) &&
-        (error.code === 'model_unavailable' || error.code === 'invalid_model_output')
-      ) {
-        return rec.fail(error.code, `code research failed: ${error.message}`)
-      }
-      throw error
-    }
-    ctx.signal?.throwIfAborted()
-    const parsed = CodeFindings.safeParse(returned)
-    if (!parsed.success) {
-      return rec.fail(
-        'invalid_model_output',
-        `code research returned invalid code findings:\n${formatIssues(parsed.error.issues)}`,
-      )
-    }
-    const codeFindings = await redactCodeFindings(parsed.data)
-    await rec.update({ codeFindings })
-    await rec.event('stage_completed', { stage: 'code_research', findings: codeFindings.length })
-    return undefined
-  }
-
   const intakeAndDraft = async (rec: RunRecorder, ctx: RunContext, feedback: FeedbackInput) => {
     const attempts = () => rec.snapshot.attempts
     await rec.event('stage_started', { stage: 'intake' })
@@ -564,8 +524,6 @@ export function createRunner(deps: RunnerDeps) {
       return openGate(rec, ctx, intakeGate(intake.triage.unknowns, ctx.language), 'needs_input')
     }
     const triage = intake.triage
-    const researchFailed = await researchCode(rec, ctx, triage)
-    if (researchFailed) return researchFailed
 
     await rec.event('stage_started', { stage: 'pm' })
     const version = (rec.snapshot.specDraft?.version ?? 0) + 1

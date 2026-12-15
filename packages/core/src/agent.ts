@@ -16,7 +16,6 @@ import type { GateTimeoutConfig } from './pipeline/gates'
 import { createRunner } from './pipeline/runner'
 import type {
   Clock,
-  CodeResearchPort,
   HumanGateHandler,
   IdGenerator,
   Logger,
@@ -47,8 +46,6 @@ export interface ReqPmConfig {
   judgeModel?: ModelPort
   /** 1 run あたりに開く人間ゲートの数の上限（既定 3） */
   maxHumanGates?: number
-  /** 既存コードを調べるポート。start() に codeFindings が渡されなかった run でだけ、Intake の後に呼ぶ */
-  codeResearch?: CodeResearchPort
   /** ゲートの回答期限。未指定なら期限なし。blocking なゲートの期限切れは failed（gate_timeout）で、defaultOnTimeout: 'recommended' のときだけ推奨を自動で選ぶ（risk ゲートは選ばない）。non-blocking なゲートは期限切れで推奨を選ぶ */
   gateTimeout?: GateTimeoutConfig
 }
@@ -66,7 +63,7 @@ export interface ResumeInput {
 
 export interface StartInput {
   feedback: FeedbackInputInit
-  /** 既存コードを調べ終わった事実。渡すと codeResearch は呼ばない */
+  /** 既存コードを調べた事実。Redactor を通して run に保存し、PM と Critic の根拠にする */
   codeFindings?: CodeFindingInit[]
   signal?: AbortSignal
 }
@@ -96,7 +93,6 @@ const OPTIONAL_PORTS = {
   clock: ['now'],
   idGenerator: ['next'],
   judgeModel: ['generateObject'],
-  codeResearch: ['research'],
 } as const
 
 function assertValidConfig(config: unknown): asserts config is ReqPmConfig {
@@ -162,7 +158,6 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     ...(redactor && { redactor }),
     ...(config.logger && { logger: config.logger }),
     ...(config.gateTimeout && { gateTimeout: config.gateTimeout }),
-    ...(config.codeResearch && { codeResearch: config.codeResearch }),
   })
   return {
     start: (input) => runner.start(input),
