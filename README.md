@@ -74,6 +74,7 @@ flowchart TB
     R[Rubric]
     G[HumanGateHandler]
     X[Exporter]
+    T[TicketSearch（任意）]
     P[Redactor / Logger / Clock]
   end
 
@@ -83,6 +84,7 @@ flowchart TB
   S -.-> HG & FN
   R -.-> EV
   G -.-> HG
+  T -.-> PM
   P -.-> IN
 ```
 
@@ -207,6 +209,8 @@ if (run.status === 'awaiting_human') {
 
 Spec が決めるのは見え方（誰に・どの場面で・何がどう見えるか）だけで、作り方はエンジニアに任せる。PM は作り方を書かず、優先順位ルールは起こりそうな衝突だけ（1件以上）、制約・影響範囲・テスト計画は根拠があるときだけ書く。Critic はエンジニアの目でも見て、作り方まで決めたところを指摘する。見え方は変わるがもっと小さく作れる案は、起票者への確認の「ほかの案」に回す（[ADR-0008](docs/adr/0008-lighter-spec.md)）。
 
+関連チケットは任意のポート（`TicketSearchPort`）で探す。Intake の後に1回だけ呼び、原文は渡さず、失敗しても run は止めない。PM は重複・関連のチケットを `relatedTickets` に載せる。チケットかコードの事実から仕様を作らずに片付く（重複・進行中・設定やヘルプで足りる）と見立てたときは、Critic の前に推奨のない確認のゲートを開き、人が「片付ける」を選んだときだけ run を `cancelled` + `resolution` で終える（自動では終えない）。記事・ヘルプ・運用などプロダクトの外の作業は、完了条件に入れずに担当の分かれ（`handoffs`）として出す（[ADR-0009](docs/adr/0009-intake-triage.md)）。
+
 ### 5.2 CLI（別パッケージ）
 
 ```bash
@@ -244,6 +248,7 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 - HTTP サーバ、Hono/Next.js、Prisma、Redis、GitHub クライアントを**コアに入れない**
 - CLI は別パッケージ（`packages/cli`）として、コアの公開 API だけを使う
 - DB スキーマは `RunStore` の実装側の関心事。コアは `RunSnapshot` の型だけを知る
+- 関連チケットの検索は `TicketSearchPort`（任意）。Jira / Linear / GitHub などのチケットの置き場所はアダプタ側で差し替える
 - 出力の Issue 起票も `SpecExporter` ポート。GitHub / Jira / Notion は `packages/adapters/*` で後付けする（現在のコアは `exporter` を自分からは呼ばず、利用側が確定後に呼ぶ）
 
 ### 5.5 配布設計
@@ -332,7 +337,7 @@ kuroko/
 | [docs/package.md](docs/package.md) | モノレポ構成、`exports` / ESM・CJS / d.ts、ビルド、semver、公開範囲と供給網 |
 | [docs/roadmap.md](docs/roadmap.md) | Phase 0〜3 のスケジュール、各フェーズの完了条件、実装エージェントへの引き渡しルール |
 | [docs/release.md](docs/release.md) | リリース手順（版の決め方・タグ・publish 順・ドライラン・ロールバック）、公開範囲の判断、`1.0.0` を切らない理由と条件 |
-| [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成、スキーマの版、禁止事項、コードの事実） |
+| [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成、スキーマの版、禁止事項、コードの事実、関連チケットと担当の分かれ） |
 | [docs/code-research.md](docs/code-research.md) | 既存コードを調べて事実（`CodeFinding`）を書く手順（読む順番・毎回見る観点・JSON の例） |
 | [SECURITY.md](SECURITY.md) | 脆弱性の報告方法・対象バージョン・対応と開示の方針・データの扱い |
 | [packages/core/README.md](packages/core/README.md) | `@kuroko/core` の使い方と API 一覧（公開シンボル全件） |
