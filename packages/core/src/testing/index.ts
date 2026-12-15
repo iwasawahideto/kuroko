@@ -1,4 +1,4 @@
-import { approveNeedsHuman } from '../pipeline/gates'
+import { approveNeedsHuman, isRequesterGate } from '../pipeline/gates'
 import type {
   GenerateObjectArgs,
   GenerateObjectResult,
@@ -54,11 +54,11 @@ export function createFakeModel(
   }
 }
 
-/** 推奨の選択肢を選ぶテスト用のハンドラ。risk ゲート・推奨のないゲート（missing_info・方針の分岐など）・推測の前提の確認が要る approve は選ばずに undefined を返し、run は awaiting_human で止まる */
+/** 推奨の選択肢を選ぶテスト用のハンドラ。risk ゲート・起票者への確認のゲート・推奨のないゲート（missing_info・方針の分岐など）・推測の前提の確認が要る approve は選ばずに undefined を返し、run は awaiting_human で止まる */
 export function autoApprove(options: { decidedBy?: string } = {}): HumanGateHandler {
   const decidedBy = options.decidedBy ?? 'autoApprove'
   return async (gate, ctx) => {
-    if (gate.kind === 'risk') return undefined
+    if (gate.kind === 'risk' || isRequesterGate(gate)) return undefined
     const recommended = gate.options.find((option) => option.recommended)
     if (!recommended || approveNeedsHuman(recommended, ctx.draft)) return undefined
     return { type: 'choose', optionId: recommended.id, decidedBy }

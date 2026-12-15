@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatSpecJson, formatSpecMarkdown, type Spec } from '../../src'
-import { spec } from '../fixtures'
+import { requesterSpec, spec } from '../fixtures'
 
 const reversed = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(reversed)
@@ -238,6 +238,20 @@ describe('formatSpecMarkdown', () => {
       "| DT-1 | K1 = 'owner' 以外 (any value of K2, K3; reason: 契約画面に 来られない) |",
     )
     expect(en).toContain('- Decision table rows: DT-2, DT-1\n')
+  })
+
+  it('shows the question, the effort and the alternatives of a provisional answer under it', () => {
+    const ja = formatSpecMarkdown(requesterSpec())
+    expect(ja).toContain(`## 前提
+
+- **A2** 文字コードを指定済みの組織の書き出しは今のままにする（推測 / 外れた場合のリスク: 中 / 要確認 / コードの事実: K1）
+  - 問い: 文字コードを指定済みの組織の書き出しも変えますか？
+  - 作る重さ: 今の書き出しのまま。作り足しはない
+  - ほかの案: 文字コードを指定済みの組織も Excel で開ける形に変える（作る重さ: 文字コードの設定を変えるので、同じ設定を使う取り込みにも効く / コードの事実: K1）
+`)
+    expect(formatSpecMarkdown(requesterSpec(), { language: 'en' })).toContain(
+      '  - Alternative: 文字コードを指定済みの組織も Excel で開ける形に変える (Effort: 文字コードの設定を変えるので、同じ設定を使う取り込みにも効く, Code findings: K1)\n',
+    )
   })
 
   it('escapes < in the text the model wrote so that it is not read as HTML', () => {

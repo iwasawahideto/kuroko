@@ -156,3 +156,72 @@ export const parseEditPatch = (
   if (errors.length > 0) throw invalidEdit(gateId, `\n${formatIssues(errors)}`)
   return draft.data
 }
+
+const ITEM_LISTS = [
+  'goals',
+  'decisionTable',
+  'scenarios',
+  'acceptanceCriteria',
+  'outOfScope',
+  'constraints',
+  'prohibitions',
+  'priorityRules',
+  'assumptions',
+  'openQuestions',
+  'risks',
+] as const
+
+const DERIVED_FIELDS = new Set(['schemaVersion', 'specId', 'version', 'traceability', 'provenance'])
+
+const itemsById = (draft: SpecDraft): Map<string, { id: string; value: string }> =>
+  new Map([
+    ...ITEM_LISTS.flatMap((key) =>
+      (draft[key] ?? []).map((item): [string, { id: string; value: string }] => [
+        item.id,
+        { id: item.id, value: JSON.stringify(canonical(item)) },
+      ]),
+    ),
+    ...draft.testPlan.map((item, i): [string, { id: string; value: string }] => [
+      `testPlan:${item.criterionId}:${i}`,
+      { id: item.criterionId, value: JSON.stringify(canonical(item)) },
+    ]),
+  ])
+
+const otherFields = (draft: SpecDraft): string => {
+  const listed = new Set<string>([...ITEM_LISTS, 'testPlan'])
+  return JSON.stringify(
+    canonical(
+      Object.fromEntries(
+        Object.entries(draft).filter(([key]) => !listed.has(key) && !DERIVED_FIELDS.has(key)),
+      ),
+    ),
+  )
+}
+
+const changedItemIds = (before: SpecDraft, after: SpecDraft): string[] => {
+  const old = itemsById(before)
+  const now = itemsById(after)
+  const ids = [
+    ...[...now]
+      .filter(([key, item]) => old.get(key)?.value !== item.value)
+      .map(([, item]) => item.id),
+    ...[...old].filter(([key]) => !now.has(key)).map(([, item]) => item.id),
+  ]
+  return [...new Set(ids)]
+}
+
+export const focusIds = (before: SpecDraft, after: SpecDraft): string[] | undefined => {
+  if (otherFields(before) !== otherFields(after)) return undefined
+  const changed = new Set(changedItemIds(before, after))
+  const referencing = [...after.acceptanceCriteria, ...(after.scenarios ?? [])]
+  const rows = new Set([
+    ...changed,
+    ...referencing
+      .filter((item) => changed.has(item.id))
+      .flatMap((item) => item.decisionRowIds ?? []),
+  ])
+  const related = referencing
+    .filter((item) => (item.decisionRowIds ?? []).some((id) => rows.has(id)))
+    .map((item) => item.id)
+  return [...new Set([...changed, ...rows, ...related])]
+}

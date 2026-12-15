@@ -48,3 +48,14 @@ export const createFakeClock = (
     },
   }
 }
+
+const CODE_WORDS: readonly RegExp[] = [
+  /\b(?:K|F|G|A|Q|R|C|U|AC|DT|SC|PH|PR|OOS|CR)-?\d{1,4}\b/g,
+  /[\w./-]{1,200}\.[A-Za-z]{1,5}:\d{1,6}/g,
+  /\b[a-z]{1,40}[A-Z][A-Za-z]{0,40}\b/g,
+  /\b[A-Za-z]{1,40}_[A-Za-z_]{1,40}\b/g,
+  /`/g,
+]
+
+export const codeWordsIn = (text: string): string[] =>
+  CODE_WORDS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[0]))

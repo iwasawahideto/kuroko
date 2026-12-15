@@ -20,7 +20,7 @@ import {
   TRIAGE_TAG,
 } from '../boundary'
 
-export const PM_PROMPT_VERSION = 'pm-v3'
+export const PM_PROMPT_VERSION = 'pm-v4'
 export const PM_TEMPERATURE = 0
 export const PM_MAX_OUTPUT_TOKENS = 8_192
 export const PM_MAX_SHORT_TEXT_LENGTH = 200
@@ -78,7 +78,10 @@ const PM_CODE_FINDING_RULES = `Rules for the code findings:
 7. When one value of a code finding makes the others irrelevant (for example, people who cannot reach the screen at all), you may fold all combinations under that value into one row: put that condition in conditions and its code finding id in precondition, list in covers the code findings whose values no longer matter, and say why in foldedReason. You may fold combinations that cannot happen in the same way; say why they cannot happen in foldedReason, and write in current that they do not happen. Fold only when no other row tells those combinations apart. Every relevant code finding appears in every row, either in conditions or in covers.
 8. Put in decisionRowIds of the acceptance criteria the rows they check. Every row that changes needs an acceptance criterion, and at least one unchanged row closest to the request needs one too.
 9. Write scenarios for the person who made the request, built from the decision table: who, in which situation, what they see now, and what they will see after the change (omit after when nothing changes for them). Include every row that changes, and only one or two unchanged rows closest to the request; aim for about 10 scenarios at most. Use the requester's words and never code words such as variable names, paths, code values or status codes. List in decisionRowIds the rows each scenario comes from. When a scenario and the decision table disagree, the decision table is right.
-10. Use the ids DT-1, ... for decisionTable and SC-1, ... for scenarios.`
+10. Use the ids DT-1, ... for decisionTable and SC-1, ... for scenarios.
+11. When the request leaves open a choice about what people will see that the requester (the business person who made the request) should make, and the work can go ahead with one of the answers, do not leave it as a blocking open question. Fill it with the answer that solves the problem with the least building (an answer that adds no condition or branch, or removes one, comes before one that adds more), write the whole spec, including the decision table and the scenarios, as if that answer holds, and record it as a provisional answer: an assumption whose statement is that answer, with source "inferred", needsConfirmation true, and proposal. In proposal, question is the choice the requester makes, effort is how heavy the answer in statement is to build, and alternatives lists the other answers, each with its own statement and effort. Write at most 3 provisional answers, the one that changes what people see the most first. Keep blocking open questions for facts that only the customer can give.
+12. Write effort as one short line in business words, such as "only adds one thing to the current screen" or "also changes what other screens show". Base it only on the code findings: alsoUsedAt lists the other places that use the same condition, so an answer that changes that condition changes them too, and an answer that changes no condition changes no other place. Put the ids of the code findings that the effort rests on in codeFindingIds (the assumption's for the answer in statement, each alternative's for that alternative). Never guess days, people or sizes.
+13. The requester reads the question, the answers and the efforts of provisional answers. Write them in the requester's words, never in code words, the same as the scenarios. Every other inferred assumption that needs confirmation stops the spec from going to the requester, so write an inferred assumption only for what the requester cannot answer.`
 
 export type PmDecision = DecisionRecord & { question?: string; optionLabel?: string }
 

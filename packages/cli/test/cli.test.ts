@@ -20,6 +20,7 @@ import {
   noFindings,
   opensDecisionGate,
   opensDefaultAssumptionGate,
+  opensRequesterGate,
   pmResponse,
   revises,
   riskFeedback,
@@ -769,6 +770,105 @@ describe('kuroko spec: human gates', () => {
       optionId: 'approve',
       decidedBy: 'kuroko-cli',
     })
+  })
+})
+
+describe('kuroko spec: the requester gate', () => {
+  const w = workspace()
+  w.file('feedback.md', csvFeedback)
+  w.file(
+    'findings.json',
+    JSON.stringify([
+      {
+        id: 'K1',
+        condition: "encoding === 'shift_jis' なら Shift_JIS で書き出す",
+        values: [{ value: 'shift_jis', result: 'Shift_JIS で書き出す' }],
+        location: 'src/export/csv.ts:42',
+        history: { intent: null },
+      },
+    ]),
+  )
+  const spec = (store: string, model: string) => [
+    'spec',
+    '--in',
+    'feedback.md',
+    '--code-findings',
+    'findings.json',
+    '--format',
+    'json',
+    '--store',
+    store,
+    '--model',
+    model,
+  ]
+
+  it('shows the text to send to the requester and finalizes on OK', () => {
+    const result = w.kuroko(
+      [...spec('store-requester', w.model([...opensRequesterGate(), judge()])), '--interactive'],
+      { input: '1\n' },
+    )
+    expect(result.status).toBe(0)
+    for (const part of [
+      '? 起票者への確認（場面ごとの見え方と決めてほしいこと） [decision]',
+      `起票者に送る文面（区切り線の間をそのまま貼ってください）:\n${'-'.repeat(40)}\n## 場面ごとの見え方\n`,
+      '\n| 1 | 経理担当 | CSV を書き出す | 今と同じ | 変えない |\n',
+      '\n1. 文字コードを指定済みの組織の書き出しも変えますか？\n',
+      `\n推す案でよければ OK とだけ返してください。違う場面があれば行の番号で教えてください。\n${'-'.repeat(40)}\n行の番号と見え方の ID（操作者向け）: 1 = SC-1\n`,
+      '質問: 起票者の返事はどちらですか？（行の番号は場面ごとの見え方の並び順で、1 は最初の見え方）',
+      '1) 推す案のまま OK — ',
+      '2) 行の番号で直す — ',
+      '✔ 決定: 1) 推す案のまま OK',
+    ]) {
+      expect(result.stderr).toContain(part)
+    }
+    expect(JSON.parse(result.stdout).assumptions[0]).toMatchObject({
+      source: 'stated_by_stakeholder',
+      needsConfirmation: false,
+    })
+  })
+
+  it('asks for the corrected rows when "行の番号で直す" is chosen and sends them as the comment', () => {
+    const result = w.kuroko(
+      [
+        ...spec(
+          'store-requester-rows',
+          w.model([...opensRequesterGate(), ...completesWithDecisionTable().slice(1)]),
+        ),
+        '--interactive',
+      ],
+      { input: '2\n\n2\n1 行目も UTF-8 にしてほしい\n' },
+    )
+    expect(result.status).toBe(0)
+    expect(result.stderr).toContain('直し方が空です。もう一度選んでください')
+    expect(w.runs('store-requester-rows')[0]?.decisions[0]?.decision).toMatchObject({
+      type: 'choose',
+      optionId: 'revise_rows',
+      comment: '1 行目も UTF-8 にしてほしい',
+    })
+  })
+
+  it('never picks the reply for the requester with --yes-recommended', () => {
+    const result = w.kuroko([
+      ...spec('store-requester-yes', w.model(opensRequesterGate())),
+      '--yes-recommended',
+      '--non-interactive',
+    ])
+    expect(result.status).toBe(3)
+    expect(result.stderr).toContain('起票者への確認のゲート、推奨のないゲート')
+    expect(w.runs('store-requester-yes')[0]?.decisions).toEqual([])
+  })
+
+  it('prints the text and how to send corrected rows when it stops at the gate', () => {
+    const result = w.kuroko([
+      ...spec('store-requester-stop', w.model(opensRequesterGate())),
+      '--non-interactive',
+    ])
+    expect(result.status).toBe(3)
+    expect(result.stderr).toContain(
+      `起票者に送る文面（区切り線の間をそのまま貼ってください）:\n${'-'.repeat(40)}\n## 場面ごとの見え方\n`,
+    )
+    expect(result.stderr).toContain('行の番号と見え方の ID（操作者向け）: 1 = SC-1')
+    expect(result.stderr).toContain('{"type":"edit","patch":"<草案の JSON>"}')
   })
 })
 

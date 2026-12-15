@@ -1,6 +1,14 @@
 import { closeSync, createReadStream, openSync, type ReadStream } from 'node:fs'
 import { createInterface } from 'node:readline/promises'
-import type { HumanDecisionInit, HumanGate, HumanGateHandler, RunSnapshot } from '@kuroko/core'
+import {
+  formatRequesterConfirmation,
+  type HumanDecisionInit,
+  type HumanGate,
+  type HumanGateHandler,
+  isRequesterGate,
+  REVISE_ROWS_OPTION_ID,
+  type RunSnapshot,
+} from '@kuroko/core'
 import { autoApprove } from '@kuroko/core/testing'
 import { CliError, type Io } from './io'
 import type { Ui } from './output'
@@ -86,6 +94,23 @@ function evidenceLines(gate: HumanGate, run: RunSnapshot | undefined): string[] 
   })
 }
 
+const RULE = '-'.repeat(40)
+
+export function requesterConfirmation(
+  gate: HumanGate,
+  run: RunSnapshot | undefined,
+): string[] | undefined {
+  if (!isRequesterGate(gate) || !run?.specDraft) return undefined
+  const rows = (run.specDraft.scenarios ?? []).map((scenario, i) => `${i + 1} = ${scenario.id}`)
+  return [
+    '起票者に送る文面（区切り線の間をそのまま貼ってください）:',
+    RULE,
+    formatRequesterConfirmation(run.specDraft).trimEnd(),
+    RULE,
+    ...(rows.length > 0 ? [`行の番号と見え方の ID（操作者向け）: ${rows.join('、')}`] : []),
+  ]
+}
+
 function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void {
   const kind = gate.blocking ? gate.kind : `${gate.kind}, non-blocking`
   ui.line()
@@ -93,6 +118,11 @@ function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void
     `${ui.style('?', 'cyan', 'bold')} ${ui.style(gate.title, 'bold')} ${ui.style(`[${kind}]`, 'dim')}`,
   )
   ui.line(indent(gate.contextSummary))
+  const confirmation = requesterConfirmation(gate, run)
+  if (confirmation) {
+    ui.line()
+    for (const line of confirmation) ui.line(line)
+  }
   ui.line()
   ui.line(indent(`質問: ${gate.question}`))
   const evidence = evidenceLines(gate, run)
@@ -138,6 +168,24 @@ async function askHuman(
       return { type: 'answer', text: text.trim(), decidedBy: DECIDED_BY_HUMAN }
     }
     const option = /^\d+$/.test(answer) ? gate.options[Number(answer) - 1] : undefined
+    if (option?.id === REVISE_ROWS_OPTION_ID) {
+      const comment = await reader.read('起票者が直した行と直し方: ')
+      if (comment === undefined) {
+        ui.warn('入力が終わったため保留します')
+        return undefined
+      }
+      if (comment.trim() === '') {
+        ui.warn('直し方が空です。もう一度選んでください')
+        continue
+      }
+      ui.ok(`決定: ${answer}) ${option.label}`)
+      return {
+        type: 'choose',
+        optionId: option.id,
+        comment: comment.trim(),
+        decidedBy: DECIDED_BY_HUMAN,
+      }
+    }
     if (option) {
       ui.ok(`決定: ${answer}) ${option.label}`)
       return { type: 'choose', optionId: option.id, decidedBy: DECIDED_BY_HUMAN }
@@ -158,7 +206,7 @@ export function createGateHandler(options: GateUiOptions): HumanGateHandler {
       }
       if (yesRecommended) {
         ui.warn(
-          `このゲートは --yes-recommended の対象外です（risk ゲート、推奨のないゲート、確認が要る推測の前提を承認するゲートは自動で選びません）。人間の判断が必要です: ${gate.title} [${gate.kind}]`,
+          `このゲートは --yes-recommended の対象外です（risk ゲート、起票者への確認のゲート、推奨のないゲート、確認が要る推測の前提を承認するゲートは自動で選びません）。人間の判断が必要です: ${gate.title} [${gate.kind}]`,
         )
       }
     }

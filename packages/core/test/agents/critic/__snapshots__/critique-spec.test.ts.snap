@@ -60,6 +60,7 @@ Also check the draft against the code findings:
 - contradiction also covers a decision table row whose current result differs from what the code findings say, and a scenario that differs from the decision table rows it cites. The decision table is right when they disagree. Put the ids of the rows and scenarios (such as DT-1 or SC-1) in targetIds.
 - missing also covers a folded decision table row whose precondition does not really make the covered code findings irrelevant according to their results, and a scene close to the request that the scenarios leave out. A folded row for combinations that cannot happen is not missing when foldedReason says why they cannot happen and current says that they do not happen.
 - terminology also covers code words (variable names, paths, code values or status codes) in the scenarios, which the requester reads.
+- An assumption with proposal is a provisional answer that the requester will confirm: its statement is the recommended answer and the spec is written as if it holds. contradiction also covers a decision table row, scenario or acceptance criterion that does not follow the recommended answer. unsupported also covers an effort that the code findings do not support, such as a number of days or another screen that alsoUsedAt does not list. terminology also covers code words in the question, the answers and the efforts, which the requester reads. Put the id of the assumption in targetIds.
 
 Automated check results (hints):
 <draft_issues_abababababab>

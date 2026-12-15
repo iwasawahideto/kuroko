@@ -9,7 +9,7 @@ import {
   Spec,
   SpecDraft,
 } from '../../src'
-import { spec } from '../fixtures'
+import { provisionalAnswer, spec } from '../fixtures'
 import { expectInvalid, expectValid } from '../helpers'
 
 const ac = () => spec().acceptanceCriteria[0]
@@ -77,6 +77,26 @@ describe('Assumption', () => {
 
   it('rejects an inferred high-risk assumption without needsConfirmation', () => {
     expectInvalid(Assumption, { ...base, needsConfirmation: false }, ['needsConfirmation'])
+  })
+
+  it('accepts a provisional answer with one to three alternatives', () => {
+    const answer = provisionalAnswer()
+    const alternative = answer.proposal?.alternatives[0]
+    expectValid(Assumption, answer)
+    expectInvalid(Assumption, { ...answer, proposal: { ...answer.proposal, alternatives: [] } }, [
+      'proposal',
+      'alternatives',
+    ])
+    expectInvalid(
+      Assumption,
+      { ...answer, proposal: { ...answer.proposal, alternatives: Array(4).fill(alternative) } },
+      ['proposal', 'alternatives'],
+    )
+    expectInvalid(
+      Assumption,
+      { ...answer, proposal: { question: 'q', alternatives: [alternative] } },
+      ['proposal', 'effort'],
+    )
   })
 })
 

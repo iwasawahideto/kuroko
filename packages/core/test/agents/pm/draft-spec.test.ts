@@ -9,7 +9,7 @@ import {
 } from '../../../src/agents/pm/prompts'
 import { PmModelOutput } from '../../../src/agents/pm/schema'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
-import { codeFindings, triageResult } from '../../fixtures'
+import { codeFindings, provisionalAnswer, requesterSpec, triageResult } from '../../fixtures'
 import { createFakeClock, createFakeLogger } from '../../helpers'
 import { pmInput, pmOutput } from './fixtures'
 
@@ -327,6 +327,56 @@ describe('draftSpec: checks after generation', () => {
     ])
     const { outcome } = await run([tabled('BOM 付きの UTF-8 で書き出す', '経理担当者')], input)
     if (outcome.kind !== 'drafted') throw new Error(outcome.kind)
+    expect(outcome.draft.traceability.codeFindingIds).toEqual(['K1'])
+  })
+
+  it('checks the texts of provisional answers, and traces the code findings their efforts rest on', async () => {
+    const { decisionTable, scenarios } = requesterSpec()
+    const answer = provisionalAnswer()
+    const proposal = answer.proposal
+    if (!proposal) throw new Error('fixture')
+    const provisional = (effort: string, question: string, alternativeIds: string[]) =>
+      respond({
+        decisionTable,
+        scenarios,
+        acceptanceCriteria: [{ ...ac, decisionRowIds: ['DT-2', 'DT-1'] }],
+        assumptions: [
+          {
+            ...answer,
+            codeFindingIds: [],
+            proposal: {
+              ...proposal,
+              question,
+              effort,
+              alternatives: proposal.alternatives.map((alt) => ({
+                ...alt,
+                codeFindingIds: alternativeIds,
+              })),
+            },
+          },
+        ],
+      })
+    const input = { ...pmInput(), codeFindings: codeFindings() }
+    const bad = provisional('5日で作れる', `7日以内に${'あ'.repeat(PM_MAX_SHORT_TEXT_LENGTH)}`, [
+      'K9',
+    ])
+    const rejected = await run([bad, bad], input)
+    if (rejected.outcome.kind !== 'rejected') throw new Error(rejected.outcome.kind)
+    expect(rejected.outcome.issues.map((i) => [i.code, i.path])).toEqual([
+      [
+        'CODE_FINDING_UNKNOWN',
+        ['assumptions', 0, 'proposal', 'alternatives', 0, 'codeFindingIds', 0],
+      ],
+      ['TEXT_TOO_LONG', ['assumptions', 0, 'proposal', 'question']],
+      ['NUMBER_UNSOURCED', ['assumptions', 0, 'proposal', 'question']],
+      ['NUMBER_UNSOURCED', ['assumptions', 0, 'proposal', 'effort']],
+    ])
+    const { outcome } = await run(
+      [provisional('今の書き出しのまま', '変えますか？', ['K1'])],
+      input,
+    )
+    if (outcome.kind !== 'drafted') throw new Error(outcome.kind)
+    expect(outcome.draft.assumptions[0]?.proposal?.alternatives[0]?.codeFindingIds).toEqual(['K1'])
     expect(outcome.draft.traceability.codeFindingIds).toEqual(['K1'])
   })
 

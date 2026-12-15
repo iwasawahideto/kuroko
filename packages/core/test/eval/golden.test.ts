@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { SpecDraft } from '../../src'
+import { formatRequesterConfirmation, isRequesterGate, SpecDraft } from '../../src'
 import { checkSpec, parseGoldenDataset } from '../../src/eval'
+import { reviewGate } from '../../src/pipeline/gates'
+import { triageResult } from '../fixtures'
+import { codeWordsIn } from '../helpers'
 import { goldenFiles } from './helpers'
 
 const line = (overrides: Record<string, unknown> = {}) =>
@@ -125,7 +128,10 @@ describe('test/golden', () => {
         record.id,
       ).toBe(true)
       expect(
-        ideal.openQuestions.some((q) => q.blocking && (q.codeFindingIds ?? []).length > 0),
+        [
+          ...ideal.openQuestions.filter((q) => q.blocking),
+          ...ideal.assumptions.filter((a) => a.needsConfirmation && a.proposal),
+        ].some((item) => (item.codeFindingIds ?? []).length > 0),
         record.id,
       ).toBe(true)
       const options = {
@@ -179,6 +185,24 @@ describe('test/golden', () => {
         ).toContain('DECISION_COMBINATION_MISSING')
       }
     }
+  })
+
+  it('settles the split point of gd-012 with the requester in one round trip, in words without code', () => {
+    const { records } = parseGoldenDataset(goldenFiles)
+    const ideal = SpecDraft.parse(records.find((r) => r.id === 'gd-012')?.idealSpec)
+    expect(ideal.openQuestions.filter((q) => q.blocking)).toEqual([])
+    const candidate = reviewGate({
+      draft: ideal,
+      triage: triageResult(),
+      critique: { schemaVersion: '1', findings: [] },
+      language: 'ja',
+      hasCodeFindings: true,
+    })
+    expect(candidate && isRequesterGate(candidate)).toBe(true)
+    expect(candidate?.kind).toBe('risk')
+    const text = formatRequesterConfirmation(ideal)
+    expect(codeWordsIn(text)).toEqual([])
+    expect(text).toContain('プランが始まる前の契約でも「プランを変更」ボタンを出しますか？')
   })
 
   it('reads the ideal specs without code findings, which have no decision table, as before', () => {

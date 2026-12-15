@@ -72,6 +72,47 @@ describe('critiqueSpec', () => {
     expect(logger.entries.at(-1)).toMatchObject({ fields: { high: 1, medium: 0, low: 1 } })
   })
 
+  it('keeps only the findings on the items the requester corrected when asked to focus', async () => {
+    const model = createFakeModel([
+      {
+        object: {
+          findings: [
+            {
+              id: 'x',
+              aspect: 'contradiction',
+              severity: 'high',
+              message: 'a',
+              targetIds: ['AC-1'],
+            },
+            {
+              id: 'x',
+              aspect: 'missing',
+              severity: 'medium',
+              message: 'b',
+              targetIds: ['SC-2', 'AC-1'],
+            },
+            { id: 'x', aspect: 'terminology', severity: 'low', message: 'c' },
+          ],
+        },
+      },
+    ])
+    const outcome = await critiqueSpec(
+      { ...input(), codeFindings: codeFindings(), focusIds: ['SC-2', 'DT-1'] },
+      { model },
+    )
+    if (outcome.kind !== 'reviewed') throw new Error(outcome.kind)
+    expect(outcome.report.findings.map((f) => [f.id, f.message])).toEqual([
+      ['CR1', 'b'],
+      ['CR2', 'c'],
+    ])
+    expect(outcome.meta.outsideFocus).toBe(1)
+    const tag = `changed_items_${'ab'.repeat(6)}`
+    expect(model.calls[0]?.prompt).toContain(
+      `corrected only the items below; they confirmed the rest.`,
+    )
+    expect(model.calls[0]?.prompt).toContain(`<${tag}>\n[\n  "SC-2",\n  "DT-1"\n]\n</${tag}>`)
+  })
+
   it('accepts an empty report', async () => {
     const { outcome } = await run([{ object: { findings: [] } }])
     expect(outcome).toMatchObject({
@@ -124,7 +165,7 @@ describe('critiqueSpec', () => {
 
 describe('critic prompts', () => {
   it('pins the prompt version, the system prompt and the user prompt', () => {
-    expect(CRITIC_PROMPT_VERSION).toBe('critic-v3')
+    expect(CRITIC_PROMPT_VERSION).toBe('critic-v4')
     expect(CRITIC_SYSTEM_PROMPT).toMatchSnapshot()
     const prompt = buildCriticPrompt(input())
     expect(prompt).toMatchSnapshot()
@@ -134,6 +175,14 @@ describe('critic prompts', () => {
   it('pins the code findings and their checks', () => {
     const prompt = buildCriticPrompt({ ...input(), codeFindings: codeFindings() })
     expect(prompt.slice(prompt.indexOf('The engineering team'))).toMatchSnapshot()
+  })
+
+  it('adds no focus to the prompt unless the requester corrected something', () => {
+    const prompt = buildCriticPrompt({ ...input(), codeFindings: codeFindings() })
+    expect(buildCriticPrompt({ ...input(), codeFindings: codeFindings(), focusIds: [] })).toBe(
+      prompt,
+    )
+    expect(prompt).not.toContain('changed_items')
   })
 
   it('says "none" when there are no automated hints', () => {

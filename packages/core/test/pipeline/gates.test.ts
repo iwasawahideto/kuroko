@@ -10,11 +10,14 @@ import {
   intakeGate,
   isGateBudgetExceeded,
   isPastDeadline,
+  isRequesterGate,
   resolveUnknowns,
   reviewGate,
   withTimeout,
 } from '../../src/pipeline/gates'
-import { spec, triageResult } from '../fixtures'
+import { autoApprove } from '../../src/testing'
+import { provisionalAnswer, requesterSpec, spec, triageResult } from '../fixtures'
+import { codeWordsIn } from '../helpers'
 
 const draft = (patch: Partial<SpecDraft> = {}): SpecDraft => {
   const { provenance: _provenance, ...rest } = spec()
@@ -590,6 +593,178 @@ describe('reviewGate: the stop conditions of §7.1', () => {
   })
 })
 
+describe('reviewGate: the requester gate', () => {
+  const requesterDraft = (patch: Partial<SpecDraft> = {}): SpecDraft => {
+    const { provenance: _provenance, ...rest } = requesterSpec()
+    return { ...rest, ...patch }
+  }
+  const open = (d: SpecDraft, patch: { critique?: CritiqueReport; confidence?: number } = {}) =>
+    reviewGate({
+      draft: d,
+      triage: triage(patch.confidence === undefined ? {} : { confidence: patch.confidence }),
+      critique: patch.critique ?? critique(),
+      language: 'ja',
+      hasCodeFindings: true,
+    })
+
+  it('asks the requester to take the provisional answers or correct rows, recommending OK', () => {
+    const candidate = open(requesterDraft())
+    expect(gate(candidate)).toEqual({
+      schemaVersion: '1',
+      id: 'g',
+      runId: 'r',
+      kind: 'decision',
+      blocking: true,
+      title: '起票者への確認（場面ごとの見え方と決めてほしいこと）',
+      contextSummary:
+        '仕様の分かれ目が 1 件あり、一番小さく作れる案を推す案（仮）にして草案を書いた。確認の文面を起票者に送り、返事を選んでください',
+      question:
+        '起票者の返事はどちらですか？（行の番号は場面ごとの見え方の並び順で、1 は最初の見え方）',
+      options: [
+        {
+          id: 'approve',
+          label: '推す案のまま OK',
+          consequences: '推す案を起票者の決定として仕様に入れ、確定する',
+          recommended: true,
+        },
+        {
+          id: 'revise_rows',
+          label: '行の番号で直す',
+          consequences:
+            '直した草案を送ると、直した行だけをもう一度確かめ、ほかは推す案で決まる。直し方を添えて選ぶと、草案を作り直してもう一度確かめる',
+          recommended: false,
+        },
+      ],
+      evidence: ['F1', 'F2'],
+    })
+    expect(isRequesterGate(gate(candidate))).toBe(true)
+    expect(isRequesterGate(gate(open(draft({ assumptions: spec().assumptions }))))).toBe(false)
+  })
+
+  it.each(['ja', 'en'] as const)('shows no code words on the gate in %s', (language) => {
+    const candidate = reviewGate({
+      draft: requesterDraft({ title: 'payment' }),
+      triage: triage(),
+      critique: critique(),
+      language,
+      hasCodeFindings: true,
+    })
+    if (!candidate) throw new Error('no gate')
+    const { evidence: _evidence, ...shown } = candidate
+    expect(
+      codeWordsIn(JSON.stringify(shown.options.map((o) => [o.label, o.consequences]))),
+    ).toEqual([])
+    expect(codeWordsIn([shown.title, shown.contextSummary, shown.question].join('\n'))).toEqual([])
+  })
+
+  it('becomes a risk gate, never decided automatically, when the change touches billing or auth', () => {
+    const candidate = open(requesterDraft({ title: '請求の権限がある人にボタンを出す' }))
+    expect(gate(candidate)).toMatchObject({
+      kind: 'risk',
+      title: '起票者への確認（場面ごとの見え方と決めてほしいこと）',
+    })
+    expect(candidate?.contextSummary).toContain(
+      '課金・認証・個人情報・不可逆操作に関わる語（請求、権限）を含む',
+    )
+    expect(
+      withTimeout(candidate as GateCandidate, new Date(0), {
+        afterMs: 1,
+        defaultOnTimeout: 'recommended',
+      }).defaultOnTimeout,
+    ).toBeUndefined()
+  })
+
+  it('is never decided automatically, even when no inferred assumption is left to confirm', async () => {
+    const candidate = gate(open(requesterDraft()))
+    const confirmed = approveDraft(requesterDraft(), { auto: false })
+    expect(
+      withTimeout(
+        candidate,
+        new Date(0),
+        { afterMs: 1, defaultOnTimeout: 'recommended' },
+        confirmed,
+      ).defaultOnTimeout,
+    ).toBeUndefined()
+    expect(await autoApprove()(candidate, { runId: 'r', draft: confirmed })).toBeUndefined()
+    expect(checkGateQuality({ ...candidate, defaultOnTimeout: { optionId: 'approve' } })).toEqual([
+      'a requester gate must not be decided automatically',
+    ])
+  })
+
+  it('adds the missing numeric targets to the reasons without their ids', () => {
+    const candidate = open(
+      requesterDraft({ goals: [{ id: 'G1', statement: '書き出しの待ち時間を短くする' }] }),
+    )
+    expect(candidate?.contextSummary).toBe(
+      '仕様の分かれ目が 1 件あり、一番小さく作れる案を推す案（仮）にして草案を書いた、数値の目標値が原文にない目標が 1 件あり、完了条件を数値で確かめられない。確認の文面を起票者に送り、返事を選んでください',
+    )
+  })
+
+  it('does not recommend finalizing provisional answers that the usual gate would settle without the requester', () => {
+    const answer = provisionalAnswer()
+    const inferred = {
+      id: 'A1',
+      statement: '影響を受けるのは書き出しの画面だけである',
+      source: 'inferred' as const,
+      riskIfWrong: 'medium' as const,
+      needsConfirmation: true,
+    }
+    const usual = gate(open(requesterDraft({ assumptions: [inferred, answer] })))
+    expect(isRequesterGate(usual)).toBe(false)
+    expect(usual.contextSummary).toBe(
+      '推測の前提（A1、A2）が確認されていない。推す案（仮）の前提（A2）は起票者が決める。ほかの前提や指摘を片づけると起票者への確認に進む。確定するか差し戻すかを決めてください',
+    )
+    expect(usual.options.map((o) => [o.id, o.recommended])).toEqual([
+      ['approve', false],
+      ['revise', false],
+    ])
+    expect(usual.options[0]?.consequences).toBe(
+      '推測の前提（A1、A2）を関係者が確認したものとして確定する。推す案（仮）も起票者に聞かずに確定する',
+    )
+    const notInferred = gate(
+      open(requesterDraft({ assumptions: [{ ...answer, source: 'default' }] })),
+    )
+    expect(isRequesterGate(notInferred)).toBe(false)
+    expect(notInferred.options.some((o) => o.recommended)).toBe(false)
+  })
+
+  it('is not opened without code findings, so runs without them open the gates they opened before', () => {
+    const withoutFindings = reviewGate({
+      draft: requesterDraft(),
+      triage: triage(),
+      critique: critique(),
+      language: 'ja',
+    })
+    expect(withoutFindings).toMatchObject({ kind: 'decision', title: 'Spec 草案の確認' })
+    expect(isRequesterGate(gate(withoutFindings))).toBe(false)
+  })
+
+  it('leaves the draft to the usual gates while it is not ready for the requester', () => {
+    const answer = provisionalAnswer()
+    const many = requesterDraft({
+      assumptions: ['A2', 'A3', 'A4', 'A5'].map((id) => ({ ...answer, id })),
+    })
+    const plain = requesterDraft({ assumptions: [answer, ...spec().assumptions] })
+    const asked = requesterDraft({
+      openQuestions: [{ id: 'Q1', question: 'q', blocking: true }],
+    })
+    expect(open(many)?.title).toBe('Spec 草案の確認')
+    expect(open(plain)?.title).toBe('Spec 草案の確認')
+    expect(open(asked)?.kind).toBe('missing_info')
+    expect(open(requesterDraft(), { critique: critique('high') })?.title).toBe('Spec 草案の確認')
+    expect(open(requesterDraft(), { confidence: 0.1 })?.title).toBe('Spec 草案の確認')
+    expect(
+      open(
+        requesterDraft({
+          assumptions: [
+            { ...answer, ...{ needsConfirmation: false, source: 'stated_by_stakeholder' } },
+          ],
+        }),
+      ),
+    ).toBeNull()
+  })
+})
+
 describe('detectScopeTerms', () => {
   const terms = (patch: Partial<SpecDraft>) => detectScopeTerms(draft(patch))
 
@@ -801,6 +976,16 @@ describe('gate quality (§7.3)', () => {
         revisionFailed: revisionFailed ?? false,
       }),
     )
+    const { provenance: _provenance, ...requester } = requesterSpec()
+    candidates.push(
+      reviewGate({
+        draft: requester,
+        triage: triage(),
+        critique: critique(),
+        language,
+        hasCodeFindings: true,
+      }),
+    )
     return [
       ...candidates.filter((c): c is GateCandidate => c !== null),
       intakeGate([unknown('U1', true)], language),
@@ -812,7 +997,8 @@ describe('gate quality (§7.3)', () => {
     expect(new Set(gates.map((g) => g.kind))).toEqual(
       new Set(['missing_info', 'decision', 'risk', 'conflict', 'scope']),
     )
-    expect(gates).toHaveLength(12)
+    expect(gates).toHaveLength(13)
+    expect(gates.filter(isRequesterGate)).toHaveLength(1)
     for (const candidate of gates) {
       expect(checkGateQuality(candidate), candidate.title).toEqual([])
       expect(
