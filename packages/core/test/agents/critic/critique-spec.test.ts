@@ -9,14 +9,32 @@ import {
   CRITIC_SYSTEM_PROMPT,
 } from '../../../src/agents/critic/prompts'
 import { CriticModelOutput } from '../../../src/agents/critic/schema'
+import { PROPOSAL_MAX_ALTERNATIVES } from '../../../src/contracts/limits'
+import { REQUESTER_MAX_DECISIONS } from '../../../src/pipeline/gates'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
-import { codeFindings, spec, triageResult } from '../../fixtures'
+import { codeFindings, provisionalAnswer, spec, triageResult } from '../../fixtures'
 import { createFakeLogger } from '../../helpers'
 import { inputHash } from '../pm/fixtures'
 
 const draft = (): SpecDraft => {
   const { provenance: _provenance, ...rest } = spec()
   return rest
+}
+
+const withAnswers = (count: number, alternatives = 1): SpecDraft => {
+  const answer = provisionalAnswer()
+  if (!answer.proposal) throw new Error('fixture')
+  const proposal = answer.proposal
+  const alternative = proposal.alternatives[0]
+  if (!alternative) throw new Error('fixture')
+  return {
+    ...draft(),
+    assumptions: Array.from({ length: count }, (_, i) => ({
+      ...answer,
+      id: `A${i + 2}`,
+      proposal: { ...proposal, alternatives: Array(alternatives).fill(alternative) },
+    })),
+  }
 }
 
 const input = () => ({
@@ -113,40 +131,65 @@ describe('critiqueSpec', () => {
     expect(model.calls[0]?.prompt).toContain(`<${tag}>\n[\n  "SC-2",\n  "DT-1"\n]\n</${tag}>`)
   })
 
-  it('keeps a smaller answer for the requester only when it rests on the code findings', async () => {
-    const alternative = (codeFindingIds?: string[]) => ({
-      id: 'x',
-      aspect: 'missing',
-      severity: 'medium',
-      message: '見え方は変わるが、もっと小さく作れる案がある',
-      targetIds: ['A2'],
-      alternative: {
-        statement: '文字化けする組織にだけ、開き方の案内を出す',
-        effort: '案内を1つ足すだけで、書き出しは変えない',
-        ...(codeFindingIds && { codeFindingIds }),
-      },
-    })
-    const model = createFakeModel([
-      { object: { findings: [alternative(['K1']), alternative(['K9']), alternative()] } },
-      { object: { findings: [alternative(['K1'])] } },
-    ])
+  const smaller = (
+    targetIds: string[],
+    codeFindingIds?: string[],
+    aspect = 'missing',
+  ): Record<string, unknown> => ({
+    id: 'x',
+    aspect,
+    severity: 'medium',
+    message: '見え方は変わるが、もっと小さく作れる案がある',
+    targetIds,
+    alternative: {
+      statement: '文字化けする組織にだけ、開き方の案内を出す',
+      effort: '案内を足すだけで、書き出しは変えない',
+      ...(codeFindingIds && { codeFindingIds }),
+    },
+  })
+
+  const review = async (findings: Record<string, unknown>[], draft = withAnswers(1)) => {
+    const model = createFakeModel([{ object: { findings } }])
     const logger = createFakeLogger()
-    const withFacts = await critiqueSpec(
-      { ...input(), codeFindings: codeFindings() },
+    const outcome = await critiqueSpec(
+      { ...input(), draft, codeFindings: codeFindings() },
       { model, logger },
     )
-    if (withFacts.kind !== 'reviewed') throw new Error(withFacts.kind)
-    expect(withFacts.report.findings.map((f) => [f.id, f.alternative?.codeFindingIds])).toEqual([
-      ['CR1', ['K1']],
-      ['CR2', undefined],
-      ['CR3', undefined],
-    ])
-    expect(CritiqueReport.safeParse(withFacts.report).success).toBe(true)
-    expect(logger.entries.at(-1)).toMatchObject({ fields: { medium: 3, droppedAlternatives: 2 } })
+    if (outcome.kind !== 'reviewed') throw new Error(outcome.kind)
+    return { report: outcome.report, log: logger.entries.at(-1)?.fields }
+  }
 
-    const withoutFacts = await critiqueSpec(input(), { model })
+  it('keeps a smaller answer for the requester only when it rests on the code findings', async () => {
+    const { report, log } = await review([
+      smaller(['A2'], ['K1']),
+      smaller(['A2'], ['K9']),
+      smaller(['A2']),
+      smaller(['AC-1'], ['K1'], 'contradiction'),
+    ])
+    expect(report.findings.map((f) => [f.id, f.aspect, f.alternative?.codeFindingIds])).toEqual([
+      ['CR1', 'missing', ['K1']],
+      ['CR2', 'contradiction', undefined],
+    ])
+    expect(report.findings[1]).not.toHaveProperty('alternative')
+    expect(CritiqueReport.safeParse(report).success).toBe(true)
+    expect(log).toMatchObject({ medium: 2, droppedAlternatives: 2 })
+
+    const model = createFakeModel([{ object: { findings: [smaller(['A2'], ['K1'])] } }])
+    const withoutFacts = await critiqueSpec({ ...input(), draft: withAnswers(1) }, { model })
     if (withoutFacts.kind !== 'reviewed') throw new Error(withoutFacts.kind)
-    expect(withoutFacts.report.findings[0]).not.toHaveProperty('alternative')
+    expect(withoutFacts.report.findings).toEqual([])
+  })
+
+  it('drops a smaller answer that the PM could not add within the limits', async () => {
+    const full = await review([smaller(['A2'], ['K1'])], withAnswers(1, PROPOSAL_MAX_ALTERNATIVES))
+    expect(full.report.findings).toEqual([])
+    expect(full.log).toMatchObject({ droppedAlternatives: 1 })
+
+    const many = await review(
+      [smaller(['DT-1'], ['K1']), smaller(['A3'], ['K1'])],
+      withAnswers(REQUESTER_MAX_DECISIONS),
+    )
+    expect(many.report.findings.map((f) => f.targetIds)).toEqual([['A3']])
   })
 
   it('accepts an empty report', async () => {
@@ -206,15 +249,6 @@ describe('critic prompts', () => {
     const prompt = buildCriticPrompt(input())
     expect(prompt).toMatchSnapshot()
     expect(buildRepairPrompt(prompt, '- findings.0.severity: Invalid option')).toMatchSnapshot()
-  })
-
-  it('asks for a decision on how to build the change in every run', () => {
-    expect(CRITIC_SYSTEM_PROMPT).toContain(
-      'scope_creep (medium): features beyond what the customer asked for, or a decision on how to build the change',
-    )
-    const prompt = buildCriticPrompt({ ...input(), codeFindings: codeFindings() })
-    expect(prompt).toContain('read the draft as the engineer who will build it')
-    expect(buildCriticPrompt(input())).not.toContain('engineer who will build it')
   })
 
   it('pins the code findings and their checks', () => {

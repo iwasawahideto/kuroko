@@ -115,7 +115,6 @@ describe('the requester gate', () => {
       'awaiting_human',
     )
     expect(isRequesterGate(started.gate)).toBe(true)
-    expect(model.calls[3]?.prompt).toContain('A reviewer finding with alternative')
     expect(model.calls[3]?.prompt).toContain(smaller.statement)
     const run = await agent.getRun(started.runId)
     expect(run.critique?.findings).toEqual([])
