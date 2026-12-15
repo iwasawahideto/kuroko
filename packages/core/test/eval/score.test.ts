@@ -358,4 +358,22 @@ describe('agent.score', () => {
     })
     expect(logger.entries.map((e) => e.msg)).toContain('judge scored the spec')
   })
+
+  it('passes the code findings to the checks and the judge, and rejects malformed ones', async () => {
+    const model = createFakeModel([{ object: judgeOutput() }])
+    const agent = createReqPmAgent({ model, store })
+    const citing = spec()
+    citing.acceptanceCriteria = citing.acceptanceCriteria.map((ac) => ({
+      ...ac,
+      codeFindingIds: ['K1'],
+    }))
+    const score = await agent.score(citing, feedbackInput(), { codeFindings: codeFindings() })
+    expect(score.passed).toBe(true)
+    expect(model.calls[0]?.prompt).toMatch(/<code_findings_[0-9a-f]{12}>/)
+
+    await expect(
+      agent.score(citing, feedbackInput(), { codeFindings: [{ id: 'F1' }] as never }),
+    ).rejects.toMatchObject({ code: 'invalid_input' })
+    expect(model.calls).toHaveLength(1)
+  })
 })

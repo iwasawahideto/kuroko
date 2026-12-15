@@ -77,7 +77,12 @@ export interface ReqPmAgent {
   expire(input: { runId: string; signal?: AbortSignal }): Promise<RunResult>
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
-  score(spec: Spec, input?: FeedbackInputInit): Promise<EvalScore>
+  /** options.codeFindings は Spec が codeFindingIds で参照するコードの事実（run の codeFindings など）。照合と採点に使う */
+  score(
+    spec: Spec,
+    input?: FeedbackInputInit,
+    options?: { codeFindings?: readonly CodeFindingInit[] },
+  ): Promise<EvalScore>
   validate(spec: unknown): SpecValidationResult
 }
 
@@ -165,8 +170,9 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     expire: (input) => runner.expire(input),
     cancel: (input) => runner.cancel(input),
     getRun: (runId) => runner.getRun(runId),
-    score: (spec, input) =>
+    score: (spec, input, options) =>
       scoreSpec(spec, input, {
+        ...(options?.codeFindings && { codeFindings: options.codeFindings }),
         model: config.judgeModel ?? config.model,
         rubric: config.rubric ?? defaultRubric,
         redactor: redactor ?? false,
