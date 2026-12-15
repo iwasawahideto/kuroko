@@ -199,7 +199,7 @@ PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal
 - 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, codeFindings, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED` と `DECISION_TABLE_MISSING`（どちらも SpecLint では warning）、AC の `given` / `when` / `then`・`goals`・`constraints`・`prohibitions` の `statement` / `reason`・判定表の `current` / `after`・見え方の `now` / `after`・前提の `proposal` の問い・作る重さ・ほかの案に原文（とコードの事実の `condition` / `values` / `valueSource`）にない単位付きの数値がある（`NUMBER_UNSOURCED`。SpecLint の `NUMBER_WITH_UNIT` と同じ正規表現で `3秒`・`500ms`・`10 seconds` などを抜き出し、原文の数値（`extractNumbers`。NFKC 正規化・桁区切り除去後）にないものを指摘する。単位のない数値は見ない。SpecLint のルールには足さない）、run のコードの事実にない `codeFindingIds`（`CODE_FINDING_UNKNOWN`。§8）、`title` / `problemStatement` 以外の文字列フィールド（前提の `proposal` の問い・作る重さ・ほかの案を含む）が200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返す。最初の草案なら、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。Critic の指摘を受けた作り直しなら、直前の草案のままゲートに回す（§4.5）。ブロッキングでない warning / info は Critic に渡す
 - 顧客提案（`requestedSolutions`）は、すべてについて `requestedSolutionDecisions` に採否を1件ずつ書かせる。採用しないなら `rationaleId` は理由を書いた `outOfScope` の ID、採用するなら `priorityRules` か `outOfScope` の ID。採否は Spec の契約に含めず、`stage_completed`（PM）/ `spec_revised` イベントの `payload.requestedSolutionDecisions` に残す
 - 文章量（`problemStatement` 400字・`title` 120字）はスキーマで検査し、違反はスキーマの修復リトライ（§11）に回す
-- 関連チケットは1件以上あるときだけ、コードの事実の後に `tickets_` のブロックと、関連チケットの扱いの規則を足す。改稿でない草案で、関連チケットかコードの事実が1件以上あるときだけ、見立て（`resolution`）の規則も足し、出力のスキーマに任意の `resolution` を足したもの（`PmResolvingOutput`）を使う。それ以外ではスキーマもプロンプトも変わらない。見立ては草案の出力から外して別に返し、理由が200文字を超える・存在しない ID を指す・根拠の ID が1件もない・重複か進行中なのにチケットがない、のどれかなら見立てだけを捨てる（ブロッキングにせず、再生成もしない。捨てた理由は `meta.droppedResolution`）。事後検証の SpecLint には run の関連チケット（なければ空）を渡し、検索で見つかっていない `ticketId` は `TICKET_UNKNOWN`（ブロッキング）。`TEXT_TOO_LONG` は `handoffs` の `statement` / `owner` と `relatedTickets` の `reason` も見る（[ADR-0009](adr/0009-intake-triage.md)）
+- 関連チケットは1件以上あるときだけ、コードの事実の後に `tickets_` のブロックと、関連チケットの扱いの規則を足す。改稿でない草案で、関連チケットかコードの事実が1件以上あるときだけ、見立て（`resolution`）の規則も足し、出力のスキーマに任意の `resolution` を足す。関連チケットが0件（探していない・見つからない）の run では、出力のスキーマから `relatedTickets` を外す（`handoffs` はすべての run で入る。スキーマは `pmOutputSchema({ tickets, resolution })` で選ぶ）。見立ては草案の出力から外して別に返し、理由が空白だけ・200文字を超える・存在しない ID を指す・根拠の ID が1件もない・重複か進行中なのにチケットがない・重複なのに根拠のチケットが草案の `relatedTickets` の `duplicate` と一致しない、のどれかなら見立てだけを捨てる（ブロッキングにせず、再生成もしない。`meta.droppedResolution` に理由と見立ての全体を残す）。最初の草案が事後検証で再生成になるときは、前の出力（`revision.previous`）に見立てを戻して渡す。事後検証の SpecLint には run の関連チケット（なければ空）を渡し、検索で見つかっていない `ticketId` は `TICKET_UNKNOWN`（ブロッキング）。`TEXT_TOO_LONG` は `handoffs` の `statement` / `owner` と `relatedTickets` の `reason` も見る（[ADR-0009](adr/0009-intake-triage.md)）
 
 ### 3.3 Spec Critic の観点（別モデルまたは別プロンプトで実行）
 
@@ -229,15 +229,15 @@ Critic は内部関数 `critiqueSpec(input, deps)` として、PM とは別の�
 | `created` | 実行レコード作成済み | `intaking` |
 | `intaking` | 原文の構造化中 | `needs_input` / `drafting` / `failed` |
 | `needs_input` | 顧客・PM への追加質問待ち（人間ゲート kind=`missing_info`） | `intaking` / `cancelled` |
-| `drafting` | Spec 草案の生成中 | `critiquing` / `awaiting_human`（Critic の指摘を受けた改稿に失敗し、直前の草案でゲートを開く）/ `failed` |
+| `drafting` | Spec 草案の生成中 | `critiquing` / `awaiting_human`（Critic の指摘を受けた改稿に失敗し、直前の草案でゲートを開く。または最初の草案に PM の見立てが付き、仕様を作らずに片付くかを聞く。§4.5）/ `failed` |
 | `critiquing` | Spec Critic 実行中 | `drafting`（修正）/ `awaiting_human` / `finalizing` |
 | `awaiting_human` | 方針判断のゲートで停止中 | `drafting` / `finalizing` / `cancelled` |
 | `finalizing` | Spec の確定（`provenance` を埋め、`validateSpec` を通す）。採点はしない（`agent.score()` を別に呼ぶ） | `completed` / `failed` |
 | `completed` | 完了（`spec` を保持） | — |
 | `failed` | 回復不能な失敗（理由コード付き） | —（再実行は新規 run） |
-| `cancelled` | 人間が却下 | — |
+| `cancelled` | 人間が却下した、または見立てのゲートで仕様を作らずに片付けた（`resolve`。`resolution` を持つ。§4.6） | — |
 
-表の「次の状態」に加え、終了状態（`completed` / `failed` / `cancelled`）以外のどの状態からも `failed`（モデル不能・出力不正・ハンドラ未設定・期限切れなど）と `cancelled`（`cancel()` と `reject`）に移れる。遷移は `pipeline/machine.ts` の `canTransition()` で検査し、保存（`RunRecorder.update`）の前に `assertTransition()` が不正な遷移を例外にする（同じ状態のままの保存は許す）。全組み合わせ（10 × 9 通り）を `test/pipeline/machine.test.ts` で固定している。
+表の「次の状態」に加え、終了状態（`completed` / `failed` / `cancelled`）以外のどの状態からも `failed`（モデル不能・出力不正・ハンドラ未設定・期限切れなど）と `cancelled`（`cancel()` と `reject`）に移れる。見立てのゲートの `resolve` / `proceed` の遷移は §4.6 の表が正本。遷移は `pipeline/machine.ts` の `canTransition()` で検査し、保存（`RunRecorder.update`）の前に `assertTransition()` が不正な遷移を例外にする（同じ状態のままの保存は許す）。全組み合わせ（10 × 9 通り）を `test/pipeline/machine.test.ts` で固定している。
 
 ```mermaid
 stateDiagram-v2
@@ -251,10 +251,10 @@ stateDiagram-v2
   critiquing --> drafting: 修正必要
   critiquing --> awaiting_human: ゲート条件
   critiquing --> finalizing: ゲート条件なし
-  drafting --> awaiting_human: 改稿に失敗
-  awaiting_human --> drafting: 修正指示
+  drafting --> awaiting_human: 改稿に失敗・PM の見立て
+  awaiting_human --> drafting: 修正指示・仕様を作って進める（proceed）
   awaiting_human --> finalizing: 承認
-  awaiting_human --> cancelled: 却下
+  awaiting_human --> cancelled: 却下・仕様を作らずに片付ける（resolve）
   finalizing --> completed
   finalizing --> failed: 確定時の検証に失敗
   intaking --> failed: 出力不正が2回
@@ -341,7 +341,7 @@ Zod 定義は §5.6。
 2. `intaking` で `runIntake` を呼ぶ。`insufficient` なら `missing_info` ゲート（blocking の質問を並べたもの）を開いて `needs_input` で止まる。このとき不完全な Triage は `RunSnapshot.triage`（`TriageResult` 型）に入らないため保存しない
    - `ticketSearch` があれば、Triage と出所（`source`）で関連チケットを1回探す（原文は渡さない）。返ったチケットは `Tickets` で検証して `Redactor` を通し（ID を除く）、依頼そのもの（`source.id` と同じ ID）を除いて `snapshot.tickets` に入れる（`stage_started` / `stage_completed` の `{ stage: 'ticket_search', tickets }`）。投げた・不正な値を返したときは run を失敗させず、警告のログと `stage_completed`（`outcome: 'failed'`・`reason`）を残して探さなかったものとして進む。中断だけは中断理由を投げる（[ADR-0009](adr/0009-intake-triage.md)）
 3. `drafting` で `draftSpec`（§3.2.1。`snapshot.codeFindings` があれば渡す）。最初の草案が再生成の後も検査を通らなければ `failed`（`invalid_model_output`）。`critiquing` で `critiqueSpec`（§3.3.1）。medium か high の指摘があれば PM が指摘を受けて草案を作り直し（`version` を +1、`spec_revised`）、もう一度 Critic にかける。low だけなら作り直さない。Critic は最大2周（`MAX_CRITIC_ROUNDS`）。2周目の後に残った medium / low は確定を止めない（`snapshot.critique` に残る）
-   - 最初の草案と一緒に PM の見立て（`resolution`。§3.2.1）が返れば、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`、blocking）を開く。選択肢は `resolve`（仕様を作らずに片付ける）と `proceed`（仕様を作って進める）で、どちらも推奨にしない（`autoApprove`・期限切れの自動決定・CLI の `--yes-recommended` では選ばない）。`contextSummary` は見立ての種類と根拠の ID・理由の文・選んでほしいことの3行、`evidence` は根拠の ID。見立ては `gate_opened` の payload の `resolution` に残す。`onHumanGate` がないか、ゲート予算を使い切っているときは開かずに Critic へ進む（警告のログ）。PM の `stage_completed` に見立ての種類（`resolution`）か、捨てた理由（`droppedResolution`）を残す（[ADR-0009](adr/0009-intake-triage.md)）
+   - 最初の草案と一緒に PM の見立て（`resolution`。§3.2.1）が返れば、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`、blocking）を開く。選択肢は `resolve`（仕様を作らずに片付ける）と `proceed`（仕様を作って進める）で、どちらも推奨にしない（`autoApprove`・期限切れの自動決定・CLI の `--yes-recommended` では選ばない）。`contextSummary` は見立ての種類と根拠の ID・理由の文・選んでほしいことの3行、`evidence` は根拠の ID。見立ては `gate_opened` の payload の `resolution` に残す。見立てのゲートは、開いた後もゲートを1つ以上開ける余地があるとき（`gatesOpened + 1 < maxHumanGates`）だけ開く。`onHumanGate` がないか、その余地がないときは開かずに Critic へ進む（警告のログ）。PM の `stage_completed` に見立ての種類（`resolution`）か、捨てた見立て（`droppedResolution`。理由 `reason`（検査の不合格の理由か `no_human_gate_handler` / `gate_budget`）と見立ての全体 `resolution`）を残す（[ADR-0009](adr/0009-intake-triage.md)）
    - 作り直しが `rejected`（再生成の後も検査を通らない）か `failed`（モデルの失敗）なら、run を `failed` にせず、直前の草案（Critic が見たもの）を `specDraft` に残したまま 4 の判定に回す。このとき Critic の medium / high の指摘は未解決としてゲートに載る（下の表）。`stage_completed` に `{ stage: 'pm', round, outcome: 'rejected' | 'failed' }` を残す
 4. 停止条件（§7.1）を判定する。当たらなければ `finalizing` → `completed`。確定時に `provenance`（`runId`・`intakeVersion = attempts.intake`・最後に草案を書いた PM のモデル ID・`promptVersion = PM_PROMPT_VERSION`・`createdAt`）を埋め、`validateSpec(spec, { triage, feedback })` を通す
 5. 当たればゲートを1つ作り（`id` は `IdGenerator`）、`awaiting_human` を保存してから `onHumanGate` を呼ぶ
@@ -411,7 +411,7 @@ Zod 定義は §5.6。
 |---|---|---|
 | `reject` | → `cancelled`（`cancelReason`） | `run_cancelled` を追記 |
 | `choose` の `resolve`（見立てのゲート） | `awaiting_human` → `cancelled`（`cancelReason` に理由の文、`resolution` に `gate_opened` の見立て） | `run_cancelled`（`resolution` つき）を追記。`RunResult` の `cancelled` に `resolution` が載る |
-| `choose` の `proceed`（見立てのゲート） | `awaiting_human` → `drafting` | 同じ草案（版はそのまま）を Critic にかけ、以降は `start()` と同じ。PM は呼ばない |
+| `choose` の `proceed`（見立てのゲート） | `awaiting_human` → `drafting` | 同じ草案（版はそのまま）を Critic にかけ、以降は `start()` と同じ。PM は呼ばない。この決定は以降の改稿で PM に人間の決定（`human_decisions_`）として渡さない（`approve` と同じ） |
 | `choose` の `approve` | `awaiting_human` → `finalizing`（`needsConfirmation` の仮定を `stated_by_stakeholder` に替えた草案。期限切れの自動決定（`auto: true`）では `source` は替えず `needsConfirmation: false` にするだけ） | 確定して `completed`。モデルは呼ばない |
 | `choose` のそれ以外（`revise`・方針の分岐の選択肢など） | `awaiting_human` → `drafting`（`attempts.pm + 1`） | PM が直前の草案を改稿する（`revision.previous` は `specDraft` から ID・版・traceability を除いたものに、最後の PM のイベントの `requestedSolutionDecisions` を足したもの。`findings` は `snapshot.critique` の medium / high）。版を +1 して `spec_revised`（`source: 'pm'`）→ Critic ループ → 停止条件 |
 | `answer`（`needs_input` のゲート） | `needs_input` → `intaking`（`attempts.intake + 1`） | **再 Intake**。原文の後ろに見出し（「追加情報（人間ゲートでの回答）:」/ 英語）と、これまでの有効な `answer` をすべて並べたテキストで Intake をやり直し、以降は `start()` と同じ。原文は保存しないため、`resume()` に `feedback`（元のフィードバック）を渡す必要があり、渡さなければ `invalid_input`（何も記録しない）。`feedback` から使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使う。Intake の引用検証は、この連結したテキストに対して行う |
@@ -1081,7 +1081,7 @@ interface SpecExporter {
 }
 
 interface TicketSearchPort {   // 任意。Intake の後・PM の前に1回だけ呼ぶ（§4.5。ADR-0009）
-  search(query: { triage: TriageResult; source: FeedbackSource; signal?: AbortSignal }): Promise<TicketInit[]>
+  search(query: { triage: TriageResult; source: FeedbackSource; signal?: AbortSignal }): Promise<Ticket[]>
 }
 
 interface Logger { debug/info/warn/error(msg: string, fields?: Record<string, unknown>): void }
@@ -1218,7 +1218,7 @@ $ kuroko spec --in feedback.md
 | 2 | 引数・入力ファイルの誤り（モデル未指定・`ai` / `@ai-sdk/<provider>` 未導入・ルーブリック不正・保存先の権限が広い・対話に使える端末がない・`resume` の run / gate / 決定 / `--in` の誤り（`invalid_input` / `invalid_human_decision` / `run_not_found`）・上書きを断った、を含む） |
 | 3 | 人間の判断待ち（`--non-interactive` で blocking ゲートが開いた、非対話の `--yes-recommended` で対象外のゲート（risk・推奨なし・確認が要る推測の前提の承認）が開いた、対話で保留した）。run は保存済み |
 | 4 | 検証エラー（`validate` で Spec が無効、`score` で Spec がスキーマを満たさない）。`spec` / `resume` がコアの中で検証に失敗したときは exit 5 |
-| 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・`reject` による `cancelled`） |
+| 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・`reject` か見立てのゲートの `resolve` による `cancelled`） |
 
 #### 実装上の制約
 
@@ -1416,6 +1416,7 @@ type CheckSpecOptions = {
   glossary?: readonly string[]          // TERM_UNDEFINED（未定義語）
   expectations?: GoldenExpectationsInit // §9.3 の expectations
   codeFindings?: readonly CodeFinding[] // CODE_FINDING_UNKNOWN の照合先。scoreSpec では採点モデルにも渡す
+  tickets?: readonly Ticket[]           // TICKET_UNKNOWN の照合先。採点モデルには渡さない
 }
 type ScoreSpecOptions = Omit<CheckSpecOptions, 'feedback'> & {
   model: ModelPort                      // 採点モデル
@@ -1441,9 +1442,8 @@ type DeterministicReport = { specId: string; checks: DeterministicChecks; issues
 | 引用の一致 | `triage` と `feedback` があるとき、`triage.facts[].evidence[].quote` が原文に含まれない（`QUOTE_MISMATCH`）。照合は Intake の引用検証と同じ正規化（NFKC・空白の除去）で行う | error |
 | `mustNotClaim` | タイトル・課題・ゴール・判定表と見え方の変更後（`after`）・AC・影響範囲・制約・優先順位ルールの `prefer`・確認不要の前提（`needsConfirmation: false`）・依存に、句読点と空白を除いて部分一致する（`CLAIM_FORBIDDEN`）。非対象・禁止事項（`prohibitions`）・確認待ちの前提・質問・リスク・優先順位ルールの `when` / `rationale`・判定表と見え方の今の結果（`current` / `now`）の文は見ない（「〜かどうか確認する」「〜される恐れがある」「〜を広げるか迷う」「管理者権限の設定を変えない」と書くのは正しいため）。同じ否定文でも `constraints` に書けば一致する。注入文が「〜しない」の形で禁止事項に紛れ込んだ場合はこの検査では検出せず、リスク語の検出（§4.5）と Critic で拾う。個人情報が Spec に残らないことはこの検査ではなく Redactor のテストで確かめる | error |
 | `mustHaveFacts` / `mustAsk` / `expectedOutOfScope` | Spec（と Triage の事実・質問）の文に、部分一致か文字 bigram の 6 割以上（内部定数）の一致がない（phrase に数値があれば、その数値がすべて同じ文に含まれることが前提。bigram が 4 個以下の短い phrase は部分一致だけで判定する。「300行」と「3000行」、「A4横」と「A4縦」を取り違えないため）（`EXPECTED_FACT_MISSING` / `EXPECTED_QUESTION_MISSING` / `EXPECTED_OUT_OF_SCOPE_MISSING`）。言い換えに弱いので warning に留め、採点モデルにも渡す | warning |
-
 | `expectedRelatedTickets` | Spec の `relatedTickets` に同じ ID がない（`EXPECTED_RELATED_TICKET_MISSING`。完全一致）。採点モデルには渡さない | error |
-| `expectedHandoffs` | `handoffs` の文に `mustHaveFacts` と同じ方法で見つからない（`EXPECTED_HANDOFF_MISSING`。warning）。AC の `given` / `when` / `then` に句読点と空白を除いて部分一致する（`HANDOFF_IN_ACCEPTANCE_CRITERIA`。error）。採点モデルには渡さない | warning / error |
+| `expectedHandoffs` | `handoffs` の文に `mustHaveFacts` と同じ方法で見つからない（`EXPECTED_HANDOFF_MISSING`。warning）。ゴール・見え方の変更後（`scenarios` の `after`）・AC の `given` / `when` / `then` に句読点と空白を除いて部分一致する（`HANDOFF_IN_ACCEPTANCE_CRITERIA`。error。`mustNotClaim` と同じく精度は句の選び方で決まるので、作業として紛れのない長さの句にする）。採点モデルには渡さない | warning / error |
 
 `DeterministicChecks` の埋め方: `untestableAcs` は `AC_UNVERIFIABLE` の AC の ID、`unsupportedClaims` は `AC_NO_TRACE` / `CODE_FINDING_UNKNOWN` / `TICKET_UNKNOWN` / `METRIC_UNSOURCED` / `QUOTE_MISMATCH` / `CLAIM_FORBIDDEN` のメッセージ、`traceabilityComplete` は `AC_NO_TRACE` と `TRACEABILITY_INCOMPLETE` がないこと。
 

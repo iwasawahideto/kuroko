@@ -22,7 +22,7 @@ kuroko は届いた依頼をすべて仕様にしていた。実際の窓口に�
 
 ```ts
 interface TicketSearchPort {
-  search(query: { triage: TriageResult; source: FeedbackSource; signal?: AbortSignal }): Promise<TicketInit[]>
+  search(query: { triage: TriageResult; source: FeedbackSource; signal?: AbortSignal }): Promise<Ticket[]>
 }
 interface Ticket { id: string; title: string; summary?: string; status?: string }
 ```
@@ -40,21 +40,23 @@ relatedTickets?: { ticketId: string; relation: 'duplicate' | 'related'; reason: 
 ```
 
 - 任意のフィールド。PM は検索で見つかったチケットのうち、同じ問題のもの（`duplicate`。元のチケット）と同じ場面の別の問題（`related`）を理由つきで載せる。重複でも仕様の中身は変えない（チームが作ると決めることもあるため）
-- 検索で見つからなかった ID は SpecLint の `TICKET_UNKNOWN`（error）。`tickets` を渡したときだけ検査する。パイプラインは常に run のチケット（なければ空）を渡すので、探していない run で PM が `relatedTickets` を書けば弾かれる。`agent.score()` / `specLint()` を単独で呼ぶときは渡さなければ検査しない
+- 検索で見つからなかった ID は SpecLint の `TICKET_UNKNOWN`（error）。`tickets` を渡したときだけ検査する。チケットが0件（探していない・見つからない）の run では、PM の出力のスキーマから `relatedTickets` を外す（モデルが書いても捨てられ、`TICKET_UNKNOWN` による再生成や失敗は起きない）。`agent.score()` / `specLint()` を単独で呼ぶときは渡さなければ検査しない
 - Critic の `unsupported` に「理由がチケットの題・要約に支えられていない関連チケット」を足す
 
 ### 3. 仕様を作らずに片付く依頼は、人のゲートで確かめて `cancelled` + `resolution` で終える
 
 PM は、チケットかコードの事実がある run の**最初の草案**でだけ、草案と一緒に見立て `resolution` を出せる（`duplicate` / `in_progress` / `no_change_needed`、一文の理由、根拠のチケット・コードの事実の ID）。見立てを出しても仕様は全部書く。
 
-- パイプラインは見立てを検査し、通らなければ見立てだけを捨てて進む（run を失敗させず、再生成もしない。Critic の根拠のない `alternative` を捨てる ADR-0008 の前例と同じ）。捨てる条件: 理由が200文字を超える（`text_too_long`）・存在しない ID を指す（`unknown_reference`）・根拠の ID が1件もない（`no_reference`）・重複か進行中なのにチケットがない（`no_ticket`）。捨てた理由は PM の `stage_completed` の `droppedResolution` と警告のログに残す
+- パイプラインは見立てを検査し、通らなければ見立てだけを捨てて進む（run を失敗させず、再生成もしない。Critic の根拠のない `alternative` を捨てる ADR-0008 の前例と同じ）。捨てる条件: 理由が空白だけ（`empty_statement`）・200文字を超える（`text_too_long`）・存在しない ID を指す（`unknown_reference`）・根拠の ID が1件もない（`no_reference`）・重複か進行中なのにチケットがない（`no_ticket`）・重複なのに根拠のチケットが草案の `relatedTickets` で `duplicate` としたものと一致しない（`duplicate_mismatch`）。捨てた理由と見立ての全体を PM の `stage_completed` の `droppedResolution` と警告のログに残す
+- 最初の草案が事後検証で再生成になるときは、前の出力に見立てを戻して渡す（再生成で見立てが消えないため）
 - 通れば、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`、blocking）を開く。選択肢は `resolve`（仕様を作らずに片付ける）と `proceed`（仕様を作って進める）で、**どちらも推奨にしない**。推奨がないので `autoApprove`・`gateTimeout` の自動決定・CLI の `--yes-recommended` では選ばれず、期限を過ぎれば `failed`（`gate_timeout`）。**自動では終えない**（ADR-0007 の起票者への確認と同じ考え方）
 - 見立ては `gate_opened` の payload（`resolution`）に残し、決定の適用で読み出す（ゲートは `HumanGate` の形のまま。`gateHistory` と同じく、状態をイベントから読む前例）
-- `resolve`: run を `cancelled` にし、`RunSnapshot.resolution` と `RunResult`（`cancelled`）の `resolution` に見立てを、`cancelReason` / `reason` に理由の文を入れる。`run_cancelled` の payload にも `resolution` を残す
-- `proceed`: 同じ草案（版はそのまま）を Critic にかけ、以降は今までどおり
+- `resolve`: run を `cancelled` にし、`RunSnapshot.resolution` と `RunResult`（`cancelled`）の `resolution` に見立てを、`cancelReason` / `reason` に理由の文を入れる。`run_cancelled` の payload にも `resolution` を残す。`reason` に入るのは、人ではなく PM の書いた文（`reject` では人の書いた文）
+- `proceed`: 同じ草案（版はそのまま）を Critic にかけ、以降は今までどおり。`approve` と同じく、以降の改稿で PM に人間の決定として渡さない
 - `answer` は `revise` と同じく PM の改稿、`edit` は人間の差し替え、`reject` は今までどおり `resolution` なしの `cancelled`
-- `onHumanGate` がないか、ゲートの数が `maxHumanGates` に達しているときは、ゲートを開かずに仕様を作って進める（警告のログ）。見立ては補助で、今までなら仕様を作っていた run を、ハンドラがないことを理由に `failed` にしないため
-- 改稿（Critic の指摘・人間の決定を受けた作り直し）では、見立てを求めない。プロンプトに見立ての規則を出さず、出力のスキーマにも `resolution` を入れない（`PmResolvingOutput` は最初の草案のときだけ使う）
+- 見立てのゲートは、開いた後もゲートを1つ以上開ける余地があるとき（`gatesOpened + 1 < maxHumanGates`）だけ開く。`proceed` の後のレビューのゲートが予算を超えて `gate_budget_exceeded` にならないため。予算の意味（人を止める回数の上限）は変えない
+- `onHumanGate` がないか、その余地がないときは、ゲートを開かずに仕様を作って進める（警告のログと、PM の `stage_completed` の `droppedResolution` に `no_human_gate_handler` / `gate_budget`）。見立ては補助で、今までなら仕様を作っていた run を、ハンドラがないことを理由に `failed` にしないため
+- 改稿（Critic の指摘・人間の決定を受けた作り直し）では、見立てを求めない。プロンプトに見立ての規則を出さず、出力のスキーマにも `resolution` を入れない（`resolution` を入れたスキーマは最初の草案のときだけ使う）
 
 ### 4. プロダクトの外の作業は `Spec.handoffs` に出す
 
@@ -87,7 +89,7 @@ handoffs?: { id: string /* HO-1 */; statement: string; owner?: string }[]
 | `tickets` / `resolution` を持つ `RunSnapshot`、`resolution` を持つ `RunResult` を古いライブラリで読む | 通る。`cancelled` の run として読め、`reason`（`cancelReason`）に片付けた理由の文が入っている。消えるのは種類と根拠の ID だけ |
 | 古い Spec・run を新しいライブラリで読む | 通る（新しい項目は `undefined`。読み手は `?? []` で扱う） |
 | アップグレード前に止まった run を `resume()` する | 改稿は `pm-v6`・Critic は `critic-v6` で行う。見立てのゲートは開かない（最初の草案でだけ開くため） |
-| `ticketSearch` を渡さない利用 | 探さない。チケットもコードの事実もない run では、PM のプロンプト（`pm-v6` の規則 14 を除く）と出力のスキーマは今までと同じ |
+| `ticketSearch` を渡さない利用 | 探さない。チケットもコードの事実もない run では、PM のプロンプトは `pm-v6` の規則 14 と ID の一覧（`HO-1`）のほかは今までと同じ。出力のスキーマには任意の `handoffs` が増える（すべての run）。`relatedTickets` はチケットが1件以上ある run でだけ、`resolution` はチケットかコードの事実がある最初の草案でだけ入る |
 
 `cancelled` の意味（人間が仕様を作らずに run を終えた）は変えていない。今までも、重複と分かった依頼は人間が `reject` に理由を書いて `cancelled` にしていた。`resolution` はその理由を構造化したもので、古い読み手は今までの却下と同じものとして読む。
 
@@ -105,7 +107,7 @@ handoffs?: { id: string /* HO-1 */; statement: string; owner?: string }[]
 
 - 終えた run は `cancelled` で、`completed` ではない。「片付いた」を数えるには `resolution` の有無を見る必要がある。CLI の終了コードも中止と同じ 5
 - 見立てを聞くのは最初の草案の後だけ。Critic の指摘や人間の決定で状況が変わっても、もう一度は聞かない。`proceed` を選んだ後に重複だと分かったら `reject` で止める
-- 見立てのゲートもゲートの予算（`maxHumanGates`）に数える。予算が尽きていれば聞かずに仕様を作る
+- 見立てのゲートもゲートの予算（`maxHumanGates`）に数え、開いた後に1つ以上の余地が残るときだけ開く。`maxHumanGates` が 1 なら見立てのゲートは開かない。余地は1つだけ残すので、既定の 3 でも Intake の不足（1）→ 見立て（2）→ レビュー（3）と進んだ run で、その後に起票者への確認のゲートが要れば `gate_budget_exceeded` で `failed` になる（見立てのゲートがなければ開けていた4つ目ではなく、今までも予算を超えれば同じく失敗する）
 - `proceed` で Critic にかけるとき、最初の草案の PM の事後検証の warning / info（Critic へのヒント）は渡らない（保存していないため）
 - `no_change_needed` の根拠は、チケットかコードの事実の ID まで。設定やヘルプ記事そのものを確かめる手段はなく、本当に片付くかは人がゲートで判断する
 - `Resolution.kind` は `z.enum` なので、種類を足すのは `schemaVersion` を上げる変更になる

@@ -109,7 +109,7 @@ if (run.status === 'awaiting_human') {
 
 refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceCriterionBase` / `AssumptionBase` / `DecisionRowBase` / `CodeFindingBase` / `HumanGateBase` / `RubricBase` / `RubricDimensionBase` / `RunSnapshotBase`）も公開しています。Zod 4 は refine 済みのスキーマに `.omit()` を掛けられないため、`omit` / `pick` / `partial` で派生させるときは Base から作ってください。
 
-`schemaVersion` を省略できる入力用の型として `FeedbackInputInit` / `HumanDecisionInit` / `RubricInit`（`z.input<...>`）も公開しています。既定値のある項目（`relevance` / `alsoUsedAt`）を省略できるコードの事実の入力型は `CodeFindingInit` です。チケットの検索結果の入力型は `TicketInit` です。
+`schemaVersion` を省略できる入力用の型として `FeedbackInputInit` / `HumanDecisionInit` / `RubricInit`（`z.input<...>`）も公開しています。既定値のある項目（`relevance` / `alsoUsedAt`）を省略できるコードの事実の入力型は `CodeFindingInit` です。
 
 ### 型（DI ポートほか）
 
@@ -166,7 +166,7 @@ try {
 
 `ticketSearch`（`TicketSearchPort`）を渡すと、Intake の後に関連チケットを探し、PM は重複（`duplicate`。依頼と同じことを求める元のチケット）と関連（`related`）を `Spec.relatedTickets` に理由つきで載せます。検索で見つからなかったチケットの ID は `TICKET_UNKNOWN`（error）です。渡さなければ従来と同じ動きです（[docs/adr/0009-intake-triage.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0009-intake-triage.md)）。
 
-関連チケットかコードの事実がある run で、PM が最初の草案と一緒に「仕様を作らなくても片付く」と見立てたとき（`Resolution`。重複 `duplicate`・進行中のチケットで片付く `in_progress`・今のプロダクトのまま設定やヘルプで片付く `no_change_needed`）は、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`）を開きます。選択肢は「仕様を作らずに片付ける」（`resolve`）と「仕様を作って進める」（`proceed`）で、どちらも推奨にしないため、`autoApprove`・回答期限の自動決定・CLI の `--yes-recommended` では選びません。`resolve` を選ぶと run は `cancelled` になり、`RunResult` と `RunSnapshot` の `resolution` に理由が残ります（`reason` は `resolution.statement`）。`proceed` を選ぶと同じ草案を Critic にかけ、いつもどおり進めます。見立てが根拠のチケットかコードの事実を1件も挙げていない（重複と進行中はチケットが要る）・存在しない ID を指す・200文字を超えるときは、見立てだけを捨てて進めます。`onHumanGate` がないか、ゲートの数が上限に達しているときは、聞かずに仕様を作って進めます。
+関連チケットかコードの事実がある run で、PM が最初の草案と一緒に「仕様を作らなくても片付く」と見立てたとき（`Resolution`。重複 `duplicate`・進行中のチケットで片付く `in_progress`・今のプロダクトのまま設定やヘルプで片付く `no_change_needed`）は、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`）を開きます。選択肢は「仕様を作らずに片付ける」（`resolve`）と「仕様を作って進める」（`proceed`）で、どちらも推奨にしないため、`autoApprove`・回答期限の自動決定・CLI の `--yes-recommended` では選びません。`resolve` を選ぶと run は `cancelled` になり、`RunResult` と `RunSnapshot` の `resolution` に理由が残ります（`reason` は `resolution.statement` で、人ではなく PM の書いた文です）。`proceed` を選ぶと同じ草案を Critic にかけ、いつもどおり進めます。見立てが根拠のチケットかコードの事実を1件も挙げていない（重複と進行中はチケットが要る）・存在しない ID を指す・理由が空白だけか200文字を超える・重複なのに草案の `relatedTickets` で重複としたチケットと一致しないときは、見立てだけを捨てて進めます。`onHumanGate` がないか、見立てのゲートを開くと後のゲートの余地がなくなるとき（`maxHumanGates` が 1 のときなど）は、聞かずに仕様を作って進めます。関連チケットが1件もない run では、PM は `relatedTickets` を書きません。
 
 #### resume()
 
@@ -181,6 +181,8 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 | `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
 | `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision`。起票者への確認のゲートでは、ゲートで聞いた推す案（仮）を起票者の決定にしたうえで（`edit` で足した推測の前提は確認待ちのまま）、直した項目と、それを指す完了条件・見え方だけを Critic に確かめさせる（ID のない項目を直していれば草案全体。何も直していなければ Critic を呼ばずに停止条件へ進む。リスク語があれば `risk` のゲートが開く。SpecLint は草案全体を検査する） |
 | `{ type: 'reject', reason }` | `cancelled` |
+| `{ type: 'choose', optionId: 'resolve' }`（見立てのゲート） | 仕様を作らずに `cancelled`（`resolution` つき）。[docs/architecture.md §4.6](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#46-中断と再開resume--expire5) |
+| `{ type: 'choose', optionId: 'proceed' }`（見立てのゲート） | 同じ草案を Critic にかけて進める（PM は呼ばない）。[docs/architecture.md §4.6](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#46-中断と再開resume--expire5) |
 
 - `getRun()` の `status` が `needs_input` のとき（Intake の段階のゲートに `answer` を返すとき）は `feedback` が必須です。使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使います
 - **冪等**: 同じ `gateId` に同じ決定（`decidedBy` は比べない）を何度送っても1回だけ適用し、2回目以降は現在の結果を返します。適用済みのゲートに異なる決定を送る・`cancelled` / `failed` の run に送る・別の呼び出しが同じゲートの決定を適用している途中に送ると `KurokoError('version_conflict')` です（`getRun()` で読み直してください。適用していたプロセスが落ちて途中の状態に残った run は `cancel()` で片づけます）
