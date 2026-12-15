@@ -129,6 +129,14 @@ describe('specLint', () => {
     ])('accepts "%s"', (then) => {
       expect(codes(specLint(withAc({ then })))).not.toContain('AC_UNVERIFIABLE')
     })
+
+    it.each([
+      ['opening brackets', '「'.repeat(20_000)],
+      ['digits', '9'.repeat(20_000)],
+      ['tabs after a status word', `応答${'\t'.repeat(20_000)}`],
+    ])('checks a long run of %s in linear time', { timeout: 1_000 }, (_, run) => {
+      expect(codes(specLint(withAc({ then: `快適になる${run}` })))).toContain('AC_UNVERIFIABLE')
+    })
   })
 
   describe('AC_NO_TRACE', () => {

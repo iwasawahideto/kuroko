@@ -37,11 +37,11 @@ const termMatchers: ((text: string) => boolean)[] = UNVERIFIABLE_TERMS.map((term
   return (text) => text.includes(normalized)
 })
 
-const QUOTED = /「[^」]+」|『[^』]+』|"[^"]+"|“[^”]+”|‘[^’]+’/
+const QUOTED = /「[^」]{1,200}」|『[^』]{1,200}』|"[^"]{1,200}"|“[^”]{1,200}”|‘[^’]{1,200}’/
 export const NUMBER_WITH_UNIT =
-  /\d+(?:\.\d+)?\s*(?:ミリ秒|秒|分|時間|日|%|件|回|px|円|ms\b|s\b|sec\b|seconds?\b|minutes?\b|hours?\b|days?\b)/
+  /\d{1,15}(?:\.\d{1,15})?\s{0,3}(?:ミリ秒|秒|分|時間|日|%|件|回|px|円|ms\b|s\b|sec\b|seconds?\b|minutes?\b|hours?\b|days?\b)/
 const HTTP_STATUS =
-  /(?:http|status|ステータス|レスポンス|応答)\s*(?:code|コード)?\s*[:：]?\s*[1-5]\d{2}(?!\d)|(?<!\d)[1-5]\d{2}\s*(?:を返|が返|で返|で応答|を応答|ok\b|created\b|no content\b|not found\b)/
+  /(?:http|status|ステータス|レスポンス|応答)\s{0,3}(?:code|コード)?\s{0,3}[:：]?\s{0,3}[1-5]\d{2}(?!\d)|(?<!\d)[1-5]\d{2}\s{0,3}(?:を返|が返|で返|で応答|を応答|ok\b|created\b|no content\b|not found\b)/
 
 const hasMeasurableAnchor = (text: string): boolean =>
   QUOTED.test(text) || NUMBER_WITH_UNIT.test(text) || HTTP_STATUS.test(text)
