@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { isKurokoError, type KurokoErrorCode } from '@kuroko/core'
+import { isKurokoError, type KurokoErrorCode } from '@wasao/kuroko'
 import { type CommandName, type CommandValues, commands, parseCliArgs } from './args'
 import { resumeCommand, scoreCommand, specCommand, validateCommand } from './commands'
 import { CliError, ExitCode, type Io } from './io'

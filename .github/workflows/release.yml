@@ -42,13 +42,13 @@ jobs:
         run: |
           core=$(node -p "require('./packages/core/package.json').version")
           cli=$(node -p "require('./packages/cli/package.json').version")
-          cli_dep=$(node -p "require('./packages/cli/package.json').dependencies['@kuroko/core']")
+          cli_dep=$(node -p "require('./packages/cli/package.json').dependencies['@wasao/kuroko']")
           if [ "$core" != "$cli" ]; then
-            echo "::error::@kuroko/core ($core) and @kuroko/cli ($cli) must have the same version"
+            echo "::error::@wasao/kuroko ($core) and @wasao/kuroko-cli ($cli) must have the same version"
             exit 1
           fi
           if [ "$cli_dep" != "^$core" ]; then
-            echo "::error::@kuroko/cli must depend on @kuroko/core ^$core (got $cli_dep)"
+            echo "::error::@wasao/kuroko-cli must depend on @wasao/kuroko ^$core (got $cli_dep)"
             exit 1
           fi
           if [ "$EVENT_NAME" = "push" ] && [ "$REF_NAME" != "v$core" ]; then
@@ -66,7 +66,7 @@ jobs:
           for name in core cli; do
             url=$(node -p "require('./packages/$name/package.json').repository?.url ?? ''")
             if [[ "$url" != *"$EXPECTED"* ]]; then
-              message="@kuroko/$name: repository.url must contain $EXPECTED (got '$url')"
+              message="packages/$name: repository.url must contain $EXPECTED (got '$url')"
               if [ "$EVENT_NAME" = "push" ]; then
                 echo "::error::$message"
                 failed=1
@@ -94,8 +94,9 @@ jobs:
         run: |
           mkdir -p tarballs
           npm pack --workspace=packages/core --workspace=packages/cli --pack-destination tarballs
+          declare -A tarball=([core]=wasao-kuroko [cli]=wasao-kuroko-cli)
           for name in core cli; do
-            file="tarballs/kuroko-$name-$VERSION.tgz"
+            file="tarballs/${tarball[$name]}-$VERSION.tgz"
             test -f "$file" || { echo "::error::$file was not packed"; exit 1; }
             echo "$name-sha256=$(sha256sum "$file" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           done
@@ -150,8 +151,8 @@ jobs:
           CLI_SHA256: ${{ needs.build.outputs.cli-sha256 }}
         run: |
           printf '%s  %s\n' \
-            "$CORE_SHA256" "release/tarballs/kuroko-core-$VERSION.tgz" \
-            "$CLI_SHA256" "release/tarballs/kuroko-cli-$VERSION.tgz" | sha256sum --check --strict -
+            "$CORE_SHA256" "release/tarballs/wasao-kuroko-$VERSION.tgz" \
+            "$CLI_SHA256" "release/tarballs/wasao-kuroko-cli-$VERSION.tgz" | sha256sum --check --strict -
       - name: Check the npm CLI supports trusted publishing (11.5.1 or later)
         run: |
           version=$(npm --version)
@@ -163,8 +164,8 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          for name in core cli; do
-            npm publish "./release/tarballs/kuroko-$name-$VERSION.tgz" --dry-run
+          for tarball in wasao-kuroko wasao-kuroko-cli; do
+            npm publish "./release/tarballs/$tarball-$VERSION.tgz" --dry-run
           done
 
   publish:
@@ -192,8 +193,8 @@ jobs:
           CLI_SHA256: ${{ needs.build.outputs.cli-sha256 }}
         run: |
           printf '%s  %s\n' \
-            "$CORE_SHA256" "release/tarballs/kuroko-core-$VERSION.tgz" \
-            "$CLI_SHA256" "release/tarballs/kuroko-cli-$VERSION.tgz" | sha256sum --check --strict -
+            "$CORE_SHA256" "release/tarballs/wasao-kuroko-$VERSION.tgz" \
+            "$CLI_SHA256" "release/tarballs/wasao-kuroko-cli-$VERSION.tgz" | sha256sum --check --strict -
       - name: Check the npm CLI supports trusted publishing (11.5.1 or later)
         run: |
           version=$(npm --version)
@@ -205,13 +206,12 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          for name in core cli; do
-            package="@kuroko/$name"
+          for package in @wasao/kuroko @wasao/kuroko-cli; do
             if npm view "$package@$VERSION" version --registry https://registry.npmjs.org/ > /dev/null 2>&1; then
               echo "::notice::$package@$VERSION is already published; skipping"
               continue
             fi
-            npm publish "./release/tarballs/kuroko-$name-$VERSION.tgz"
+            npm publish "./release/tarballs/wasao-${package#@wasao/}-$VERSION.tgz"
           done
 
   github-release:
@@ -234,8 +234,8 @@ jobs:
           CLI_SHA256: ${{ needs.build.outputs.cli-sha256 }}
         run: |
           printf '%s  %s\n' \
-            "$CORE_SHA256" "release/tarballs/kuroko-core-$VERSION.tgz" \
-            "$CLI_SHA256" "release/tarballs/kuroko-cli-$VERSION.tgz" | sha256sum --check --strict -
+            "$CORE_SHA256" "release/tarballs/wasao-kuroko-$VERSION.tgz" \
+            "$CLI_SHA256" "release/tarballs/wasao-kuroko-cli-$VERSION.tgz" | sha256sum --check --strict -
       - name: Create the GitHub Release with the tarballs
         shell: bash
         env:
@@ -244,7 +244,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          notes="@kuroko/core and @kuroko/cli $VERSION. Changes: https://github.com/$REPO/blob/$TAG/packages/core/CHANGELOG.md / https://github.com/$REPO/blob/$TAG/packages/cli/CHANGELOG.md"
+          notes="@wasao/kuroko and @wasao/kuroko-cli $VERSION. Changes: https://github.com/$REPO/blob/$TAG/packages/core/CHANGELOG.md / https://github.com/$REPO/blob/$TAG/packages/cli/CHANGELOG.md"
           if gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
             gh release upload "$TAG" release/tarballs/*.tgz --repo "$REPO" --clobber
           else

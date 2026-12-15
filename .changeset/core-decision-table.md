@@ -1,6 +1,6 @@
 ---
-'@kuroko/core': minor
-'@kuroko/cli': minor
+'@wasao/kuroko': minor
+'@wasao/kuroko-cli': minor
 ---
 
 判定表（今 → 変更後）と場面ごとの見え方を Spec に足し、判定表がコードの事実の組み合わせを網羅しているかを SpecLint で検査するようにした（ADR-0006）。

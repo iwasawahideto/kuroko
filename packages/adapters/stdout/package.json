@@ -1,8 +1,8 @@
 {
-  "name": "@kuroko/adapter-stdout",
+  "name": "@wasao/kuroko-adapter-stdout",
   "version": "0.0.0",
   "private": true,
-  "description": "Reference adapter for @kuroko/core: a SpecExporter that writes the confirmed Spec to stdout",
+  "description": "Reference adapter for @wasao/kuroko: a SpecExporter that writes the confirmed Spec to stdout",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -30,7 +30,7 @@
     "node": ">=26"
   },
   "peerDependencies": {
-    "@kuroko/core": "^0.1.0"
+    "@wasao/kuroko": "^0.1.0"
   },
   "scripts": {
     "build": "tsup",

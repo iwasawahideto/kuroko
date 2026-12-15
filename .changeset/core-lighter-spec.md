@@ -1,6 +1,6 @@
 ---
-'@kuroko/core': minor
-'@kuroko/cli': minor
+'@wasao/kuroko': minor
+'@wasao/kuroko-cli': minor
 ---
 
 Spec が決めるのを見え方（誰に・どの場面で・何がどう見えるか）だけにし、作り方はエンジニアに任せるようにした。Critic にエンジニアの目の観点を足した（ADR-0008）。

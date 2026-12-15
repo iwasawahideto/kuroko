@@ -2,7 +2,7 @@
   "name": "kuroko-example-ai-sdk-auto",
   "version": "0.0.0",
   "private": true,
-  "description": "@kuroko/core + Vercel AI SDK: turn feedback into a Spec, choosing recommended options automatically",
+  "description": "@wasao/kuroko + Vercel AI SDK: turn feedback into a Spec, choosing recommended options automatically",
   "type": "module",
   "engines": {
     "node": ">=26"
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.0",
-    "@kuroko/core": "^0.1.0",
+    "@wasao/kuroko": "^0.1.0",
     "ai": "^7.0.0",
     "zod": "^4.0.0"
   },

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { FeedbackInput, type FeedbackInputInit } from '@kuroko/core'
+import { FeedbackInput, type FeedbackInputInit } from '@wasao/kuroko'
 import { CliError, type Io } from './io'
 
 const FEEDBACK_MAX_LENGTH = FeedbackInput.shape.text.maxLength ?? 20_000

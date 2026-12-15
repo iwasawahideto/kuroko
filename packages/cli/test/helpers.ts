@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { RunSnapshot } from '@kuroko/core'
+import type { RunSnapshot } from '@wasao/kuroko'
 import { afterAll } from 'vitest'
 import type { Response } from './fixtures'
 

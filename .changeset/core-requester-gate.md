@@ -1,6 +1,6 @@
 ---
-'@kuroko/core': minor
-'@kuroko/cli': minor
+'@wasao/kuroko': minor
+'@wasao/kuroko-cli': minor
 ---
 
 仕様の分かれ目を推す案（仮）で埋め、起票者（ビジネス側）に推す案つきで1往復で確かめるゲートを足した（ADR-0007）。

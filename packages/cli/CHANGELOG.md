@@ -1,4 +1,4 @@
-# @kuroko/cli
+# @wasao/kuroko-cli
 
 ## 0.1.0
 

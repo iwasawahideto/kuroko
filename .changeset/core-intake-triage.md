@@ -1,6 +1,6 @@
 ---
-'@kuroko/core': minor
-'@kuroko/cli': minor
+'@wasao/kuroko': minor
+'@wasao/kuroko-cli': minor
 ---
 
 仕様を作る前の振り分けを足した。関連チケットを探し、仕様を作らずに片付く依頼は人のゲートで確かめて終え、プロダクトの外の作業は担当の分かれとして出す（ADR-0009）。

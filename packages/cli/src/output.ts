@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, relative, resolve } from 'node:path'
-import { formatSpecJson, formatSpecMarkdown, type Spec } from '@kuroko/core'
+import { formatSpecJson, formatSpecMarkdown, type Spec } from '@wasao/kuroko'
 import type { OutputFormat } from './args'
 import type { Io } from './io'
 

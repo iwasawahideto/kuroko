@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { anthropic } from '@ai-sdk/anthropic'
-import { createReqPmAgent, formatSpecMarkdown, type HumanGateHandler } from '@kuroko/core'
-import { type AiSdkLanguageModel, createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
-import { autoApprove } from '@kuroko/core/testing'
+import { createReqPmAgent, formatSpecMarkdown, type HumanGateHandler } from '@wasao/kuroko'
+import { type AiSdkLanguageModel, createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'
+import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
+import { autoApprove } from '@wasao/kuroko/testing'
 import { createMockLanguageModel } from './mock-model.ts'
 
 const args = process.argv.slice(2)

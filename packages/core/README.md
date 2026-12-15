@@ -1,4 +1,4 @@
-# @kuroko/core
+# @wasao/kuroko
 
 顧客のフィードバックを、エンジニアと実装エージェントがそのまま着手できる**実行可能な Spec** に変える TypeScript ライブラリ。
 
@@ -12,21 +12,21 @@
 ## インストール
 
 ```bash
-npm install @kuroko/core zod
+npm install @wasao/kuroko zod
 # Vercel AI SDK のアダプタを使う場合
 npm install ai @ai-sdk/openai
 ```
 
 - 対応 Node.js: 26 以上
-- peer: `zod` 4 系（必須）、`ai` 7 系（`@kuroko/core/adapters/ai-sdk` を使う場合のみ。プロバイダも ai@7 に対応する版を入れる。例: `@ai-sdk/anthropic` 4 系）
-- ESM / CommonJS の両方に対応しています（`require('@kuroko/core')` も可）。TypeScript では `moduleResolution` を `bundler` / `node16` / `nodenext` のいずれかにしてください
+- peer: `zod` 4 系（必須）、`ai` 7 系（`@wasao/kuroko/adapters/ai-sdk` を使う場合のみ。プロバイダも ai@7 に対応する版を入れる。例: `@ai-sdk/anthropic` 4 系）
+- ESM / CommonJS の両方に対応しています（`require('@wasao/kuroko')` も可）。TypeScript では `moduleResolution` を `bundler` / `node16` / `nodenext` のいずれかにしてください
 
 ## 使い方
 
 ```ts
-import { createReqPmAgent, formatSpecMarkdown } from '@kuroko/core'
-import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
+import { createReqPmAgent, formatSpecMarkdown } from '@wasao/kuroko'
+import { createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'
+import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
 import { openai } from '@ai-sdk/openai'
 
 const agent = createReqPmAgent({
@@ -64,7 +64,7 @@ if (run.status === 'awaiting_human') {
 
 ## 公開 API
 
-すべて `@kuroko/core` のルートからインポートできます。Zod スキーマは同名の型（`z.infer`）としても使えます（例: `Spec` はスキーマであり型でもある）。
+すべて `@wasao/kuroko` のルートからインポートできます。Zod スキーマは同名の型（`z.infer`）としても使えます（例: `Spec` はスキーマであり型でもある）。
 
 ### 関数・クラス
 
@@ -134,7 +134,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 このパッケージは ESM と CommonJS の両方を配布しています。両方が読み込まれる環境では `KurokoError` クラスが2つ存在し、`instanceof KurokoError` が成り立たないことがあります。エラーの判定には `isKurokoError(error)` か `error.code` を使ってください。
 
 ```ts
-import { isKurokoError } from '@kuroko/core'
+import { isKurokoError } from '@wasao/kuroko'
 
 try {
   await agent.start({ feedback })
@@ -157,7 +157,7 @@ try {
 | `validate(spec)` | `validateSpec(spec)` と同じ |
 | `resume({ runId, gateId, decision, feedback?, signal? })` | ゲートで止まった run に人間の決定を渡して続きを実行する（下記） |
 | `expire({ runId, signal? })` | 回答期限（`deadlineAt`）を過ぎたゲートを処理する。期限前・期限なしなら何もせず現在の結果を返す |
-| `score(spec, input?, options?)` | 決定論チェックの後に LLM でルーブリック採点し、`EvalScore` を返す。採点モデルは `judgeModel`（なければ `model`）、ルーブリックは `rubric`（なければ `default-v1`）。`input`（原文）を渡すと引用・数値の照合と採点に使う（`redactor` を適用してから送る）。`options.codeFindings`（Spec が `codeFindingIds` で参照するコードの事実。run の `codeFindings` など）を渡すと、`CODE_FINDING_UNKNOWN` の照合と採点に使う（不正なら `KurokoError('invalid_input')`）。決定論の error が1件でもあれば、LLM の点に関係なく `passed: false`。詳しくは `@kuroko/core/eval` の `scoreSpec` |
+| `score(spec, input?, options?)` | 決定論チェックの後に LLM でルーブリック採点し、`EvalScore` を返す。採点モデルは `judgeModel`（なければ `model`）、ルーブリックは `rubric`（なければ `default-v1`）。`input`（原文）を渡すと引用・数値の照合と採点に使う（`redactor` を適用してから送る）。`options.codeFindings`（Spec が `codeFindingIds` で参照するコードの事実。run の `codeFindings` など）を渡すと、`CODE_FINDING_UNKNOWN` の照合と採点に使う（不正なら `KurokoError('invalid_input')`）。決定論の error が1件でもあれば、LLM の点に関係なく `passed: false`。詳しくは `@wasao/kuroko/eval` の `scoreSpec` |
 
 `getRun` / `cancel` / `resume` / `expire` は run がなければ `KurokoError('run_not_found')` を投げます。`getRun` は読むだけで、期限切れの判定もしません。
 
@@ -238,10 +238,10 @@ Spec Critic と `score()` は `judgeModel` を指定するとそのモデルで�
 
 ## サブパス
 
-### `@kuroko/core/adapters/ai-sdk`
+### `@wasao/kuroko/adapters/ai-sdk`
 
 ```ts
-import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
+import { createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'
 import { anthropic } from '@ai-sdk/anthropic'
 
 const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
@@ -254,10 +254,10 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。
 
-### `@kuroko/core/adapters/memory`
+### `@wasao/kuroko/adapters/memory`
 
 ```ts
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
+import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
 
 const store = inMemoryStore()
 ```
@@ -266,12 +266,12 @@ const store = inMemoryStore()
 |---|---|
 | `inMemoryStore()` | プロセス内の `Map` に保存する `RunStore`。**永続化しないため、テストとローカル実行専用**です（プロセスを跨いだ再開には使えません）。楽観的ロック（`save` の `expectedVersion` が一致しなければ `KurokoError('version_conflict')`）、`appendEvent` は `seq` が次の連番でなければ `version_conflict` にし版を変えない、`save` は `snapshot.events` を無視してイベント列を上書きしない、という `RunStore` の契約どおりに動きます |
 
-### `@kuroko/core/eval`
+### `@wasao/kuroko/eval`
 
 ルーブリック採点と Golden Dataset の実行です（docs/architecture.md §9）。ファイルは読まないので、JSONL の読み込みは呼び出し側で行います。
 
 ```ts
-import { checkSpec, defaultRubric, parseGoldenDataset, runDataset, scoreSpec } from '@kuroko/core/eval'
+import { checkSpec, defaultRubric, parseGoldenDataset, runDataset, scoreSpec } from '@wasao/kuroko/eval'
 
 const report = checkSpec(spec, { feedback: { text: rawText } })   // モデルを使わない決定論チェック
 const score = await scoreSpec(spec, feedback, { model: judgeModel }) // 決定論チェック + LLM 採点
@@ -282,7 +282,7 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 
 | シンボル | 説明 |
 |---|---|
-| `defaultRubric` | 既定ルーブリック `default-v1`（`version: '3'`。7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときはルートの `defineRubric()`（`@kuroko/core` から import）で作る |
+| `defaultRubric` | 既定ルーブリック `default-v1`（`version: '3'`。7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときはルートの `defineRubric()`（`@wasao/kuroko` から import）で作る |
 | `checkSpec(spec, options?)` | 決定論チェック（スキーマ・SpecLint・AC の数・traceability・引用の一致・未定義語・`expectations`）。`{ specId, checks: DeterministicChecks, issues, passed }` を返し、例外は投げない。`options.phase: 'draft'` で `SpecDraft` として検査する |
 | `scoreSpec(spec, input, options)` | `checkSpec` の後に `options.model` で採点し、`EvalScore`（`judge.modelId` / `judge.promptVersion`（`judge-v1`）/ `rubricVersion` を含む）を返す。temperature 0、構造化出力が不正なら1回だけ修復する。`input` は `agent.score` と同じ `FeedbackInputInit \| undefined` |
 | `parseGoldenDataset(input)` | JSONL の文字列（または `{ name, text, split? }[]`）を解析し、`{ records, errors }` を返す純粋関数。行番号つきでエラーを返す。行の `split` は省略するとソースの `split` になり、食い違えばエラー |
@@ -304,13 +304,13 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 
 リポジトリでは `npm run eval` で `packages/core/test/golden/` の合成データを採点します（`ANTHROPIC_API_KEY` がなければ決定論チェックのみ）。`npm run eval -- --repeats 3` で `pass@3` / `pass^3` を出せます（コストと所要時間は約 3 倍）。
 
-### `@kuroko/core/testing`
+### `@wasao/kuroko/testing`
 
 モデルを呼ばずにパイプラインを決定的にテストするためのフェイクと、自作の `RunStore` を検査する契約テストです。
 
 ```ts
-import { KurokoError } from '@kuroko/core'
-import { createFakeModel } from '@kuroko/core/testing'
+import { KurokoError } from '@wasao/kuroko'
+import { createFakeModel } from '@wasao/kuroko/testing'
 
 const model = createFakeModel([
   { object: { summary: '...', facts: [], problems: [], expectedOutcomes: [], confidence: 0.1 } },
@@ -334,10 +334,10 @@ model.remaining  // 残りの応答数
 
 #### RunStore の契約テスト
 
-コアの `inMemoryStore()` と `@kuroko/cli` のファイル Store も、これと同じ契約テストを通しています。テストランナーは `describe(name, fn)` / `it(name, fn)` の形なら vitest・Jest・`node:test` などどれでもよく、判定はコア側で行います（ランナーの `expect` は使わず、失敗はメッセージつきの `Error` を投げます）。
+コアの `inMemoryStore()` と `@wasao/kuroko-cli` のファイル Store も、これと同じ契約テストを通しています。テストランナーは `describe(name, fn)` / `it(name, fn)` の形なら vitest・Jest・`node:test` などどれでもよく、判定はコア側で行います（ランナーの `expect` は使わず、失敗はメッセージつきの `Error` を投げます）。
 
 ```ts
-import { createRunSnapshot, describeRunStoreContract } from '@kuroko/core/testing'
+import { createRunSnapshot, describeRunStoreContract } from '@wasao/kuroko/testing'
 import { describe, expect, it } from 'vitest'
 import { redisRunStore } from '../src'
 
@@ -360,15 +360,15 @@ describe('redisRunStore', () => {
 
 - Vercel AI SDK + 推奨を自動で選ぶ: https://github.com/iwasawahideto/kuroko/tree/main/examples/ai-sdk-auto
 - Vercel AI SDK + 人間がゲートを選ぶ（`onHumanGate`）: https://github.com/iwasawahideto/kuroko/tree/main/examples/ai-sdk-human
-- `@kuroko/cli`: https://github.com/iwasawahideto/kuroko/tree/main/examples/cli
+- `@wasao/kuroko-cli`: https://github.com/iwasawahideto/kuroko/tree/main/examples/cli
 
 ## API リファレンス
 
-この README の「公開 API」「サブパス」が、各エントリポイント（`@kuroko/core` と4つのサブパス）が export するシンボルの全件です（リポジトリのテストで、export と README の記載が一致することを検査しています）。引数と戻り値の詳しい型は、同梱の型定義（`dist/**/*.d.ts` / `.d.cts`）をエディタで参照してください。
+この README の「公開 API」「サブパス」が、各エントリポイント（`@wasao/kuroko` と4つのサブパス）が export するシンボルの全件です（リポジトリのテストで、export と README の記載が一致することを検査しています）。引数と戻り値の詳しい型は、同梱の型定義（`dist/**/*.d.ts` / `.d.cts`）をエディタで参照してください。
 
 ## このパッケージがやらないこと
 
-Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。これらは利用側か、`@kuroko/adapter-*` のアダプタで担います。
+Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。これらは利用側か、`@wasao/kuroko-adapter-*` のアダプタで担います。
 
 ## ドキュメント
 
@@ -380,7 +380,7 @@ Issue 起票そのもの、コード生成、Web UI、DB、ホスティング。
 
 ## 状態
 
-`0.x`（`1.0.0` 前）。公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・人間ゲートの中断と再開・回答期限・ルーブリック採点と Golden Dataset（`@kuroko/core/eval`）・サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）まで実装済みです。`1.0.0` までは minor で破壊的な変更がありえます（`CHANGELOG.md` に書きます）。契約の破壊的な変更では `schemaVersion` も上げます。
+`0.x`（`1.0.0` 前）。公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・人間ゲートの中断と再開・回答期限・ルーブリック採点と Golden Dataset（`@wasao/kuroko/eval`）・サブパス（`adapters/ai-sdk` / `adapters/memory` / `eval` / `testing`）まで実装済みです。`1.0.0` までは minor で破壊的な変更がありえます（`CHANGELOG.md` に書きます）。契約の破壊的な変更では `schemaVersion` も上げます。
 
 ## セキュリティ
 
