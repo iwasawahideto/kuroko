@@ -1,6 +1,6 @@
 # アーキテクチャ設計
 
-`@kuroko/core` の内部構造、コンポーネント間の契約、停止条件、評価設計を定義する。
+`@wasao/kuroko` の内部構造、コンポーネント間の契約、停止条件、評価設計を定義する。
 **この文書は設計仕様であり、実装コードではない。** 型定義は Zod スキーマの擬似コードとして示す。
 
 - 対象読者: 実装エージェント、レビューするエンジニア
@@ -28,7 +28,7 @@ kuroko/
 ├── examples/                     # tarball / npm から入れて動かすサンプル（ai-sdk-auto / ai-sdk-human / cli）。ワークスペースではない
 ├── scripts/                      # package-smoke.mjs / examples-smoke.mjs（配布物を一時ディレクトリで検査）
 └── packages/
-    ├── core/                     # ← npm 配布の本体「@kuroko/core」
+    ├── core/                     # ← npm 配布の本体「@wasao/kuroko」
     │   ├── src/
     │   │   ├── index.ts          # 公開ファサード（createReqPmAgent / defineRubric / validateSpec / specLint / formatSpec* / createDefaultRedactor / KurokoError と、契約・ポートの型）
     │   │   ├── agent.ts          # createReqPmAgent, ReqPmConfig, ReqPmAgent
@@ -75,7 +75,7 @@ kuroko/
     │   │   │   ├── pm/           # draftSpec（index.ts）・prompts.ts・schema.ts・verify.ts（事後検証）。§3.2.1
     │   │   │   └── critic/       # critiqueSpec（index.ts）・prompts.ts・schema.ts。§3.3.1
     │   │   ├── format/           # formatSpecMarkdown / formatSpecJson / formatRequesterConfirmation（CLI などの整形はこれを使う）
-    │   │   ├── eval/             # §9。サブパス @kuroko/core/eval で公開
+    │   │   ├── eval/             # §9。サブパス @wasao/kuroko/eval で公開
     │   │   │   ├── rubric.ts     # defineRubric() と既定ルーブリック default-v1
     │   │   │   ├── deterministic.ts  # checkSpec()（決定論チェック）
     │   │   │   ├── prompts.ts    # 採点プロンプト（judge-v1）
@@ -84,7 +84,7 @@ kuroko/
     │   │   │   ├── dataset.ts    # runDataset()（レコードごとの生成・採点・集計）
     │   │   │   ├── report.ts     # 回帰ゲート・baseline・Markdown レポート
     │   │   │   ├── number.ts     # 数値の抽出（NFKC 正規化・桁区切りの除去）
-    │   │   │   └── index.ts      # @kuroko/core/eval の公開面
+    │   │   │   └── index.ts      # @wasao/kuroko/eval の公開面
     │   │   ├── adapters/         # コア同梱の最小アダプタ（サブパス公開）
     │   │   │   ├── ai-sdk/       # Vercel AI SDK アダプタ
     │   │   │   └── memory/       # インメモリ実装
@@ -93,7 +93,7 @@ kuroko/
     │   ├── test/
     │   │   └── golden/           # Golden Dataset（合成。dev.jsonl / holdout.jsonl。baseline.json はまだない。§9.4）
     │   └── package.json
-    ├── cli/                      # ← 「@kuroko/cli」。コアの一利用者
+    ├── cli/                      # ← 「@wasao/kuroko-cli」。コアの一利用者
     │   ├── src/
     │   │   ├── index.ts          # エントリ（bin）
     │   │   ├── run.ts            # コマンドの振り分け・ヘルプ・終了コード
@@ -107,7 +107,7 @@ kuroko/
     │   │   └── io.ts             # 終了コード・CliError・入出力の型
     │   └── package.json
     └── adapters/                 # ← 拡張アダプター（README に追加ガイド）
-        ├── stdout/               # @kuroko/adapter-stdout（SpecExporter の参照実装。非公開）
+        ├── stdout/               # @wasao/kuroko-adapter-stdout（SpecExporter の参照実装。非公開）
         └── (slack / github / store-redis … は未実装)
 ```
 
@@ -122,7 +122,7 @@ cli   ←  adapters/*   （原則なし。必要になったら ADR）
 | ルール | 理由 | 検査方法 |
 |---|---|---|
 | `core` は他パッケージを import しない | コアを純粋に保ち、配布物を軽くする | `dependency-cruiser` または ESLint `no-restricted-imports` |
-| `cli` / `adapters` は `@kuroko/core` の公開パス（`exports`）だけを import する | 内部構造への依存を防ぐ | 同上（`@kuroko/core/dist/*` と `/src/*` を禁止） |
+| `cli` / `adapters` は `@wasao/kuroko` の公開パス（`exports`）だけを import する | 内部構造への依存を防ぐ | 同上（`@wasao/kuroko/dist/*` と `/src/*` を禁止） |
 | コアに `process.stdin` / `console` / `bin` を置かない | CLI・実行環境の都合を持ち込まない | Biome（`packages/core/src` の override で `noConsole` / `noProcessGlobal` / `noRestrictedImports`）+ `bin` はテスト |
 | `core` の package.json に `bin` を置かない | CLI は別パッケージ | package.json レビュー |
 
@@ -1180,13 +1180,13 @@ kuroko resume --run <id> --gate <id> --decision <json|-> [--in <file|->] [spec �
 | `--model` | 環境変数 `KUROKO_MODEL` | `provider:model`。`spec` / `resume` / `score` で必須（なければ exit 2） |
 | `--code-findings` | — | `spec` と `score`。既存コードを調べた事実（`CodeFinding` の配列の JSON）を、`spec` は `start()` の、`score` は `agent.score()` の `codeFindings` に渡す。`-` は標準入力（`--in -` / `--spec -` と同時には使えず exit 2）。読めない・不正なら exit 2。`resume` は run に保存した事実を使い、`spec` / `resume` の確定後の採点にも run の事実を渡す |
 
-モデルの解決（`src/model.ts`）。CLI の依存は `@kuroko/core` と任意の peer `ai` だけで、プロバイダのパッケージは依存に入れない:
+モデルの解決（`src/model.ts`）。CLI の依存は `@wasao/kuroko` と任意の peer `ai` だけで、プロバイダのパッケージは依存に入れない:
 
-- `fake:<file>`: 応答を並べた JSON 配列を `createFakeModel()`（`@kuroko/core/testing`）に渡す。子プロセスのテストと、モデルを呼ばない試行に使う
+- `fake:<file>`: 応答を並べた JSON 配列を `createFakeModel()`（`@wasao/kuroko/testing`）に渡す。子プロセスのテストと、モデルを呼ばない試行に使う
 - `gateway:<provider>/<model>`: AI Gateway のモデル ID `<provider>/<model>` をそのまま `createAiSdkModel()` に渡す。AI Gateway を使うのはこの明示のときだけ
-- それ以外: `@kuroko/core/adapters/ai-sdk` を動的に読み（`ai` がなければ exit 2）、`@ai-sdk/<provider>` の、パッケージ名を camelCase にした export（`anthropic` / `openai` / `google` …）でモデルを作る。パッケージがなければ `npm install @ai-sdk/<provider>` を促して exit 2、export がなければ exit 2。パッケージの有無は `ERR_MODULE_NOT_FOUND` のうちそのパッケージ自身を指すものだけで判定し、そのパッケージが依存するものが欠けているときは元のエラーをそのまま投げる
+- それ以外: `@wasao/kuroko/adapters/ai-sdk` を動的に読み（`ai` がなければ exit 2）、`@ai-sdk/<provider>` の、パッケージ名を camelCase にした export（`anthropic` / `openai` / `google` …）でモデルを作る。パッケージがなければ `npm install @ai-sdk/<provider>` を促して exit 2、export がなければ exit 2。パッケージの有無は `ERR_MODULE_NOT_FOUND` のうちそのパッケージ自身を指すものだけで判定し、そのパッケージが依存するものが欠けているときは元のエラーをそのまま投げる
 
-コアへの設定: `redactor` は指定せず、コアの既定（`createDefaultRedactor()`）を使う。`onHumanGate` は上の対話・自動選択・保留、`store` は CLI のファイル Store（`src/store.ts`。1 run を1つの `RunSnapshot` JSON に置き、`create` / `save` / `appendEvent` をロックファイル（`<run>.json.lock`、30 秒で stale とみなす）で不可分にする。ロックは最大 5 秒待って取れなければ `version_conflict`。古いロックは rename で退避してから取り直し、退避したものが新しければ戻す。待ち時間と stale の閾値は `fileRunStore(dir, { lockTimeoutMs, staleMs })` で差し替えられる。`@kuroko/core/testing` の `RunStore` 契約テスト（`describeRunStoreContract()`）を通す）。`spec` / `resume` は確定後に `agent.score()` で採点し、要約に載せる（採点に失敗しても Spec は出力済みなので exit 0）。
+コアへの設定: `redactor` は指定せず、コアの既定（`createDefaultRedactor()`）を使う。`onHumanGate` は上の対話・自動選択・保留、`store` は CLI のファイル Store（`src/store.ts`。1 run を1つの `RunSnapshot` JSON に置き、`create` / `save` / `appendEvent` をロックファイル（`<run>.json.lock`、30 秒で stale とみなす）で不可分にする。ロックは最大 5 秒待って取れなければ `version_conflict`。古いロックは rename で退避してから取り直し、退避したものが新しければ戻す。待ち時間と stale の閾値は `fileRunStore(dir, { lockTimeoutMs, staleMs })` で差し替えられる。`@wasao/kuroko/testing` の `RunStore` 契約テスト（`describeRunStoreContract()`）を通す）。`spec` / `resume` は確定後に `agent.score()` で採点し、要約に載せる（採点に失敗しても Spec は出力済みなので exit 0）。
 
 #### 対話の流れ
 
@@ -1397,7 +1397,7 @@ type SpecLintOptions = {
 - 合否: 重み付きスコア ≥ 0.80 かつ 全軸 ≥ 2
 - ルーブリックは利用側が `defineRubric()` で差し替え可能。社内基準こそが資産であり、このライブラリは器を提供する
 
-実装は `eval/rubric.ts` の `defaultRubric`（`@kuroko/core/eval` から公開。`id: 'default-v1'`、`version: '3'`、`passThreshold: 0.8`、`minDimensionScore: 2`）。軸の ID は表の順に `grounding` / `testability` / `boundary_clarity` / `ambiguity_handling` / `completeness` / `scope_discipline` / `actionability`。各軸に 0〜4 点のアンカー文（日本語）を1つずつ持つ。`ReqPmConfig.rubric` を指定しなければ `agent.score()` はこれを使う。`version: '2'` で Boundary clarity と Completeness のアンカー 3・4 に禁止事項を入れた。制約と禁止事項は枠の違いだけで減点しない。禁止事項は `prohibitions` に限らず `constraints` に「〜しない」と書いたものも数え、`constraints` が空でも `prohibitions` があれば制約か禁止事項が書かれているものとして扱う（[ADR-0004](adr/0004-prohibitions.md)）。`version: '3'` で、Spec が見え方だけを決めることに合わせてアンカーを変えた。`testPlan`・影響範囲・制約・禁止事項が空でも減点せず（書いたものは根拠があること）、迷いどころは優先ルール・推す案・質問のどれで答えてもよく件数を問わない。Completeness は利用者ごとにどの場面で何が見えるかを、Scope discipline は作り方（部品の分け方・新しく作る値や関数の名前・寸法・使う部品）まで決めていないことを見る。重みは変えていない。旧新のアンカーの差と理由は [ADR-0008](adr/0008-lighter-spec.md)。アンカー文を変えたら `version` を上げ、baseline を作り直す。
+実装は `eval/rubric.ts` の `defaultRubric`（`@wasao/kuroko/eval` から公開。`id: 'default-v1'`、`version: '3'`、`passThreshold: 0.8`、`minDimensionScore: 2`）。軸の ID は表の順に `grounding` / `testability` / `boundary_clarity` / `ambiguity_handling` / `completeness` / `scope_discipline` / `actionability`。各軸に 0〜4 点のアンカー文（日本語）を1つずつ持つ。`ReqPmConfig.rubric` を指定しなければ `agent.score()` はこれを使う。`version: '2'` で Boundary clarity と Completeness のアンカー 3・4 に禁止事項を入れた。制約と禁止事項は枠の違いだけで減点しない。禁止事項は `prohibitions` に限らず `constraints` に「〜しない」と書いたものも数え、`constraints` が空でも `prohibitions` があれば制約か禁止事項が書かれているものとして扱う（[ADR-0004](adr/0004-prohibitions.md)）。`version: '3'` で、Spec が見え方だけを決めることに合わせてアンカーを変えた。`testPlan`・影響範囲・制約・禁止事項が空でも減点せず（書いたものは根拠があること）、迷いどころは優先ルール・推す案・質問のどれで答えてもよく件数を問わない。Completeness は利用者ごとにどの場面で何が見えるかを、Scope discipline は作り方（部品の分け方・新しく作る値や関数の名前・寸法・使う部品）まで決めていないことを見る。重みは変えていない。旧新のアンカーの差と理由は [ADR-0008](adr/0008-lighter-spec.md)。アンカー文を変えたら `version` を上げ、baseline を作り直す。
 
 ### 9.2 採点パイプライン
 
@@ -1411,7 +1411,7 @@ type SpecLintOptions = {
 
 #### 9.2.1 実装（`eval/`）
 
-公開 API（`@kuroko/core/eval`）。`defineRubric` はルートからだけ公開し、しきい値（bigram の一致率・回帰の 5 ポイント・ケース単位の低下の 0.10）・集計の内部関数・プロンプトの版の定数は公開しない:
+公開 API（`@wasao/kuroko/eval`）。`defineRubric` はルートからだけ公開し、しきい値（bigram の一致率・回帰の 5 ポイント・ケース単位の低下の 0.10）・集計の内部関数・プロンプトの版の定数は公開しない:
 
 ```ts
 export function checkSpec(spec: unknown, options?: CheckSpecOptions): DeterministicReport
@@ -1508,7 +1508,7 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 
 実装:
 
-- `npm run eval`（ルート）→ `npm run eval -w @kuroko/core` → `tsx scripts/eval.mts`。オプションは `--dataset <glob>`（複数可。位置引数も同じく扱う。既定 `test/golden/*.jsonl`。グロブはスクリプトが `packages/core` を基準に展開するので、シェルに展開させないようクオートする）、`--rubric <default-v1 | JSON ファイル>`、`--deterministic-only`、`--baseline <path>`（既定 `test/golden/baseline.json`）、`--base-baseline <path>`（base ブランチの baseline。`--baseline` と違えば、レポートの冒頭に「この PR は baseline を「X」から「Y」に変更している」と書く。ファイルがなければ base に baseline がないものとして扱い、読めなければその旨を書く）、`--update-baseline`（ゲートが pass で `error` のレコードがないときだけ書き込む。holdout のケースごとの結果 `cases` も書く。それ以外は終了コード 2）、`--case-regression <fail | strict | off>`（ケース単位の回帰ゲートのモード。既定 `fail`。既知の値以外は終了コード 2）、`--repeats <n>`（各レコードの実行回数。既定 1 で、PR の CI は k 倍にしない。正の整数以外は終了コード 2。1 以外で `--update-baseline` するときは、CI が使う既定の baseline を上書きしないよう `--baseline` で別のファイルを指定する。既定のパスのままなら終了コード 2）、`--flaky <fail | report>`（不安定なケースの扱い。既定 `fail`。既知の値以外は終了コード 2）、`--out <path>`、`--json <path>`、`--model <id>` / `--judge-model <id>`（既定は `KUROKO_EVAL_MODEL` / `KUROKO_EVAL_JUDGE_MODEL`、なければ `claude-haiku-5-5`。採点モデルの既定は生成モデルと同じ）。終了コードは 0 = pass、1 = ゲートで fail、2 = 引数（未知のオプションを含む）・データセット・ルーブリックや baseline の JSON の不備、baseline を更新できない
+- `npm run eval`（ルート）→ `npm run eval -w @wasao/kuroko` → `tsx scripts/eval.mts`。オプションは `--dataset <glob>`（複数可。位置引数も同じく扱う。既定 `test/golden/*.jsonl`。グロブはスクリプトが `packages/core` を基準に展開するので、シェルに展開させないようクオートする）、`--rubric <default-v1 | JSON ファイル>`、`--deterministic-only`、`--baseline <path>`（既定 `test/golden/baseline.json`）、`--base-baseline <path>`（base ブランチの baseline。`--baseline` と違えば、レポートの冒頭に「この PR は baseline を「X」から「Y」に変更している」と書く。ファイルがなければ base に baseline がないものとして扱い、読めなければその旨を書く）、`--update-baseline`（ゲートが pass で `error` のレコードがないときだけ書き込む。holdout のケースごとの結果 `cases` も書く。それ以外は終了コード 2）、`--case-regression <fail | strict | off>`（ケース単位の回帰ゲートのモード。既定 `fail`。既知の値以外は終了コード 2）、`--repeats <n>`（各レコードの実行回数。既定 1 で、PR の CI は k 倍にしない。正の整数以外は終了コード 2。1 以外で `--update-baseline` するときは、CI が使う既定の baseline を上書きしないよう `--baseline` で別のファイルを指定する。既定のパスのままなら終了コード 2）、`--flaky <fail | report>`（不安定なケースの扱い。既定 `fail`。既知の値以外は終了コード 2）、`--out <path>`、`--json <path>`、`--model <id>` / `--judge-model <id>`（既定は `KUROKO_EVAL_MODEL` / `KUROKO_EVAL_JUDGE_MODEL`、なければ `claude-haiku-5-5`。採点モデルの既定は生成モデルと同じ）。終了コードは 0 = pass、1 = ゲートで fail、2 = 引数（未知のオプションを含む）・データセット・ルーブリックや baseline の JSON の不備、baseline を更新できない
 - `ANTHROPIC_API_KEY` があれば、レコードごとに `createReqPmAgent`（ai-sdk アダプタ・Anthropic・thinking 無効・既定の `Redactor`・`autoApprove()`）で `start()` を通して Spec を作り、採点する。`completed` なら `spec` を、ゲートで止まったら `snapshot.specDraft` を `phase: 'draft'` で採点し、草案もなければ `no_spec`。ただし `model_unavailable` で失敗して草案もないときは、一時的な障害を品質 0 点として数えないよう例外にし、レコードを `error` にする（ゲートは fail）。キーがなければ `--deterministic-only` と同じく `idealSpec` の決定論チェックだけを行い、その旨をレポートの冒頭に書く
 - レポート（`formatEvalReport`）: モード・ルーブリック（id / version）・採点モデルと `judge-v1`・生成モデルとプロンプトのバージョン、ゲートの判定、分割（dev / holdout / 全体）ごとの件数・合格数・平均、軸別の平均と最低点未満の件数（最も弱い軸に印）、レコード一覧、失敗した Spec と理由（決定論の error・最低点未満の軸と rationale・閾値未満・生成の失敗）、前回との差分（holdout / dev の平均と軸別の平均、ケース単位の表（ID / 前回 / 今回 / 差分 / 変化の種類）と転落したケースの理由（「失敗した Spec」と同じ表示）。baseline に `cases` がなければ比べられない理由）、warning の一覧。`DatasetResult.notes` は呼び出し側の `notes` の後に冒頭の注記として出す。repeats が 2 以上なら、冒頭の表に `repeats`、分割ごとに `pass@k` / `pass^k`、レコード表に `passRate`（`2/3` など）と k 回のスコアの最小〜最大、不安定なケースの節（各回のスコアと判定）を足し、失敗の理由に「2 回目: …」と何回目かを付ける。ケース単位の表の前回・今回には `（fail、2/3）` のように `passRate` を添える
 - ゲート（`evaluateGate`）: 次のいずれかで fail。`error` のレコードがある、決定論チェックの error（`CLAIM_FORBIDDEN` / `QUOTE_MISMATCH` / `AC_UNVERIFIABLE` など）を持つレコードが1件でもある（LLM が満点を付けていても。決定論のみのモードと同じ扱い）、LLM 採点のときに holdout の平均が `passThreshold` 未満、回帰ゲートが fail、ケース単位の回帰ゲートが fail（失敗理由に「gd-102 が前回の pass から fail に転落した（0.812 → 0.774）」のようにケースの ID と前後のスコアを入れる）。repeats が 2 以上の LLM 採点では、さらに holdout の `pass^k` が `passThreshold` 未満（平均の判定に加えて当てる）と、holdout の**不安定なケース**（k 回のうち 1 回以上 k 回未満 pass。`passRate` が 0 のケースは安定して落ちているので含めない）があるときも fail。不安定なケースの扱いは `evaluateGate(result, { flaky })` で選ぶ（`fail` が既定。`report` は不安定なケースそのものを理由に fail にしないだけで、holdout の `pass^k` の判定と、ケース単位の回帰（k 回すべて pass で比べる）の転落の判定は残る。`npm run eval -- --flaky`）。dev の不安定なケースは一覧に出すだけで判定に使わない（dev はプロンプト調整用で、平均やケース単位の回帰も holdout だけで判定するため）。結果の `flaky`（`{ status, mode, cases: { id, split, passes, repeats }[] }`）は repeats が 2 以上の LLM 採点のときだけ返す
@@ -1566,7 +1566,7 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 代わりに、利用者が自分の持つ情報（顧客 DB・CRM の氏名、社員名簿）で氏名を伏せる `Redactor` を差し込む。独自の `Redactor` を渡すと既定の実装は使われないため、メール・電話番号などのマスクも残すには既定の実装と組み合わせる。例:
 
 ```ts
-import { createDefaultRedactor, createReqPmAgent, type Redactor } from '@kuroko/core'
+import { createDefaultRedactor, createReqPmAgent, type Redactor } from '@wasao/kuroko'
 
 const knownNames = ['山田 太郎', '山田', 'Taro Yamada'].filter(Boolean)
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -1624,5 +1624,5 @@ createReqPmAgent({ model, store, redactor })
 | 3 | ルーブリックの所有者 | 利用側が必ず定義／`default-v1` を同梱 | 設計判断済み: 同梱しつつ差し替え可 |
 | 4 | Issue 起票アダプタの初期対応 | GitHub のみ／Jira も | 利用状況次第（Phase 3 以降） |
 | 5 | schemaVersion の互換方針 | 破壊的変更のみ major／フィールド追加も minor | 決定済み: 破壊的変更のときだけ上げ、任意フィールドの追加では上げない（[ADR-0003](adr/0003-schema-version-compatibility.md)。最初の適用例は `EvalBaseline.cases`） |
-| 6 | CLI の配布方法 | `@kuroko/cli` を単独配布／コアの `bin` に同居（不採用） | 設計判断済み: 別パッケージ（[ADR-0002](adr/0002-hybrid-core-cli-monorepo.md)） |
+| 6 | CLI の配布方法 | `@wasao/kuroko-cli` を単独配布／コアの `bin` に同居（不採用） | 設計判断済み: 別パッケージ（[ADR-0002](adr/0002-hybrid-core-cli-monorepo.md)） |
 | 7 | CLI の対話 UI | `node:readline` のみ／`@inquirer/prompts` 等 | 決定済み: `node:readline/promises` のみ（依存を足さない。§6.4） |

@@ -19,13 +19,13 @@
 
 ```
 packages/
-├── core/       → @kuroko/core      （配布の本体。純粋ライブラリ）
-├── cli/        → @kuroko/cli       （開発・検証用の薄いアダプター）
+├── core/       → @wasao/kuroko     （配布の本体。純粋ライブラリ）
+├── cli/        → @wasao/kuroko-cli （開発・検証用の薄いアダプター）
 └── adapters/   → 将来枠（slack / github-issues / store-redis …）
 ```
 
 - `core` は他パッケージを import しない。実行時依存は `zod` のみ
-- `cli` は `@kuroko/core` の `exports` に載った公開 API だけを使う。内部パス（`src` / `dist`）の import は CI で禁止
+- `cli` は `@wasao/kuroko` の `exports` に載った公開 API だけを使う。内部パス（`src` / `dist`）の import は CI で禁止
 - コアに `bin` を置かない
 - 依存方向は `core ← cli`、`core ← adapters/*`。逆流は禁止
 - CLI の仕様（コマンド・終了コード・対話）は [architecture.md §6.4](../architecture.md#64-cli-アダプタ仕様packagescli)
@@ -61,3 +61,4 @@ packages/
 - npm 公共公開には `@kuroko` スコープ（npm 組織）の取得が必要。未取得なら Phase 3 で「組織を作る／非スコープ名（`kuroko-core` 等）に変える」を判断する
 - GitHub Packages はスコープが GitHub アカウント／組織に縛られ（`@iwasawahideto/...`）、利用側の import 名が変わる。公開が決まるまでは tarball 配布を既定にする
 - 名前は Phase 0 で固定し、実装開始後に変えない（import 文と `exports` に影響するため）
+- 追記（2026-12-15）: 初回の publish 前に、npm ユーザー wasao の個人スコープ `@wasao` で公開すると決め、`@wasao/kuroko` / `@wasao/kuroko-cli` / `@wasao/kuroko-adapter-*` に改名した（Organization は取らない。[package.md §1.1](../package.md#11-パッケージ名とスコープ)）

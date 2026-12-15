@@ -1,19 +1,19 @@
-# @kuroko/cli
+# @wasao/kuroko-cli
 
-`@kuroko/core` を手元で試すための薄い CLI アダプター。顧客要望をファイルか標準入力から渡し、人間ゲートを対話で回して、Spec を JSON / Markdown で出力します。
+`@wasao/kuroko` を手元で試すための薄い CLI アダプター。顧客要望をファイルか標準入力から渡し、人間ゲートを対話で回して、Spec を JSON / Markdown で出力します。
 
 CLI はコアの公開 API だけを呼びます。判断ロジック・プロンプト・停止条件はコアにあり、CLI は入力の収集・ゲートの提示・出力の整形だけを担います。
 
 ## インストール
 
 ```bash
-npm install -g @kuroko/cli ai @ai-sdk/anthropic
+npm install -g @wasao/kuroko-cli ai @ai-sdk/anthropic
 # または
-npx -p @kuroko/cli -p ai -p @ai-sdk/anthropic kuroko --help
+npx -p @wasao/kuroko-cli -p ai -p @ai-sdk/anthropic kuroko --help
 ```
 
 - 対応 Node.js: 26 以上
-- 依存は `@kuroko/core` だけです。モデルを呼ぶには任意の peer 依存 `ai`（7 系）と、使うプロバイダのパッケージ（`@ai-sdk/anthropic` 4 系など、ai@7 に対応する版）を一緒に入れてください
+- 依存は `@wasao/kuroko` だけです。モデルを呼ぶには任意の peer 依存 `ai`（7 系）と、使うプロバイダのパッケージ（`@ai-sdk/anthropic` 4 系など、ai@7 に対応する版）を一緒に入れてください
 
 ## モデルの指定
 
@@ -26,7 +26,7 @@ kuroko spec --in feedback.md --model anthropic:claude-haiku-5-5
 
 | provider | 解決のしかた |
 |---|---|
-| `fake` | `fake:<file>`。`<file>` は応答を並べた JSON 配列（`[{ "object": ... }, ...]`）で、コアの `createFakeModel()`（`@kuroko/core/testing`）に渡します。モデルを呼ばずに一連を試すとき・テスト用 |
+| `fake` | `fake:<file>`。`<file>` は応答を並べた JSON 配列（`[{ "object": ... }, ...]`）で、コアの `createFakeModel()`（`@wasao/kuroko/testing`）に渡します。モデルを呼ばずに一連を試すとき・テスト用 |
 | `gateway` | `gateway:<provider>/<model>`（例: `gateway:anthropic/claude-haiku-5-5`）。AI Gateway のモデル ID としてそのまま使います（`AI_GATEWAY_API_KEY` が必要）。`/` がなければ exit 2 |
 | それ以外 | `@ai-sdk/<provider>` の既定のプロバイダ（`anthropic` / `openai` / `google` など、パッケージ名を camelCase にした export）でモデルを作ります。パッケージが入っていなければ `npm install @ai-sdk/<provider>` を促して exit 2、その export がなければ exit 2。AI Gateway へは自動で切り替えません |
 
@@ -135,7 +135,7 @@ kuroko resume --run <run-id> --gate <gate-id> --store /tmp/kuroko-501/runs \
 echo '{"type":"answer","text":"対象は管理者"}' | kuroko resume --run <id> --gate <id> --decision - --in feedback.md
 ```
 
-- `--decision` は `HumanDecision` の JSON（`choose` / `answer` / `edit` / `reject`。詳細は `@kuroko/core` の README）。`decidedBy` を省くと `kuroko-cli` を入れます
+- `--decision` は `HumanDecision` の JSON（`choose` / `answer` / `edit` / `reject`。詳細は `@wasao/kuroko` の README）。`decidedBy` を省くと `kuroko-cli` を入れます
 - **Intake 段階のゲート（情報不足で止まった `needs_input`）に `answer` を返すときは `--in` で元のフィードバックを渡します**（原文は保存していないため。内容がハッシュと一致しなければ exit 2）
 - gate の ID が違うなど、決定が受け付けられなければコアのエラー（`invalid_input: ...`）をそのまま出して exit 2
 - 同じゲートに同じ決定を何度送っても1回だけ適用されます。適用済みのゲートに別の決定を送ると exit 5（`version_conflict`）

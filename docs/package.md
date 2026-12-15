@@ -15,24 +15,26 @@ kuroko/                  private（ワークスペースルート）
 ├── examples/                  tarball / npm から入れて動かすサンプル（ワークスペースではない）
 ├── scripts/                   package-smoke.mjs / examples-smoke.mjs
 └── packages/
-    ├── core/                  → @kuroko/core（配布の本体）
-    ├── cli/                   → @kuroko/cli（開発・検証用）
+    ├── core/                  → @wasao/kuroko（配布の本体）
+    ├── cli/                   → @wasao/kuroko-cli（開発・検証用）
     └── adapters/              拡張アダプター（配下に個別パッケージ。stdout は参照実装）
 ```
 
 | パッケージ | npm 名 | 役割 | 配布 |
 |---|---|---|---|
-| core | `@kuroko/core` | コアライブラリ（パイプライン・契約・採点） | する（本体） |
-| cli | `@kuroko/cli` | 対話・ファイル入出力の薄いアダプター | する（任意。まずは `npx` 用） |
-| adapters/* | `@kuroko/adapter-*` | Slack 承認・GitHub Issue 起票・永続 Store など | 将来（必要になったものから）。`adapters/stdout` は参照実装で公開しない（`private: true`） |
+| core | `@wasao/kuroko` | コアライブラリ（パイプライン・契約・採点） | する（本体） |
+| cli | `@wasao/kuroko-cli` | 対話・ファイル入出力の薄いアダプター | する（任意。まずは `npx` 用） |
+| adapters/* | `@wasao/kuroko-adapter-*` | Slack 承認・GitHub Issue 起票・永続 Store など | 将来（必要になったものから）。`adapters/stdout` は参照実装で公開しない（`private: true`） |
 
 ### 1.1 パッケージ名とスコープ
 
-- プロジェクト名は **kuroko**。npm のパッケージは `@kuroko/core` / `@kuroko/cli`（スコープ付き）
-- `@kuroko` スコープで公開するには npm の組織（scope）が必要。**2026-12-14 時点で未取得**（所有者の作業待ち。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)）。取れなければ `@iwasawahideto/*` に切り替えるかを決める（§11 #2）
+- プロジェクト名は **kuroko**。npm のパッケージは `@wasao/kuroko` / `@wasao/kuroko-cli`（スコープ付き。CLI のコマンド名は `kuroko`）
+- スコープは **`@wasao`（npm ユーザー wasao の個人スコープ）に決定**（2026-12-15）。所有者の別プロジェクト kagemusha（`@wasao/kagemusha`）と揃える。個人スコープなので npm の Organization は不要
+- core は import 名を短くするため `@wasao/kuroko` とし、`-core` を付けない。cli は `@wasao/kuroko-cli`、アダプタは `@wasao/kuroko-adapter-<name>`
+- npm の `kuroko` / `kuroko-cli` は他者が使用済みのため、非スコープ名にはしない
 - GitHub Packages はスコープが GitHub アカウント／組織に縛られる（`@iwasawahideto/...`）ため import 名が変わる。npm 公共レジストリへの公開が決まった（§7）ので使わない。npm に公開するまでの間と、npm を使わない相手には tarball で配る
 
-名前は Phase 0 で固定する。後からの改名は import 文と `exports` に影響するため、実装開始後に変えない。
+名前は初回の publish 前に決めた。公開後の改名は import 文と `exports` に影響するため、変えない。
 
 ---
 
@@ -40,7 +42,7 @@ kuroko/                  private（ワークスペースルート）
 
 - **npm workspaces**（Node 同梱。pnpm は追加ツールが要るため、2〜4パッケージ規模では過剰）
 - ルートは `private: true`。公開するのは `packages/*` のみ
-- 依存の参照は `"@kuroko/core": "^0.0.0"` のように現在のコアのバージョンを含む範囲で書く（範囲を満たすので npm が同一ワークスペースへリンクする）。`changeset version` が fixed グループのバージョンに合わせてこの範囲を更新する（例: `^0.0.0` → `^0.1.0`）。`"*"` は changesets が書き換えず、そのまま公開されると任意のコアを受け入れてしまうため使わない
+- 依存の参照は `"@wasao/kuroko": "^0.0.0"` のように現在のコアのバージョンを含む範囲で書く（範囲を満たすので npm が同一ワークスペースへリンクする）。`changeset version` が fixed グループのバージョンに合わせてこの範囲を更新する（例: `^0.0.0` → `^0.1.0`）。`"*"` は changesets が書き換えず、そのまま公開されると任意のコアを受け入れてしまうため使わない
 - 対応する Node（`engines.node`）は、公開する時点の Active LTS 以上にする（いまは `>=26`）。次の見直しは Node 28 が Active LTS になる頃を目安にし、Node は 27 から年 1 回のリリースになる予定なので、時期はその時点のリリース計画で確かめる
 - ルートのスクリプトは全ワークスペースへ委譲する。publish のスクリプトは置かない（publish は CI だけ。[release.md](release.md)）
 
@@ -53,7 +55,7 @@ kuroko/                  private（ワークスペースルート）
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "test:integration": "npm run test:integration -w @kuroko/core",
+    "test:integration": "npm run test:integration -w @wasao/kuroko",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc --noEmit -p tsconfig.json",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
@@ -61,7 +63,7 @@ kuroko/                  private（ワークスペースルート）
     "attw": "attw --pack packages/core --profile node16",
     "smoke": "node scripts/package-smoke.mjs",
     "examples:smoke": "node scripts/examples-smoke.mjs",
-    "eval": "npm run eval -w @kuroko/core --",
+    "eval": "npm run eval -w @wasao/kuroko --",
     "changeset": "changeset",
     "version": "changeset version"
   }
@@ -74,13 +76,13 @@ kuroko/                  private（ワークスペースルート）
 
 ---
 
-## 3. core（`@kuroko/core`）
+## 3. core（`@wasao/kuroko`）
 
 配布の本体。**実行時依存は `zod` のみ**（`ai` は任意 peer）。
 
 ```json
 {
-  "name": "@kuroko/core",
+  "name": "@wasao/kuroko",
   "version": "0.0.0",
   "type": "module",
   "exports": {
@@ -163,27 +165,27 @@ kuroko/                  private（ワークスペースルート）
 
 ---
 
-## 4. cli（`@kuroko/cli`）
+## 4. cli（`@wasao/kuroko-cli`）
 
 コアの公開 API だけを呼ぶ薄いアダプター。対話・入出力・整形のみを持ち、判断ロジックを持たない。
 
 ```json
 {
-  "name": "@kuroko/cli",
+  "name": "@wasao/kuroko-cli",
   "version": "0.0.0",
   "type": "module",
   "bin": { "kuroko": "./dist/index.js" },
   "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
   "engines": { "node": ">=26" },
   "publishConfig": { "access": "public", "provenance": true, "registry": "https://registry.npmjs.org/" },
-  "dependencies": { "@kuroko/core": "^0.0.0" },
+  "dependencies": { "@wasao/kuroko": "^0.0.0" },
   "peerDependencies": { "ai": "^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
 }
 ```
 
-- 依存は `@kuroko/core` のみ（+ optional の `ai`）。`zod` は core 経由で入る
-- `packages/core/src/**` を直接 import しない。`@kuroko/core` の `exports` だけを使う
+- 依存は `@wasao/kuroko` のみ（+ optional の `ai`）。`zod` は core 経由で入る
+- `packages/core/src/**` を直接 import しない。`@wasao/kuroko` の `exports` だけを使う
 - CLI の仕様（コマンド・フラグ・終了コード・対話の流れ）は [architecture.md §6.4](architecture.md#64-cli-アダプタ仕様packagescli)
 
 ### 4.1 コアと CLI のバージョン関係
@@ -206,7 +208,7 @@ kuroko/                  private（ワークスペースルート）
 
 - `postinstall` などの install 時スクリプトは**持たない**
 - ルートからのビルドは core → cli の順（`npm run build --workspaces` は定義順に実行されるため、`packages` の並びを core, cli にする）
-- cli は `@kuroko/core` を利用者と同じく `exports` 経由で core の `dist` から解決する（tsconfig の `paths` や Vitest の alias で core の `src` を直接見ない）。そのため `build` を `typecheck` / `test` より先に実行する
+- cli は `@wasao/kuroko` を利用者と同じく `exports` 経由で core の `dist` から解決する（tsconfig の `paths` や Vitest の alias で core の `src` を直接見ない）。そのため `build` を `typecheck` / `test` より先に実行する
 - テストは Vitest。`packages/core/test` に単体・統合、`packages/cli/test` に CLI の入出力テスト（ビルド済みの `dist/index.js` を子プロセス（`spawnSync`）で実行し、標準入出力と終了コードを検証する。ファイル Store だけは `src` を直接テストする）。tarball に入った CLI の bin を動かす確認は `package-smoke` が担う
 
 ---
@@ -215,7 +217,7 @@ kuroko/                  private（ワークスペースルート）
 
 - SemVer。`0.x` の間は破壊的変更を許容するが、`schemaVersion` は別管理
 - 公開 API の型（`Spec` / `TriageResult` / `HumanGate`）の破壊的変更は **major** と `schemaVersion` の更新を同時に行う
-- changesets の **fixed グループ**に `@kuroko/core` と `@kuroko/cli` を入れ、常に同じバージョンで出す
+- changesets の **fixed グループ**に `@wasao/kuroko` と `@wasao/kuroko-cli` を入れ、常に同じバージョンで出す
 - リリースは GitHub Actions のタグ push（`v*`）で行う（`.github/workflows/release.yml`）。`npm publish` は CI のみ（手元から禁止）。publish 順は core → cli。tarball を GitHub Release に添付する。手順は [release.md](release.md)
 - 最初のリリースは `0.1.0`（Phase 0〜2 の成果と Phase 3 の配布整備をまとめたもの。Phase 0・1 の終わりには版を切っていない）。以降は Phase の区切りで minor を切る
 - `1.0.0` は当初 Phase 3 の完了時としていたが、切らない。理由と切る条件は [release.md §8](release.md#8-100-の判断メモ)
@@ -227,7 +229,7 @@ changesets 設定の要点:
   "$schema": "https://unpkg.com/@changesets/config@3.1.4/schema.json",
   "access": "public",
   "baseBranch": "main",
-  "fixed": [["@kuroko/core", "@kuroko/cli"]],
+  "fixed": [["@wasao/kuroko", "@wasao/kuroko-cli"]],
   "updateInternalDependencies": "patch",
   "privatePackages": { "version": false, "tag": false }
 }
@@ -246,16 +248,16 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 
 | 方式 | コマンド例 | 公開範囲 | 既定 |
 |---|---|---|---|
-| **A. tarball 配布** | `npm pack --workspace=packages/core` → 受け取った側で `npm i ./kuroko-core-0.1.0.tgz` | 受け取った人のみ | npm 公開までの間と、npm を使わない相手向け（GitHub Release に添付） |
+| **A. tarball 配布** | `npm pack --workspace=packages/core` → 受け取った側で `npm i ./wasao-kuroko-0.1.0.tgz` | 受け取った人のみ | npm 公開までの間と、npm を使わない相手向け（GitHub Release に添付） |
 | **B. GitHub リポジトリから** | `npm i github:iwasawahideto/kuroko`（モノレポのため `#workspace=` 指定が必要。環境差あり） | リポジトリ権限を持つ人のみ | A が不便な場合 |
 | **C. GitHub Packages** | `.npmrc` に `@iwasawahideto:registry=https://npm.pkg.github.com` → `npm i @iwasawahideto/kuroko`（**import 名が変わる**） | リポジトリ権限を持つ人のみ | 社内配布が必要になったら |
-| **D. npm 公共レジストリ** | CI（`release.yml`）が tarball を `npm publish`（provenance は `publishConfig`） | 世界に公開 | **採用（2026-12-13 決定。#9）**。`@kuroko` スコープの取得待ち |
+| **D. npm 公共レジストリ** | CI（`release.yml`）が tarball を `npm publish`（provenance は `publishConfig`） | 世界に公開 | **採用（2026-12-13 決定。#9）**。npm 上のパッケージの作成と Trusted Publisher の登録待ち |
 
 補足:
 
-- A は import 名（`@kuroko/core`）を変えずに配れるため、npm 公開までの配布に使う。B（モノレポのサブディレクトリ指定）は npm のバージョンによって挙動が違い、配布方法としては案内しない
+- A は import 名（`@wasao/kuroko`）を変えずに配れるため、npm 公開までの配布に使う。B（モノレポのサブディレクトリ指定）は npm のバージョンによって挙動が違い、配布方法としては案内しない
 - C はスコープが GitHub アカウントに縛られるため、利用側の import 文が `@iwasawahideto/kuroko` に変わる。社内専用なら許容できるが、配布先が増えるなら A/D を優先する
-- D の判断の記録と、公開すると何が見えるかは [release.md §7](release.md#7-公開範囲の判断記録)。残りの作業: `@kuroko` スコープ（npm 組織）の取得と Trusted Publisher の登録（所有者。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)）。`repository` などのメタデータと同梱物・install スクリプトの CI 検査は #9 で追加済み（`package-smoke`）。publish のワークフロー（Trusted Publishing + provenance）は #8 で追加済み
+- D の判断の記録と、公開すると何が見えるかは [release.md §7](release.md#7-公開範囲の判断記録)。残りの作業: npm ユーザー wasao での `@wasao/kuroko` / `@wasao/kuroko-cli` の作成と Trusted Publisher の登録（所有者。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)）。`repository` などのメタデータと同梱物・install スクリプトの CI 検査は #9 で追加済み（`package-smoke`）。publish のワークフロー（Trusted Publishing + provenance）は #8 で追加済み
 - どの方式でも、`packages/core` の README は単体で読める内容にする（モノレポのルート README を相対リンクで参照しない）
 - 各配布パッケージには `LICENSE` を同梱する。`packages/*/LICENSE` はルートの `LICENSE` のコピーで、ルートを変えたら各パッケージへもコピーする。`package-smoke` が tarball 内の `LICENSE` とルートの `LICENSE` のバイト単位の一致を検査する
 
@@ -271,17 +273,17 @@ Private の段階では「誰に見せるか」を選べたが、このリポジ
 ## 8. 利用者側の前提
 
 - `tsconfig.json` の `moduleResolution` は `bundler` または `node16`/`nodenext`（`exports` を解決するため）
-- ESM: `import { createReqPmAgent } from '@kuroko/core'`
-- CJS: `const { createReqPmAgent } = require('@kuroko/core')`
-- アダプタ: `import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'`
-- CLI: `npx @kuroko/cli spec --in feedback.md`（bin 名は `kuroko`）
+- ESM: `import { createReqPmAgent } from '@wasao/kuroko'`
+- CJS: `const { createReqPmAgent } = require('@wasao/kuroko')`
+- アダプタ: `import { createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'`
+- CLI: `npx @wasao/kuroko-cli spec --in feedback.md`（bin 名は `kuroko`）
 
 最小の利用例:
 
 ```ts
-import { createReqPmAgent } from '@kuroko/core'
-import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
+import { createReqPmAgent } from '@wasao/kuroko'
+import { createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'
+import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
 import { openai } from '@ai-sdk/openai'
 
 const agent = createReqPmAgent({
@@ -369,7 +371,7 @@ cooldown を経た版の PR のうち、minor / patch は CI の必須チェッ�
 | # | 論点 | 既定 | 決めるタイミング |
 |---|---|---|---|
 | 1 | ライセンス | **MIT**（#9 で `LICENSE` と各 package.json を整備） | 決定済み |
-| 2 | `@kuroko` スコープの取得可否 | npm の `kuroko` / `kuroko-cli` は既に使用済み。`@kuroko` が使えなければ `@iwasawahideto/*` へ切り替え | 初回の publish 前（2026-12-14 時点で未取得。所有者の作業） |
+| 2 | npm のスコープ | **`@wasao`（npm ユーザー wasao の個人スコープ）**。kagemusha（`@wasao/kagemusha`）と同じ。Organization は不要。npm の `kuroko` / `kuroko-cli` は既に使用済みのため非スコープ名にはしない。core は import 名を短くするため `@wasao/kuroko`（§1.1） | 決定済み（2026-12-15） |
 | 3 | `ai` の対応バージョン範囲 | `^7.0.0`。#25 で ai@5 系から移行（ai@5 の最新版も `@ai-sdk/provider-utils` → `undici@5` → `@fastify/busboy` の high の脆弱性を持ち、5 系の範囲では解消できないため）。アダプタ（`createAiSdkModel`）は ai@7 系で実装・テスト済み（`ai/test` の `MockLanguageModelV4` で検証）。5 / 6 系は含めない | 決定済み（#25）。`ai` の次の major は API 互換を確認してから広げる |
-| 4 | CLI の公開範囲 | core と同じく公開（`@kuroko/cli`） | 決定済み（core と同じ版で公開。tarball でも配る） |
+| 4 | CLI の公開範囲 | core と同じく公開（`@wasao/kuroko-cli`） | 決定済み（core と同じ版で公開。tarball でも配る） |
 | 5 | adapters の分割単位 | 1サービス1パッケージ | 最初のアダプタ追加時 |

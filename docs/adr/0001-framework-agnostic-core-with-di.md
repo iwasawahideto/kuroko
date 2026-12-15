@@ -20,7 +20,7 @@
 
 **コアはフレームワーク非依存とし、外部との接点をすべてポート（インターフェース）として注入する。**
 
-- モデル: `ModelPort`（構造化出力のみ）。Vercel AI SDK は `@kuroko/core/adapters/ai-sdk` で適合させる
+- モデル: `ModelPort`（構造化出力のみ）。Vercel AI SDK は `@wasao/kuroko/adapters/ai-sdk` で適合させる
 - 保存: `RunStore`（インメモリ実装を同梱、永続化は利用側）
 - 人間の確認: `HumanGateHandler`（Slack / CLI / Web 何でも）
 - 採点基準: `Rubric`（既定を同梱しつつ差し替え可）

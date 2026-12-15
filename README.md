@@ -45,8 +45,8 @@
 ```mermaid
 flowchart TB
   subgraph Host["利用側（Web API / Slack bot / バッチ / CLI）"]
-    H["@kuroko/core の createReqPmAgent()"]
-    CLI["@kuroko/cli<br/>対話ゲート・ファイル入出力"]
+    H["@wasao/kuroko の createReqPmAgent()"]
+    CLI["@wasao/kuroko-cli<br/>対話ゲート・ファイル入出力"]
   end
 
   subgraph Core["packages/core（純粋ライブラリ）"]
@@ -124,11 +124,11 @@ sequenceDiagram
 kuroko/
 ├── package.json                  # ワークスペースルート（private）
 ├── packages/
-│   ├── core/                     # @kuroko/core ← npm 配布の本体
+│   ├── core/                     # @wasao/kuroko ← npm 配布の本体
 │   │   ├── package.json          # exports / peerDeps / files
 │   │   ├── src/                  # contracts / ports / pipeline / agents / eval
 │   │   └── test/
-│   ├── cli/                      # @kuroko/cli ← 開発・手元検証用の薄い CLI
+│   ├── cli/                      # @wasao/kuroko-cli ← 開発・手元検証用の薄い CLI
 │   │   ├── package.json          # bin: kuroko
 │   │   └── src/
 │   └── adapters/                 # 拡張アダプター（README に追加ガイド。stdout は参照実装）
@@ -138,14 +138,14 @@ kuroko/
 
 | パッケージ | 役割 | 依存してよいもの | 依存してはいけないもの |
 |---|---|---|---|
-| `@kuroko/core`（core） | Intake / PM / Human Gate / Eval のコアロジック、Zod スキーマ、DI ポート。**npm 配布の本体** | `zod` のみ（実行時）。`ai` は任意 peer（アダプタ用） | CLI・Web フレームワーク・DB・Slack・GitHub・特定モデルSDK |
-| `@kuroko/cli`（cli） | 標準入力 / ファイルから要望を渡し、人間ゲートを対話で回し、Spec を JSON / Markdown で出力する | `@kuroko/core` の公開 API のみ | コアの内部モジュール（`src/pipeline/...` の直接 import） |
+| `@wasao/kuroko`（core） | Intake / PM / Human Gate / Eval のコアロジック、Zod スキーマ、DI ポート。**npm 配布の本体** | `zod` のみ（実行時）。`ai` は任意 peer（アダプタ用） | CLI・Web フレームワーク・DB・Slack・GitHub・特定モデルSDK |
+| `@wasao/kuroko-cli`（cli） | 標準入力 / ファイルから要望を渡し、人間ゲートを対話で回し、Spec を JSON / Markdown で出力する | `@wasao/kuroko` の公開 API のみ | コアの内部モジュール（`src/pipeline/...` の直接 import） |
 | `packages/adapters/*` | Slack 承認、GitHub Issue 起票、永続 Store など、外部サービスとの接続（`stdout` の参照実装のみ。ほかは未実装） | それぞれの SDK + コアのポート | コア本体への逆依存 |
 
 **境界のルール**（CI で機械的に検査する）
 
 1. `packages/core` は `packages/*` の他パッケージを import しない
-2. `packages/cli` / `adapters/*` は `@kuroko/core` の `exports` に載ったパスだけを import する（`dist` の深いパスや `src` は禁止）
+2. `packages/cli` / `adapters/*` は `@wasao/kuroko` の `exports` に載ったパスだけを import する（`dist` の深いパスや `src` は禁止）
 3. コアに `bin` を置かない。CLI 用の都合（プロンプト文言・色・TTY 判定）をコアに入れない
 
 ---
@@ -159,9 +159,9 @@ kuroko/
 コアは Vercel AI SDK・OpenAI・LangChain・Mastra のどれにも依存しない。モデル呼び出しは `ModelPort`、保存は `RunStore`、人間への確認は `HumanGateHandler`、採点基準は `Rubric` として注入する。
 
 ```ts
-import { createReqPmAgent, defineRubric } from '@kuroko/core'
-import { createAiSdkModel } from '@kuroko/core/adapters/ai-sdk'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
+import { createReqPmAgent, defineRubric } from '@wasao/kuroko'
+import { createAiSdkModel } from '@wasao/kuroko/adapters/ai-sdk'
+import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
 import { openai } from '@ai-sdk/openai'
 
 const agent = createReqPmAgent({
@@ -217,7 +217,7 @@ Spec が決めるのは見え方（誰に・どの場面で・何がどう見え
 
 ```bash
 # CLI と、モデルを呼ぶための AI SDK・プロバイダを入れる（bin 名は kuroko）
-npm install -g @kuroko/cli ai @ai-sdk/anthropic
+npm install -g @wasao/kuroko-cli ai @ai-sdk/anthropic
 
 # モデルは --model <provider:model> か環境変数 KUROKO_MODEL で指定する
 export KUROKO_MODEL=anthropic:claude-haiku-5-5
@@ -239,11 +239,11 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 
 | subpath | 内容 | ランタイム依存 |
 |---|---|---|
-| `@kuroko/core` | コア（型・Zod スキーマ・パイプライン・状態機械・検証・Spec Critic） | `zod` のみ |
-| `@kuroko/core/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateText` の `Output.object` ベース） | peer: `ai` 7 系（任意） |
-| `@kuroko/core/adapters/memory` | インメモリの `RunStore`（`inMemoryStore()`。テスト・ローカル実行用） | なし |
-| `@kuroko/core/eval` | 既定ルーブリック `default-v1`・決定論チェック + LLM 採点・Golden Dataset の解析と実行・回帰ゲート・Markdown レポート | `zod` |
-| `@kuroko/core/testing` | フェイクモデル（`createFakeModel()`）とテスト用のゲートハンドラ（`autoApprove()`） | なし |
+| `@wasao/kuroko` | コア（型・Zod スキーマ・パイプライン・状態機械・検証・Spec Critic） | `zod` のみ |
+| `@wasao/kuroko/adapters/ai-sdk` | Vercel AI SDK アダプタ（`generateText` の `Output.object` ベース） | peer: `ai` 7 系（任意） |
+| `@wasao/kuroko/adapters/memory` | インメモリの `RunStore`（`inMemoryStore()`。テスト・ローカル実行用） | なし |
+| `@wasao/kuroko/eval` | 既定ルーブリック `default-v1`・決定論チェック + LLM 採点・Golden Dataset の解析と実行・回帰ゲート・Markdown レポート | `zod` |
+| `@wasao/kuroko/testing` | フェイクモデル（`createFakeModel()`）とテスト用のゲートハンドラ（`autoApprove()`） | なし |
 
 ### 5.4 Web フレームワーク・DB・CLI にロックインしない
 
@@ -256,11 +256,11 @@ CLI の責務は「入力を集める・ゲートを人間に見せる・結果�
 
 ### 5.5 配布設計
 
-- モノレポ（npm workspaces）。`packages/core` を `@kuroko/core` として配布し、`packages/cli` は `@kuroko/cli` として別途配布
+- モノレポ（npm workspaces）。`packages/core` を `@wasao/kuroko` として配布し、`packages/cli` は `@wasao/kuroko-cli` として別途配布
 - **ESM ファースト + CJS 互換**（`exports` を `import` / `require` で分け、それぞれ `types` → `default` の順。`.d.ts` と `.d.cts` を同梱）
 - `sideEffects: false`、`files: ["dist", "README.md", "LICENSE", "CHANGELOG.md"]`、`engines.node >= 26`
 - ビルドは `tsup`（パッケージごと）、テストは `vitest`、リリースは `changesets` + GitHub Actions（タグで core → cli の順に Trusted Publishing。[docs/release.md](docs/release.md)）
-- 公開範囲: このリポジトリは **Public（MIT）**。npm 公共レジストリに公開する（決定済み）。`@kuroko` スコープの取得までは tarball で配る（[§11](#11-現状と公開範囲)）
+- 公開範囲: このリポジトリは **Public（MIT）**。npm 公共レジストリに公開する（決定済み）。npm に公開するまでは tarball で配る（[§11](#11-現状と公開範囲)）
 - ライセンス: [MIT](LICENSE)。脆弱性の報告窓口は [§14](#14-セキュリティ)
 
 詳細は [docs/package.md](docs/package.md)。
@@ -343,8 +343,8 @@ kuroko/
 | [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成、スキーマの版、禁止事項、コードの事実、関連チケットと担当の分かれ） |
 | [docs/code-research.md](docs/code-research.md) | 既存コードを調べて事実（`CodeFinding`）を書く手順（読む順番・毎回見る観点・JSON の例） |
 | [SECURITY.md](SECURITY.md) | 脆弱性の報告方法・対象バージョン・対応と開示の方針・データの扱い |
-| [packages/core/README.md](packages/core/README.md) | `@kuroko/core` の使い方と API 一覧（公開シンボル全件） |
-| [packages/cli/README.md](packages/cli/README.md) | `@kuroko/cli` のコマンド・フラグ・終了コード |
+| [packages/core/README.md](packages/core/README.md) | `@wasao/kuroko` の使い方と API 一覧（公開シンボル全件） |
+| [packages/cli/README.md](packages/cli/README.md) | `@wasao/kuroko-cli` のコマンド・フラグ・終了コード |
 | [packages/adapters/README.md](packages/adapters/README.md) | アダプタ（Slack / GitHub Issue / 永続 Store など）の追加ガイド |
 | [examples/README.md](examples/README.md) | サンプルの動かし方（npm / tarball） |
 
@@ -369,16 +369,16 @@ kuroko/
 
 | 対象 | 状態 |
 |---|---|
-| `@kuroko/core` | 実装済み: 公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・停止条件と人間ゲート（中断・再開・冪等・回答期限・監査ログ）・SpecLint・Markdown / JSON 整形・ルーブリック採点と Golden Dataset（`@kuroko/core/eval`）・AI SDK / インメモリのアダプタ・テスト用のフェイク |
-| `@kuroko/cli` | 実装済み: `kuroko spec` / `resume` / `score` / `validate`、対話ゲート、ファイルの `RunStore` による別プロセスからの再開 |
+| `@wasao/kuroko` | 実装済み: 公開契約（Zod スキーマ）・DI ポート・Intake / PM / Spec Critic・停止条件と人間ゲート（中断・再開・冪等・回答期限・監査ログ）・SpecLint・Markdown / JSON 整形・ルーブリック採点と Golden Dataset（`@wasao/kuroko/eval`）・AI SDK / インメモリのアダプタ・テスト用のフェイク |
+| `@wasao/kuroko-cli` | 実装済み: `kuroko spec` / `resume` / `score` / `validate`、対話ゲート、ファイルの `RunStore` による別プロセスからの再開 |
 | `packages/adapters/*` | 追加ガイドと参照実装（`stdout`。非公開）だけ。Slack / GitHub / 永続 Store は未実装 |
 | examples | `ai-sdk-auto` / `ai-sdk-human` / `cli`。CI（`examples-smoke`）で tarball から入れて動くことを確かめている |
 | 評価 | Golden Dataset は合成データ 16 件（うちプロンプトインジェクションの攻撃ケース 4 件）。実データ・実モデルでの評価と `baseline.json` はまだ |
 
 ### 公開範囲
 
-- 本リポジトリは **Public**（MIT）。`@kuroko/core` / `@kuroko/cli` は **npm 公共レジストリに公開する**と決めた（2026-12-13。判断の記録は [docs/release.md §7](docs/release.md#7-公開範囲の判断記録)）
-- npm の `kuroko` / `kuroko-cli` は他者が使用済みのため、スコープ付きの名前を使う。`@kuroko` スコープ（npm の Organization）は**まだ取得していない**。取得と Trusted Publisher の登録が済むまで publish できない（[docs/release.md §1](docs/release.md#1-前提所有者の作業済むまで-publish-できない)）
+- 本リポジトリは **Public**（MIT）。`@wasao/kuroko` / `@wasao/kuroko-cli` は **npm 公共レジストリに公開する**と決めた（2026-12-13。判断の記録は [docs/release.md §7](docs/release.md#7-公開範囲の判断記録)）
+- npm の `kuroko` / `kuroko-cli` は他者が使用済みのため、npm ユーザー wasao の個人スコープ `@wasao` の名前を使う（Organization は不要）。npm 上のパッケージの作成と Trusted Publisher の登録が済むまで publish できない（[docs/release.md §1](docs/release.md#1-前提所有者の作業済むまで-publish-できない)）
 - `1.0.0` はまだ切らない（[docs/release.md §8](docs/release.md#8-100-の判断メモ)）
 
 ### いまの入れ方（tarball）
@@ -403,7 +403,7 @@ npm に公開されるまでは tarball で配る。GitHub Release の添付フ�
 
 ## 13. ライセンス
 
-[MIT](LICENSE)。配布パッケージ（`@kuroko/core` / `@kuroko/cli`）にも同梱する。
+[MIT](LICENSE)。配布パッケージ（`@wasao/kuroko` / `@wasao/kuroko-cli`）にも同梱する。
 
 ---
 

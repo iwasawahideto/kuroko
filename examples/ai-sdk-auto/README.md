@@ -1,8 +1,8 @@
 # ai-sdk-auto
 
-`@kuroko/core` と Vercel AI SDK のアダプタ（`@kuroko/core/adapters/ai-sdk`）で、顧客の声（`feedback.txt`）から Spec を作る最小構成です。人間ゲートでは推奨の選択肢を自動で選びます。
+`@wasao/kuroko` と Vercel AI SDK のアダプタ（`@wasao/kuroko/adapters/ai-sdk`）で、顧客の声（`feedback.txt`）から Spec を作る最小構成です。人間ゲートでは推奨の選択肢を自動で選びます。
 
-- どのゲートを自動で選ぶかは `@kuroko/core/testing` の `autoApprove()` の条件に従います（このサンプルはログを出すために包むだけ）。選ばないゲートに当たると止まり（`awaiting_human`）、exit 3 で終わります。人間に聞く形は [ai-sdk-human](../ai-sdk-human/) を見てください
+- どのゲートを自動で選ぶかは `@wasao/kuroko/testing` の `autoApprove()` の条件に従います（このサンプルはログを出すために包むだけ）。選ばないゲートに当たると止まり（`awaiting_human`）、exit 3 で終わります。人間に聞く形は [ai-sdk-human](../ai-sdk-human/) を見てください
 - 確定した Spec は Markdown（`formatSpecMarkdown`）で標準出力に、進捗は標準エラー出力に出します
 
 ## 入れる
@@ -13,7 +13,7 @@ npm install   # npm 公開後
 
 npm 公開前は tarball で入れます（[入れ方](../../docs/release.md#6-tarball-での入れ方npm-を使わない場合)）。
 
-`@kuroko/core` のほかに `ai`（7 系）・`zod`（4 系）・`@ai-sdk/anthropic`（4 系）を使います（`package.json` に記載済み）。
+`@wasao/kuroko` のほかに `ai`（7 系）・`zod`（4 系）・`@ai-sdk/anthropic`（4 系）を使います（`package.json` に記載済み）。
 
 ## 実モデルで動かす
 

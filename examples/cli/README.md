@@ -1,6 +1,6 @@
 # cli
 
-`@kuroko/cli` を入れて、`kuroko spec` でフィードバック（`feedback.md`）から Spec を作るサンプルです。
+`@wasao/kuroko-cli` を入れて、`kuroko spec` でフィードバック（`feedback.md`）から Spec を作るサンプルです。
 
 ## 入れる
 
@@ -49,4 +49,4 @@ npx kuroko spec --in feedback.md --out out/ --yes-recommended
 | 4 | 検証エラー（`validate`） |
 | 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過 など） |
 
-コマンドとフラグの一覧は `npx kuroko --help` か、`@kuroko/cli` の README を見てください。
+コマンドとフラグの一覧は `npx kuroko --help` か、`@wasao/kuroko-cli` の README を見てください。
