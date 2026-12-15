@@ -106,6 +106,16 @@ kuroko/                  private（ワークスペースルート）
         "default": "./dist/adapters/ai-sdk/index.cjs"
       }
     },
+    "./adapters/file": {
+      "import": {
+        "types": "./dist/adapters/file/index.d.ts",
+        "default": "./dist/adapters/file/index.js"
+      },
+      "require": {
+        "types": "./dist/adapters/file/index.d.cts",
+        "default": "./dist/adapters/file/index.cjs"
+      }
+    },
     "./adapters/memory": {
       "import": {
         "types": "./dist/adapters/memory/index.d.ts",

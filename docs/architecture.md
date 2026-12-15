@@ -87,6 +87,7 @@ kuroko/
     │   │   │   └── index.ts      # @wasao/kuroko/eval の公開面
     │   │   ├── adapters/         # コア同梱の最小アダプタ（サブパス公開）
     │   │   │   ├── ai-sdk/       # Vercel AI SDK アダプタ
+    │   │   │   ├── file/         # ファイルの RunStore（1 run = 1 JSON、ロックファイルで不可分。Node 専用）
     │   │   │   └── memory/       # インメモリ実装
     │   │   └── testing/          # createFakeModel()・autoApprove()・describeRunStoreContract()（サブパス公開）
     │   ├── scripts/eval.mts      # npm run eval（ファイルの読み込み・実モデルでの生成。src の外なので node: を使える）
@@ -135,7 +136,7 @@ cli   ←  adapters/*   （原則なし。必要になったら ADR）
 | プロンプト文言 | core（`agents/*/prompts`） | 品質の中心であり、eval の対象。CLI に置くと采点できない |
 | 対話の見せ方（色・矢印キー・TTY 判定） | cli | UI の都合 |
 | リトライ・タイムアウト | core | パイプラインの一部。利用側で再実装させない |
-| 保存形式（JSON ファイル / Redis） | cli または adapters | コアは `RunSnapshot` の型だけ知る |
+| 保存形式（JSON ファイル / Redis） | core 同梱のアダプタ（`adapters/file` / `adapters/memory`）または adapters | パイプラインは `RunSnapshot` の型と `RunStore` だけ知る |
 | GitHub Issue への起票 | adapters/github-issues（将来） | 外部サービス依存 |
 | Golden Dataset の同梱 | core の `test/` とパッケージ外の `datasets/` | 配布物には入れない（サイズ・機密） |
 
@@ -1048,7 +1049,7 @@ core は ESM と CJS の両方を配布するため、両方が読み込まれ�
 | `invalid_model_output` | `ModelPort` の実装（アダプタ）が、構造化出力がスキーマを満たさないことを伝える。コアは §11 の修復リトライに使い、利用者へは `RunFailureReason` として返す。`CodeResearchPort` の実装が投げると、やり直さずに run を `failed` にする |
 | `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。プロバイダが再試行までの時間を指定した場合は `retryAfterMs` に入れる（任意）。やり直しても通らない失敗の伝え方は §6.2。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す。`CodeResearchPort` の実装が投げると、やり直さずに run を `failed` にする |
 | `version_conflict` | `RunStore.create()` で同じ `id` がある、`RunStore.save()` で `expectedVersion` が一致しない（アダプタが投げる）。`resume()` で、適用済みのゲートに異なる決定を送った・決まらずに閉じたゲートや終了した run に決定を送った・確定の保存が2回競合した（§5.4・§4.6）。`expire()` でゲートで止まっていない途中の状態の run を渡した |
-| `run_not_found` | `getRun()` / `cancel()` / `resume()` / `expire()` に存在しない `runId` を渡した。`RunStore.appendEvent()` で run がない（`inMemoryStore`） |
+| `run_not_found` | `getRun()` / `cancel()` / `resume()` / `expire()` に存在しない `runId` を渡した。`RunStore.appendEvent()` で run がない（`inMemoryStore` / `createFileRunStore`） |
 | `not_implemented` | 現在これを投げる API はない（コアにも CLI にもない） |
 
 ### 6.2 ポート定義
@@ -1144,6 +1145,7 @@ interface GateTimeoutConfig {
 
 - `adapters/ai-sdk`（core 同梱・サブパス公開）: `ai` の `generateText`（`output: Output.object({ schema })`）を `ModelPort` に適合。`ai` は optional peer（`^7.0.0`。#25 で 5 系から移行。次の major は API 互換を確認してから広げる）。モデルは利用側が渡す（`openai('...')` 等）。コアにプロバイダ固有名を入れない。リトライはコアが持つため `maxRetries: 0` で呼び（このとき ai@7 はエラーを `RetryError` で包まない）、`NoObjectGeneratedError`（JSON として読めない・スキーマ違反）と `NoOutputGeneratedError`（空の応答が `length` / `content-filter` などで止まった）を `invalid_model_output`、API のエラー（`APICallError`・ゲートウェイの `GatewayError` など）は `model_unavailable` に変換する。やり直せるかの分け方と待ち時間の読み方は [ADR-0012](adr/0012-model-request-errors.md)。`createAiSdkModel({ temperature, maxOutputTokens })` を指定した場合は、コアがエージェントごとに渡す既定値（Intake なら temperature 0・maxOutputTokens 8192）より優先する（利用者がモデルに合わせて上書きできるように）。`providerOptions` はそのまま `generateText` に渡す（思考の無効化など、プロバイダ固有の設定はここで行う）。`generateText` が返す `warnings`（モデルが受け付けず無視した設定など）は `ModelPort` の戻り値に含めない（契約を変えないため）。公開型は `ai` の型定義に依存させず、モデルは構造型 `AiSdkLanguageModel`（`specificationVersion` が `'v2'` / `'v3'` / `'v4'` のモデル、またはゲートウェイのモデル ID 文字列。ai@7 の `LanguageModel` と同じ範囲）で受ける。ai@7 で非推奨になった `generateObject` は使わない
 - `adapters/memory`（core 同梱・サブパス公開）: `inMemoryStore()`。テスト・ローカル実行用で、プロセス内の `Map` に保存し永続化しない（README に明記）。上の `RunStore` の責務どおりに動く（`create` の重複と `version !== 1`・`save` の版の不一致と `snapshot.version !== expectedVersion + 1` は `version_conflict`、`appendEvent` は `seq` が次の連番でなければ `version_conflict` で版は変えず、`save` は `events` を無視する）。出し入れのたびに `structuredClone` で複製し、呼び出し側とオブジェクトを共有しない。`list({ since })` は `updatedAt` が `since` 以降の run を返す（`since` が日時として読めなければ `KurokoError('invalid_input')`）
+- `adapters/file`（core 同梱・サブパス公開。Node 専用）: `createFileRunStore({ dir, lockTimeoutMs?, staleMs? })`。1 run を `<dir>/<encodeURIComponent(runId)>.json`（中身は `RunSnapshot`）に置く。ファイル名は `encodeURIComponent` で作り、`.json` を付けるため、run ID がどんな文字列でも `dir` の直下に収まる。書き込みは一時ファイルからの `rename`。`create` / `save` / `appendEvent` は run ごとのロックファイル（`<name>.json.lock` を `O_EXCL` で作る）で「読んで比べて書く」を不可分にし、プロセスを跨いだ同時書き込みでも片方を `version_conflict` にする。ロックが `lockTimeoutMs`（既定 5 秒）で取れなければ `version_conflict`、`staleMs`（既定 30 秒）より古いロックは異常終了の残りとして取り直す。1 台のマシンのローカルディスクが前提で、複数ホストからの共有（NFS など）は保証しない（README に明記）。書き込めなければ Node のエラーをそのまま投げる。上の `RunStore` の責務どおりに動き、契約テストを通す
 - `testing`（core 同梱・サブパス公開）: `createFakeModel()` と、テスト用のゲートハンドラ `autoApprove()`。`autoApprove()` は推奨の選択肢を `choose` する（`decidedBy: 'autoApprove'`）。`risk` ゲートと推奨のないゲート（選択肢のない `missing_info`・方針の分岐など）は選ばずに `undefined` を返す（§7.1 の「`risk` は自動選択しない」）。推奨が `approve` で、`ctx.draft` に `inferred` かつ `needsConfirmation: true` の仮定があるゲートも選ばない（§7.2 の期限切れの自動決定と同じ除外。判定は `pipeline/gates.ts` の `approveNeedsHuman()` を共有する。`approve` は仮定を「関係者が確認した」ものに替えるため、自動では人間の確認の代わりにならない）。`resume()` の後に開いたゲートでも同じように振る舞う。`RunStore` の契約テスト `describeRunStoreContract()` と fixture `createRunSnapshot()` も公開する（§6.2 の `RunStore` の責務を検査する。使い方は `packages/core/README.md`）。テストランナーの `describe` / `it` だけを受け取り、判定はコア内で行う（実行時依存と公開型にテストランナーを持ち込まないため）。`inMemoryStore()`・テスト専用のファイル Store・CLI のファイル Store はすべてこれを通す
 - `packages/cli`（別パッケージ）: 対話ゲートとファイル入出力。§6.4
 - `packages/adapters/*`: Slack 承認、GitHub Issue 起票、Redis/Postgres / ファイルの Store（いずれも未実装）。**コアのポートを実装するだけ**で追加でき、コア側の変更を必要としない。参照実装 `packages/adapters/stdout`（`SpecExporter` を標準出力に。非公開）で、公開 API だけで作れて境界検査を通ることを確かめている。追加手順は `packages/adapters/README.md`。別プロセスでの再開の統合テストでは、テスト専用のファイル Store（`packages/core/test/file-store.ts`。1 run を1つの JSON に置き、`RunStore` の契約テストを通す）を使っている。プロセスを跨いだ同時書き込みのロック（`save` の比較と置き換えを不可分にする）を持たないため、アダプタとしては公開していない
@@ -1491,7 +1493,7 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 
 実装:
 
-- `parseGoldenDataset(input: string | { name; text; split? }[])`（`eval/golden.ts`）は文字列を受け取る純粋関数で、`{ records, errors }` を返す。各行を検証して `GoldenRecord`（Zod。`split` は必須）にする。行の `split` がなければソースの `split` を使い、両方あって食い違うか、どちらもなければ error。JSON の不正・スキーマ違反・分割の不備・ファイルを跨ぐ ID の重複を、ファイル名と行番号つきで `errors` に入れる。`feedback` は `FeedbackInput`、`expectations` の各配列と `tags` は省略時に空。コアはファイルを読まない（`node:` を使わない）ため、読み込みは `packages/core/scripts/eval.mts` が `node:fs` で行う
+- `parseGoldenDataset(input: string | { name; text; split? }[])`（`eval/golden.ts`）は文字列を受け取る純粋関数で、`{ records, errors }` を返す。各行を検証して `GoldenRecord`（Zod。`split` は必須）にする。行の `split` がなければソースの `split` を使い、両方あって食い違うか、どちらもなければ error。JSON の不正・スキーマ違反・分割の不備・ファイルを跨ぐ ID の重複を、ファイル名と行番号つきで `errors` に入れる。`feedback` は `FeedbackInput`、`expectations` の各配列と `tags` は省略時に空。`@wasao/kuroko/eval` はファイルを読まない（`node:` を使わない）ため、読み込みは `packages/core/scripts/eval.mts` が `node:fs` で行う
 - `runDataset({ records, rubric?, model?, generate?, glossary?, redactor?, logger?, clock?, abortSignal?, repeats? })`（`eval/dataset.ts`）はレコードを順に処理する。`generate` で Spec を作り（未指定なら `idealSpec` を `SpecDraft` として扱う）、`model` があれば決定論チェック + LLM 採点（`generate` があるときは `idealSpec` を参考として採点モデルに渡す）、なければ決定論チェックだけを行う。レコードの状態は `scored`（LLM 採点）/ `checked`（決定論のみ）/ `no_spec`（LLM 採点時に Spec を作れなかった。0 点として平均に入れ、不合格）/ `skipped`（決定論のみで Spec がない）/ `error`（生成か採点で例外。平均に入れず、ゲートを fail にする）
 - **pass^k（`repeats`）**: 今のスコアは `pass@1` で、同じ入力でも出力が揺れる LLM の「本番でどれくらい安定して通るか」を表さない。`ModelPort` に seed がなく温度 0 でも揺れは消えないため、`repeats: k`（既定 1、正の整数でなければ `invalid_input`）で各レコードを**生成から k 回ずつ独立に**実行する（前の回の Spec や採点結果を次の回に渡さない）。生成と採点の回数が k 倍になるので、コストと所要時間も約 k 倍になる。LLM 採点のときだけ有効で、決定論チェックのみでは同じ入力なら結果が変わらないため 1 回だけ実行し、その旨を `DatasetResult.notes` に書く（黙って k 倍にしない）
   - レコード（k ≥ 2）: `weightedScore` は k 回の平均（`no_spec` の回は 0 点）、`passed` と `passAll` は k 回すべて pass、`passRate` は pass した回数 / k、`scoreStats` は k 回のスコアの `{ min, max, stdev }`（母標準偏差）、`runs` は各回の `{ status, passed?, weightedScore?, score?, issues, notes, generator?, reasons }`（`reasons` は不合格・エラーの理由）。`issues` は全回の issue の重複を除いた和、`notes` は「2 回目: …」のように回の番号を付けたもの。状態は、どこかの回で生成・採点の例外があれば `error`（その回で打ち切る。`passRate` などは持たない）、1 回でも採点できれば `scored`、全回 Spec を作れなければ `no_spec`
