@@ -61,7 +61,7 @@ const CodeFindings = z.array(CodeFinding) // ID の一意性と alsoUsedAt.findi
 - **参照を許す枠**: PM へのルール（§4）で「変えない動き」は AC、依頼との矛盾は未確定事項か推測の前提に送るので、AC・前提・未確定事項に加え、禁止事項（コードの事実から「〜を変えない」と書く）とリスクに持たせた。`constraints` / `outOfScope` は `factIds` も持たないのでそろえた
 - **存在しない参照は error**: SpecLint に `CODE_FINDING_UNKNOWN`（error）を足した。照合先は `specLint` の `codeFindings` オプション（run の事実）、なければ Spec 自身の `traceability.codeFindingIds`。PM の検証では `AC_NO_TRACE` と同じく再生成を1回促し、直らなければ `invalid_model_output`。人間の編集（`edit`）で存在しない K を書けば `invalid_human_decision`。確定時（`assertCanFinalize`）には、参照が run の事実にあること・`traceability` と一致することも確かめる
 
-### 3. 第一段階は `start()` の入力で受け取る。ポートは後続の Issue で足す
+### 3. 第一段階は `start()` の入力で受け取る。ポートは後続の Issue（[#56](https://github.com/iwasawahideto/kuroko/issues/56)）で足す
 
 ```ts
 interface StartInput { feedback: FeedbackInputInit; codeFindings?: CodeFindingInit[]; signal?: AbortSignal }
