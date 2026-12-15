@@ -16,6 +16,7 @@ import type { GateTimeoutConfig } from './pipeline/gates'
 import { createRunner } from './pipeline/runner'
 import type {
   Clock,
+  CodeResearchPort,
   HumanGateHandler,
   IdGenerator,
   Logger,
@@ -47,6 +48,8 @@ export interface ReqPmConfig {
   judgeModel?: ModelPort
   /** 関連チケット（重複・関連）を探す。Intake の後、PM の前に呼ぶ。未指定なら探さない */
   ticketSearch?: TicketSearchPort
+  /** 既存コードを調べる。Intake の後、関連チケットの検索と PM の前に1回呼ぶ。未指定か、start() に codeFindings を渡した run では呼ばない */
+  codeResearch?: CodeResearchPort
   /** 1 run あたりに開く人間ゲートの数の上限（既定 3） */
   maxHumanGates?: number
   /** ゲートの回答期限。未指定なら期限なし。blocking なゲートの期限切れは failed（gate_timeout）で、defaultOnTimeout: 'recommended' のときだけ推奨を自動で選ぶ（risk ゲートは選ばない）。non-blocking なゲートは期限切れで推奨を選ぶ */
@@ -102,6 +105,7 @@ const OPTIONAL_PORTS = {
   idGenerator: ['next'],
   judgeModel: ['generateObject'],
   ticketSearch: ['search'],
+  codeResearch: ['research'],
 } as const
 
 function assertValidConfig(config: unknown): asserts config is ReqPmConfig {
@@ -168,6 +172,7 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     ...(config.logger && { logger: config.logger }),
     ...(config.gateTimeout && { gateTimeout: config.gateTimeout }),
     ...(config.ticketSearch && { ticketSearch: config.ticketSearch }),
+    ...(config.codeResearch && { codeResearch: config.codeResearch }),
   })
   return {
     start: (input) => runner.start(input),

@@ -1,3 +1,4 @@
+export type { CodeResearchPort, CodeResearchQuery } from './code-research'
 export type { SpecExportContext, SpecExporter } from './exporter'
 export type { HumanGateContext, HumanGateHandler } from './human-gate'
 export type { GenerateObjectArgs, GenerateObjectResult, ModelPort } from './model'

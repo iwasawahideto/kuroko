@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   type CodeFindingInit,
+  type CodeResearchPort,
   KurokoError,
   type ReqPmConfig,
   type RunResult,
@@ -70,6 +71,9 @@ const expectStatus = <S extends RunResult['status']>(result: RunResult, status: 
   if (result.status !== status) throw new Error(JSON.stringify(result))
   return result as Extract<RunResult, { status: S }>
 }
+
+const researching = (findings: CodeFindingInit[] = codeFindings()) =>
+  vi.fn<CodeResearchPort['research']>(async () => findings)
 
 describe('start(): code findings passed in', () => {
   it('sends them to the PM and the critic, and keeps their references in the spec', async () => {
@@ -205,6 +209,119 @@ describe('start(): code findings passed in', () => {
   })
 })
 
+describe('start(): the code research port', () => {
+  it('researches once after intake and before the ticket search, and the spec cites the findings', async () => {
+    const research = researching()
+    const { agent, model } = setup([intakeOf('synthetic-01'), pmCiting(['K1']), noFindings()], {
+      codeResearch: { research },
+      ticketSearch: { search: async () => [] },
+    })
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+
+    expect(research).toHaveBeenCalledTimes(1)
+    const [query] = research.mock.calls[0] ?? []
+    expect(Object.keys(query ?? {}).sort()).toEqual(['runId', 'triage'])
+    expect(query?.runId).toBe(result.runId)
+    expect(query?.triage.facts.map((fact) => fact.id)).toEqual(['F1', 'F2', 'F3'])
+    for (const call of model.calls.slice(1)) {
+      expect(call.prompt).toContain("org.csvEncoding === 'shift_jis'")
+    }
+    expect(result.spec.traceability.codeFindingIds).toEqual(['K1'])
+
+    const run = await agent.getRun(result.runId)
+    expect(RunSnapshot.safeParse(run).success).toBe(true)
+    expect(run.codeFindings?.map((f) => f.id)).toEqual(['K1', 'K2'])
+    expect(run.events[0]?.payload).toEqual({ sourceKind: 'support_ticket' })
+    expect(
+      run.events.filter((e) => e.type === 'stage_started').map((e) => e.payload.stage),
+    ).toEqual(['intake', 'code_research', 'ticket_search', 'pm', 'critic'])
+    expect(
+      run.events.find((e) => e.type === 'stage_completed' && e.payload.stage === 'code_research')
+        ?.payload,
+    ).toEqual({ stage: 'code_research', codeFindings: 2 })
+  })
+
+  it.each([
+    ['code findings', codeFindings(), pmCiting(['K1'])],
+    ['an empty list', [], pm()],
+  ])('does not research when start() is given %s', async (_, findings, response) => {
+    const research = researching()
+    const { agent } = setup([intakeOf('synthetic-01'), response, noFindings()], {
+      codeResearch: { research },
+    })
+    const result = await agent.start({ feedback: csv().feedback, codeFindings: findings })
+    expect(result.status).toBe('completed')
+    expect(research).not.toHaveBeenCalled()
+  })
+
+  it('drafts as a run without code findings when the port returns none', async () => {
+    const without = setup([intakeOf('synthetic-01'), pm(), noFindings()])
+    await without.agent.start({ feedback: csv().feedback })
+    const empty = setup([intakeOf('synthetic-01'), pm(), noFindings()], {
+      codeResearch: { research: researching([]) },
+    })
+    const result = expectStatus(await empty.agent.start({ feedback: csv().feedback }), 'completed')
+    expect(empty.model.calls.map((c) => [c.system, c.prompt])).toEqual(
+      without.model.calls.map((c) => [c.system, c.prompt]),
+    )
+    expect((await empty.agent.getRun(result.runId)).codeFindings).toEqual([])
+  })
+
+  it.each([
+    [
+      'throws model_unavailable',
+      () => Promise.reject(new KurokoError('model_unavailable', 'busy')),
+      'model_unavailable',
+    ],
+    [
+      'throws invalid_model_output',
+      () => Promise.reject(new KurokoError('invalid_model_output', 'bad')),
+      'invalid_model_output',
+    ],
+    [
+      'returns invalid code findings',
+      async () => [{ ...codeFindings()[0], id: 'F1' }] as CodeFindingInit[],
+      'invalid_model_output',
+    ],
+  ])('fails the run without drafting when the port %s', async (_, research, reason) => {
+    const search = vi.fn(async () => [])
+    const { agent, model } = setup([intakeOf('synthetic-01')], {
+      codeResearch: { research },
+      ticketSearch: { search },
+    })
+    const result = await agent.start({ feedback: csv().feedback })
+    expect(result).toMatchObject({ status: 'failed', reason })
+    expect(model.calls).toHaveLength(1)
+    expect(search).not.toHaveBeenCalled()
+    expect((await agent.getRun(result.runId)).codeFindings).toBeUndefined()
+  })
+
+  it.each([
+    ['an error', new Error('boom')],
+    ['a KurokoError of another code', new KurokoError('invalid_input', 'no repository')],
+  ])('throws %s from the port as it is', async (_, error) => {
+    const { agent, store } = setup([intakeOf('synthetic-01')], {
+      codeResearch: { research: () => Promise.reject(error) },
+    })
+    await expect(agent.start({ feedback: csv().feedback })).rejects.toBe(error)
+    const [run] = await store.list()
+    expect(run?.status).toBe('drafting')
+  })
+
+  it('stops with the abort reason when aborted during the research', async () => {
+    const controller = new AbortController()
+    const research = vi.fn<CodeResearchPort['research']>(async ({ signal }) => {
+      controller.abort(new Error('stopped'))
+      signal?.throwIfAborted()
+      return []
+    })
+    const { agent } = setup([intakeOf('synthetic-01')], { codeResearch: { research } })
+    await expect(
+      agent.start({ feedback: csv().feedback, signal: controller.signal }),
+    ).rejects.toThrow('stopped')
+  })
+})
+
 describe('start(): the redactor and code findings', () => {
   const email = 'dev-owner@example.com'
   const phone = '090-1234-5678'
@@ -232,13 +349,16 @@ describe('start(): the redactor and code findings', () => {
     return { recording, writes }
   }
 
-  it('masks code findings before the model and the RunStore', async () => {
+  it.each([
+    ['passed to start()', {}, { codeFindings: withPii() }],
+    ['returned by the research port', { codeResearch: { research: async () => withPii() } }, {}],
+  ])('masks code findings %s before the model and the RunStore', async (_, config, input) => {
     const { recording, writes } = writesOf(inMemoryStore())
     const { agent, model } = setup(
       [intakeOf('synthetic-01'), pmCiting(['K1'], withPii()), noFindings()],
-      { store: recording },
+      { store: recording, ...config },
     )
-    await agent.start({ feedback: csv().feedback, codeFindings: withPii() })
+    await agent.start({ feedback: csv().feedback, ...input })
     const sent = JSON.stringify(model.calls.map((c) => c.prompt))
     for (const text of [sent, JSON.stringify(writes)]) {
       expect(text).not.toContain(email)
@@ -364,7 +484,52 @@ describe('resume(): code findings', () => {
     expect(RunSnapshot.safeParse(await agent.getRun(started.runId)).success).toBe(true)
   })
 
-  it('resumes a run saved before code findings existed', async () => {
+  it('researches once in a run that is researched at the start and revised at the gate', async () => {
+    const research = researching()
+    const { agent } = await pausedAtGate({ codeResearch: { research } }, [
+      pmCiting(['K1']),
+      noFindings(),
+    ])
+    const started = expectStatus(await agent.start({ feedback: csv().feedback }), 'awaiting_human')
+    const result = expectStatus(
+      await agent.resume({ runId: started.runId, gateId: started.gate.id, decision: revise }),
+      'completed',
+    )
+    expect(research).toHaveBeenCalledTimes(1)
+    expect(result.spec.traceability.codeFindingIds).toEqual(['K1'])
+  })
+
+  it('researches after the new intake when a run saved while waiting for missing information is resumed', async () => {
+    const store = inMemoryStore()
+    const original = sample('synthetic-04').feedback
+    const before = setup([intakeOf('synthetic-04')], { store, onHumanGate: defer })
+    const started = expectStatus(await before.agent.start({ feedback: original }), 'awaiting_human')
+    expect((await store.load(started.runId))?.status).toBe('needs_input')
+
+    const research = researching()
+    const after = setup([intakeOf('synthetic-01'), pmCiting(['K1']), noFindings()], {
+      store,
+      codeResearch: { research },
+    })
+    const result = expectStatus(
+      await after.agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'answer', text: csv().feedback.text },
+        feedback: original,
+      }),
+      'completed',
+    )
+    expect(research).toHaveBeenCalledTimes(1)
+    expect(research.mock.calls[0]?.[0].triage.facts.map((fact) => fact.id)).toEqual([
+      'F1',
+      'F2',
+      'F3',
+    ])
+    expect(result.spec.traceability.codeFindingIds).toEqual(['K1'])
+  })
+
+  it('resumes a run saved after intake before code findings existed, without researching', async () => {
     const store = inMemoryStore()
     const before = await pausedAtGate({ store }, [], { object: inferred() })
     const started = expectStatus(
@@ -374,11 +539,13 @@ describe('resume(): code findings', () => {
     const saved = await store.load(started.runId)
     expect(saved).not.toHaveProperty('codeFindings')
 
-    const after = setup([pm(), noFindings()], { store })
+    const research = researching()
+    const after = setup([pm(), noFindings()], { store, codeResearch: { research } })
     const result = expectStatus(
       await after.agent.resume({ runId: started.runId, gateId: started.gate.id, decision: revise }),
       'completed',
     )
+    expect(research).not.toHaveBeenCalled()
     expect(after.model.calls[0]?.prompt).not.toContain('code_findings')
     expect(result.spec.traceability).not.toHaveProperty('codeFindingIds')
     expect(RunSnapshot.safeParse(await after.agent.getRun(started.runId)).success).toBe(true)

@@ -34,6 +34,7 @@ import { codeFindingTexts } from '../lint/spec-lint'
 import { validateSpec } from '../lint/validate'
 import type {
   Clock,
+  CodeResearchPort,
   HumanGateContext,
   HumanGateHandler,
   IdGenerator,
@@ -101,6 +102,7 @@ export interface RunnerDeps {
   maxHumanGates: number
   gateTimeout?: GateTimeoutConfig
   ticketSearch?: TicketSearchPort
+  codeResearch?: CodeResearchPort
 }
 
 export type HumanGateOutcome =
@@ -540,6 +542,46 @@ export function createRunner(deps: RunnerDeps) {
     return undefined
   }
 
+  const researchCode = async (
+    rec: RunRecorder,
+    ctx: RunContext,
+    triage: TriageResult,
+  ): Promise<RunResult | undefined> => {
+    const research = deps.codeResearch
+    if (!research || rec.snapshot.codeFindings !== undefined) return
+    await rec.event('stage_started', { stage: 'code_research' })
+    let returned: unknown
+    try {
+      returned = await research.research({
+        runId: rec.snapshot.id,
+        triage,
+        ...(ctx.signal && { signal: ctx.signal }),
+      })
+    } catch (error) {
+      ctx.signal?.throwIfAborted()
+      if (
+        !isKurokoError(error) ||
+        (error.code !== 'model_unavailable' && error.code !== 'invalid_model_output')
+      ) {
+        throw error
+      }
+      return rec.fail(error.code, `code research failed: ${error.message}`)
+    }
+    const parsed = CodeFindings.safeParse(returned)
+    if (!parsed.success) {
+      return rec.fail(
+        'invalid_model_output',
+        `code research returned invalid code findings:\n${formatIssues(parsed.error.issues)}`,
+      )
+    }
+    const codeFindings = await redactCodeFindings(parsed.data)
+    await rec.update({ codeFindings })
+    await rec.event('stage_completed', {
+      stage: 'code_research',
+      codeFindings: codeFindings.length,
+    })
+  }
+
   const searchTickets = async (rec: RunRecorder, ctx: RunContext, triage: TriageResult) => {
     const search = deps.ticketSearch
     if (!search) return
@@ -612,6 +654,8 @@ export function createRunner(deps: RunnerDeps) {
       return openGate(rec, ctx, intakeGate(intake.triage.unknowns, ctx.language), 'needs_input')
     }
     const triage = intake.triage
+    const failed = await researchCode(rec, ctx, triage)
+    if (failed) return failed
     await searchTickets(rec, ctx, triage)
 
     await rec.event('stage_started', { stage: 'pm' })
