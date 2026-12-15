@@ -5,7 +5,11 @@ import { z } from 'zod'
 import { isKurokoError } from '../../src'
 import { type AiSdkModelOptions, createAiSdkModel } from '../../src/adapters/ai-sdk'
 import { PmModelOutput } from '../../src/agents/pm/schema'
+import { generateStructured, MAX_RETRY_DELAY_MS } from '../../src/pipeline/generate'
+import { sample } from '../agents/intake/load-fixtures'
 import { pmOutput } from '../agents/pm/fixtures'
+import { createFakeClock } from '../helpers'
+import { setup } from '../pipeline/helpers'
 
 const schema = z.object({ answer: z.string() })
 
@@ -30,14 +34,32 @@ const failWith =
     throw error
   }
 
-const apiError = (statusCode: number, responseHeaders?: Record<string, string>) =>
+const apiError = (
+  statusCode: number,
+  responseHeaders?: Record<string, string>,
+  responseBody?: string,
+  isRetryable?: boolean,
+) =>
   new APICallError({
-    message: `HTTP ${statusCode}`,
+    message: `status ${statusCode}`,
     url: 'https://api.example/v1',
     requestBodyValues: {},
     statusCode,
     ...(responseHeaders && { responseHeaders }),
-    isRetryable: statusCode === 429 || statusCode >= 500,
+    ...(responseBody !== undefined && { responseBody }),
+    ...(isRetryable !== undefined && { isRetryable }),
+  })
+
+const retryInfoBody = (retryDelay: unknown) =>
+  JSON.stringify({
+    error: {
+      code: 429,
+      message: 'Resource has been exhausted',
+      details: [
+        { '@type': 'type.example/QuotaFailure', violations: [] },
+        { '@type': 'type.example/RetryInfo', retryDelay },
+      ],
+    },
   })
 
 const call = (
@@ -192,6 +214,46 @@ describe('createAiSdkModel', () => {
     }
   })
 
+  it.each([
+    ['30s', 30_000],
+    ['1.5s', 1_500],
+    ['0.0001s', 1],
+    ['30', undefined],
+    ['30 s', undefined],
+    [30, undefined],
+  ])(
+    'reads the retryDelay %j of a RetryInfo in the response body',
+    async (retryDelay, expected) => {
+      const model = new MockLanguageModelV4({
+        doGenerate: failWith(apiError(429, {}, retryInfoBody(retryDelay))),
+      })
+      const error = await caught(call(model))
+      expect(error).toMatchObject({ code: 'model_unavailable' })
+      expect((error as { retryAfterMs?: number }).retryAfterMs).toBe(expected)
+    },
+  )
+
+  it.each([
+    ['a body that is not JSON', '{"error": {"details": [{"retryDelay": "30s"}'],
+    ['a body without details', JSON.stringify({ error: { message: 'slow down' } })],
+    ['a JSON null body', 'null'],
+  ])('ignores %s and leaves the wait to the backoff', async (_, body) => {
+    const error = await caught(
+      call(new MockLanguageModelV4({ doGenerate: failWith(apiError(503, {}, body)) })),
+    )
+    expect(error).toMatchObject({ code: 'model_unavailable' })
+    expect(error).not.toHaveProperty('retryAfterMs')
+    expect(error).not.toHaveProperty('retryable')
+  })
+
+  it('prefers the retry-after headers to the response body', async () => {
+    const model = new MockLanguageModelV4({
+      doGenerate: failWith(apiError(429, { 'retry-after': '2' }, retryInfoBody('30s'))),
+    })
+    const error = await caught(call(model))
+    expect((error as { retryAfterMs?: number }).retryAfterMs).toBe(2_000)
+  })
+
   it('maps timeouts and any error marked isRetryable to KurokoError(model_unavailable)', async () => {
     const timeout = Object.assign(new Error('The operation timed out'), { name: 'TimeoutError' })
     const timedOut = await caught(call(new MockLanguageModelV4({ doGenerate: failWith(timeout) })))
@@ -207,12 +269,46 @@ describe('createAiSdkModel', () => {
     expect((viaGateway as Error).cause).toBe(gateway)
   })
 
-  it('passes through errors that are not transient', async () => {
-    const unauthorized = apiError(401)
-    const error = await caught(
-      call(new MockLanguageModelV4({ doGenerate: failWith(unauthorized) })),
+  it.each([400, 401, 403, 404, 413, 422])(
+    'maps HTTP %s to KurokoError(model_unavailable) that the core must not retry',
+    async (status) => {
+      const body = JSON.stringify({ error: { code: status, message: 'rejected', status: 'X' } })
+      const model = new MockLanguageModelV4({ doGenerate: failWith(apiError(status, {}, body)) })
+      const error = await caught(call(model))
+      expect(isKurokoError(error) && error.code).toBe('model_unavailable')
+      expect(error).toMatchObject({
+        retryable: false,
+        message: `HTTP ${status}: status ${status}\n${body}`,
+      })
+      expect(error).not.toHaveProperty('retryAfterMs')
+      expect((error as Error).cause).toBeInstanceOf(APICallError)
+    },
+  )
+
+  it('keeps an API error that the provider marks as not retryable from being retried, whatever its status', async () => {
+    const quota = apiError(429, { 'retry-after': '1' }, undefined, false)
+    const error = await caught(call(new MockLanguageModelV4({ doGenerate: failWith(quota) })))
+    expect(error).toMatchObject({ code: 'model_unavailable', retryable: false })
+    expect((error as Error).message).toBe('HTTP 429: status 429')
+  })
+
+  it('cuts a long response body short and keeps a body that is not JSON as text', async () => {
+    const long = JSON.stringify({ error: { message: 'x'.repeat(2_000) } })
+    const cut = await caught(
+      call(new MockLanguageModelV4({ doGenerate: failWith(apiError(400, {}, long)) })),
     )
-    expect(error).toBe(unauthorized)
+    expect((cut as Error).message).toBe(`HTTP 400: status 400\n${long.slice(0, 500)}…`)
+    const html = await caught(
+      call(
+        new MockLanguageModelV4({
+          doGenerate: failWith(apiError(400, {}, '  <html>Bad Request</html>\n')),
+        }),
+      ),
+    )
+    expect((html as Error).message).toBe('HTTP 400: status 400\n<html>Bad Request</html>')
+  })
+
+  it('passes through errors that do not come from the API', async () => {
     const plain = new Error('boom')
     expect(await caught(call(new MockLanguageModelV4({ doGenerate: failWith(plain) })))).toBe(plain)
     const notRetryable = Object.assign(new Error('bad request'), { isRetryable: false })
@@ -274,4 +370,84 @@ describe('createAiSdkModel', () => {
     })
     expect(model.doGenerateCalls[0]?.abortSignal).toBe(controller.signal)
   })
+})
+
+describe('createAiSdkModel with the core retries', () => {
+  const generate = (doGenerate: DoGenerate) => {
+    const model = new MockLanguageModelV4({ doGenerate })
+    const clock = createFakeClock()
+    const result = generateStructured({
+      model: createAiSdkModel({ model }),
+      schema,
+      system: 's',
+      prompt: 'p',
+      repairPrompt: (prompt) => prompt,
+      clock,
+    })
+    return { model, clock, result }
+  }
+
+  const failOnceWith = (error: unknown): DoGenerate => {
+    let calls = 0
+    return async (options) => {
+      if (calls++ === 0) throw error
+      return respondWith('{"answer":"ok"}')(options)
+    }
+  }
+
+  it('waits for the retryDelay in the response body before calling again', async () => {
+    const { model, clock, result } = generate(failOnceWith(apiError(429, {}, retryInfoBody('30s'))))
+    await expect(result).resolves.toMatchObject({ ok: true, object: { answer: 'ok' }, calls: 2 })
+    expect(clock.sleeps).toEqual([30_000])
+    expect(model.doGenerateCalls).toHaveLength(2)
+  })
+
+  it('fails without waiting when the retryDelay is longer than the limit', async () => {
+    const delay = `${MAX_RETRY_DELAY_MS / 1_000 + 1}s`
+    const { model, clock, result } = generate(failOnceWith(apiError(429, {}, retryInfoBody(delay))))
+    await expect(result).resolves.toMatchObject({
+      ok: false,
+      reason: 'model_unavailable',
+      calls: 1,
+    })
+    expect(clock.sleeps).toEqual([])
+    expect(model.doGenerateCalls).toHaveLength(1)
+  })
+})
+
+describe('start() with createAiSdkModel: how the run ends for each HTTP status', () => {
+  const start = async (error: unknown) => {
+    const model = new MockLanguageModelV4({ doGenerate: failWith(error) })
+    const clock = createFakeClock()
+    const { agent } = setup([], { model: createAiSdkModel({ model }), clock })
+    const result = await agent.start({ feedback: sample('synthetic-01').feedback })
+    const run = await agent.getRun(result.runId)
+    return { model, clock, result, run }
+  }
+
+  it.each([400, 401, 403, 404, 413, 422])(
+    'closes the run as failed (model_unavailable) at HTTP %s without retrying',
+    async (status) => {
+      const { model, clock, result, run } = await start(apiError(status))
+      expect(result).toMatchObject({
+        status: 'failed',
+        reason: 'model_unavailable',
+        detail: `HTTP ${status}: status ${status}`,
+      })
+      expect(run?.status).toBe('failed')
+      expect(model.doGenerateCalls).toHaveLength(1)
+      expect(clock.sleeps).toEqual([])
+    },
+  )
+
+  it.each([429, 500, 503])(
+    'retries HTTP %s with the backoff and then closes the run as failed (model_unavailable)',
+    async (status) => {
+      const { model, clock, result, run } = await start(apiError(status))
+      expect(result).toMatchObject({ status: 'failed', reason: 'model_unavailable' })
+      expect(run?.status).toBe('failed')
+      expect(model.doGenerateCalls).toHaveLength(4)
+      expect(clock.sleeps).toEqual([1_000, 2_000, 4_000])
+    },
+  )
 })
