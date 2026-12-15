@@ -26,7 +26,8 @@ import {
   SpecDraft,
   type TriageResult,
 } from '../contracts'
-import { isKurokoError, KurokoError } from '../errors'
+import { KurokoError } from '../errors'
+import { codeFindingTexts } from '../lint/spec-lint'
 import { validateSpec } from '../lint/validate'
 import type {
   Clock,
@@ -151,13 +152,6 @@ const issueCodes = (issues: readonly DraftIssue[]): string =>
 
 const quoteText = (triage: TriageResult | undefined): string =>
   (triage?.facts ?? []).flatMap((fact) => fact.evidence.map((e) => e.quote)).join('\n')
-
-const codeFindingTexts = (findings: readonly CodeFinding[] = []): string[] =>
-  findings.flatMap((finding) => [
-    finding.condition,
-    ...finding.values.flatMap((value) => [value.value, value.result]),
-    ...(finding.valueSource === undefined ? [] : [finding.valueSource]),
-  ])
 
 const draftBody = (draft: SpecDraft): SpecBody => SpecBody.parse(draft)
 

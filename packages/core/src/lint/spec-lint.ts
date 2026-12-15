@@ -65,6 +65,13 @@ export const extractNumbers = (text: string): Set<number> => {
   return new Set((normalized.match(/\d+(?:\.\d+)?/g) ?? []).map(Number))
 }
 
+export const codeFindingTexts = (findings: readonly CodeFinding[] = []): string[] =>
+  findings.flatMap((finding) => [
+    finding.condition,
+    ...finding.values.flatMap((value) => [value.value, value.result]),
+    ...(finding.valueSource === undefined ? [] : [finding.valueSource]),
+  ])
+
 const ABBREVIATION = /\b[A-Z][A-Z0-9]+\b/g
 
 const textFields = (spec: SpecDraft): [string, Path][] => [

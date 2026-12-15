@@ -8,7 +8,7 @@ import {
 } from '../contracts'
 import { referencedCodeFindingIds } from '../contracts/spec-refs'
 import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../lint'
-import { bigrams, extractNumbers } from '../lint/spec-lint'
+import { bigrams, codeFindingTexts, extractNumbers } from '../lint/spec-lint'
 import { GoldenExpectations, type GoldenExpectationsInit } from './golden'
 
 const EXPECTATION_MIN_COVERAGE = 0.6
@@ -265,7 +265,11 @@ export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): Determ
     phase,
     ...(options.triage && { triage: options.triage }),
     ...(options.codeFindings && { codeFindings: options.codeFindings }),
-    ...(options.feedback && { feedback: options.feedback }),
+    ...(options.feedback && {
+      feedback: {
+        text: [options.feedback.text, ...codeFindingTexts(options.codeFindings)].join('\n'),
+      },
+    }),
     ...(options.glossary && { glossary: options.glossary }),
   })
   issues.push(...checkTraceability(draft))
