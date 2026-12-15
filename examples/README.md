@@ -5,7 +5,7 @@
 | サンプル | 内容 | モデル |
 |---|---|---|
 | [ai-sdk-auto](ai-sdk-auto/) | Vercel AI SDK のアダプタで Spec を作る最小構成。ゲートでは推奨の選択肢を自動で選ぶ（`risk` ゲートなど人間の判断が要るものは選ばずに止まる） | Anthropic（キーがなければモック） |
-| [ai-sdk-human](ai-sdk-human/) | 人間の判断を `onHumanGate` で受ける。ゲートを端末に出し、番号で選ぶ（CLI の対話に近い形） | Anthropic（キーがなければモック） |
+| [ai-sdk-human](ai-sdk-human/) | 人間の判断を外部の画面から渡す形。`deferHumanGates()` でゲートを保留し、ゲートを端末に出して番号で選び、`resume()` で渡す | Anthropic（キーがなければモック） |
 | [cli](cli/) | `@wasao/kuroko-cli` を入れて `kuroko spec` を実行する | Anthropic（`fake:` でモデルを呼ばずに試せる） |
 
 ## 動かし方
