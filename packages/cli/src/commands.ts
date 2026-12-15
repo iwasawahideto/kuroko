@@ -186,6 +186,7 @@ async function reportAwaiting(pipeline: Pipeline, runId: string, gate: HumanGate
 
 async function reportCompleted(
   pipeline: Pipeline,
+  runId: string,
   spec: Spec,
   feedback: FeedbackInputInit | undefined,
 ) {
@@ -194,7 +195,8 @@ async function reportCompleted(
   if (written.length > 0) ui.info(`${written.join(', ')} を書き出しました`)
   let score = 'スコア 未採点'
   try {
-    const result = await agent.score(spec, feedback)
+    const { codeFindings } = await agent.getRun(runId)
+    const result = await agent.score(spec, feedback, codeFindings && { codeFindings })
     score = `スコア ${result.weightedScore.toFixed(2)}（${result.passed ? '合格' : '不合格'}, ${result.rubricId}）`
   } catch (error) {
     ui.warn(`採点できませんでした: ${(error as Error).message}`)
@@ -212,7 +214,7 @@ async function finish(
   await pipeline.reportIntake(result.runId)
   switch (result.status) {
     case 'completed':
-      await reportCompleted(pipeline, result.spec, feedback)
+      await reportCompleted(pipeline, result.runId, result.spec, feedback)
       return ExitCode.ok
     case 'awaiting_human':
       await reportAwaiting(pipeline, result.runId, result.gate)
@@ -234,16 +236,16 @@ export async function specCommand(values: CommandValues, io: Io): Promise<ExitCo
   const input = required(values, 'in')
   const feedback = await readFeedback(input, io)
   const findingsSource = str(values, 'code-findings')
-  const codeFindings =
-    findingsSource === undefined
-      ? undefined
-      : ((await readJson(findingsSource, io, 'コードの事実')) as CodeFindingInit[])
+  const codeFindings = await readCodeFindings(findingsSource, io)
   const pipeline = await openPipeline(values, io, {
     stdinConsumed: input === '-' || findingsSource === '-',
     reportIntake: true,
   })
   try {
-    const result = await pipeline.agent.start({ feedback, ...(codeFindings && { codeFindings }) })
+    const result = await pipeline.agent.start({
+      feedback,
+      ...(codeFindings !== undefined && { codeFindings }),
+    })
     return await finish(pipeline, result, feedback)
   } finally {
     pipeline.reader.close()
@@ -301,6 +303,14 @@ export async function resumeCommand(values: CommandValues, io: Io): Promise<Exit
   }
 }
 
+async function readCodeFindings(
+  source: string | undefined,
+  io: Io,
+): Promise<CodeFindingInit[] | undefined> {
+  if (source === undefined) return undefined
+  return (await readJson(source, io, 'コードの事実')) as CodeFindingInit[]
+}
+
 async function readSpec(source: string, io: Io): Promise<unknown> {
   return readJson(source, io, 'Spec ')
 }
@@ -329,6 +339,7 @@ export async function scoreCommand(values: CommandValues, io: Io): Promise<ExitC
   }
   const input = str(values, 'in')
   const feedback = input === undefined ? undefined : await readFeedback(input, io)
+  const codeFindings = await readCodeFindings(str(values, 'code-findings'), io)
   const model = await resolveModel(str(values, 'model'), io)
   const rubric = await loadRubric(str(values, 'rubric'), io)
   const outFlag = str(values, 'out')
@@ -338,7 +349,11 @@ export async function scoreCommand(values: CommandValues, io: Io): Promise<ExitC
     store: inMemoryStore(),
     ...(rubric && { rubric }),
   })
-  const score = await agent.score(parsed.data, feedback)
+  const score = await agent.score(
+    parsed.data,
+    feedback,
+    codeFindings !== undefined ? { codeFindings } : undefined,
+  )
   const content = `${JSON.stringify(score, null, 2)}\n`
   if (out) {
     writeFile(out, content)
