@@ -7,7 +7,6 @@ import {
   RunSnapshot,
   type SpecDraft,
 } from '../../src'
-import { untouchedProvisionalIds } from '../../src/pipeline/decisions'
 import type { FakeModelResponse } from '../../src/testing'
 import { sample } from '../agents/intake/load-fixtures'
 import { codeFindings, provisionalAnswer, requesterSpec } from '../fixtures'
@@ -26,12 +25,15 @@ const dataIn = (prompt = '', prefix: string): unknown => {
 
 const changedItems = (prompt?: string): unknown => dataIn(prompt, 'changed_items')
 
-const pmWith = (
-  assumptions: unknown[],
-  draft: Pick<SpecDraft, 'decisionTable' | 'scenarios'> = requesterSpec(),
-): FakeModelResponse => {
+const settled = (assumption: Assumption): Assumption => ({
+  ...assumption,
+  source: 'stated_by_stakeholder',
+  needsConfirmation: false,
+})
+
+const pmWith = (assumptions: unknown[]): FakeModelResponse => {
   const response = pmResponseFor(csv()) as { acceptanceCriteria: Record<string, unknown>[] }
-  const { decisionTable, scenarios } = draft
+  const { decisionTable, scenarios } = requesterSpec()
   return {
     object: {
       ...response,
@@ -53,33 +55,8 @@ const expectStatus = <S extends RunResult['status']>(result: RunResult, status: 
   return result as Extract<RunResult, { status: S }>
 }
 
-const columnAnswer = (): Assumption => ({
-  id: 'A3',
-  statement: '書き出しの列は今のまま作成日順に並べる',
-  source: 'inferred',
-  riskIfWrong: 'low',
-  needsConfirmation: true,
-  codeFindingIds: ['K2'],
-  proposal: {
-    question: '書き出しの列の並びも変えますか？',
-    effort: '今の並びのまま。作り足しはない',
-    alternatives: [
-      { statement: '列を名前順に並べる', effort: '並べ方を一つ足す', codeFindingIds: ['K2'] },
-    ],
-  },
-})
-
-const settled = (assumption: Assumption): Assumption => ({
-  ...assumption,
-  source: 'stated_by_stakeholder',
-  needsConfirmation: false,
-})
-
-const pausedAtRequester = async (
-  more: FakeModelResponse[] = [],
-  assumptions: Assumption[] = [provisionalAnswer()],
-) => {
-  const ctx = setup([intake(), pmWith(assumptions), noFindings(), ...more], {
+const pausedAtRequester = async (more: FakeModelResponse[] = []) => {
+  const ctx = setup([intake(), pmWith([provisionalAnswer()]), noFindings(), ...more], {
     onHumanGate: defer,
   })
   const started = expectStatus(
@@ -317,8 +294,55 @@ describe('the requester gate', () => {
       }),
       'completed',
     )
-    expect(dataIn(model.calls[4]?.prompt, 'settled_assumptions')).toMatchObject([{ id: 'A2' }])
+    expect(dataIn(model.calls[4]?.prompt, 'settled_assumptions')).toEqual([
+      {
+        id: 'A2',
+        statement: kept.statement,
+        source: 'stated_by_stakeholder',
+        needsConfirmation: false,
+      },
+    ])
     expect(model.calls[5]?.prompt).toContain('SETTLED_ASSUMPTION_CHANGED')
+  })
+
+  it('lets a person change an answer settled by an edit when they send it back at a later gate', async () => {
+    const changed = {
+      ...settled(provisionalAnswer()),
+      statement: '文字コードを指定済みの組織も Excel で開ける形に変える',
+    }
+    const { agent, model, started, draft } = await pausedAtRequester([
+      noFindings(),
+      pmWith([changed]),
+      noFindings(),
+    ])
+    const added = {
+      id: 'A3',
+      statement: '書き出しは管理者だけが使う',
+      source: 'inferred' as const,
+      riskIfWrong: 'medium' as const,
+      needsConfirmation: true,
+    }
+    const later = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: {
+          type: 'edit',
+          patch: JSON.stringify({ ...draft, assumptions: [...draft.assumptions, added] }),
+        },
+      }),
+      'awaiting_human',
+    )
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: later.gate.id,
+        decision: { type: 'choose', optionId: 'revise', comment: 'A2 はほかの案にしたい' },
+      }),
+      'completed',
+    )
+    expect(model.calls[4]?.prompt).not.toContain('settled_assumptions')
+    expect(result.spec.assumptions).toEqual([changed])
   })
 
   it('sends the whole draft to the critic when the requester changed a field without an id', async () => {
@@ -358,102 +382,6 @@ describe('the requester gate', () => {
       '行の番号は場面ごとの見え方の並び順で、1 は最初の見え方',
     )
     expect(model.calls[3]?.prompt).toContain('"comment": "2 行目も変えてほしい"')
-    const run = await agent.getRun(started.runId)
-    expect(
-      run.events.findLast((e) => e.type === 'stage_started' && e.payload.stage === 'pm')?.payload,
-    ).toMatchObject({ confirmedAssumptionIds: [] })
-  })
-
-  it('settles the provisional answers that a correction with a comment does not touch, so the requester is asked once', async () => {
-    const tookAlternative = takeAlternative(requesterSpec())
-    const { agent, model, started } = await pausedAtRequester(
-      [
-        pmWith(
-          [settled(columnAnswer()), settled(tookAlternative.assumptions[0] as Assumption)],
-          tookAlternative,
-        ),
-        noFindings(),
-      ],
-      [columnAnswer(), provisionalAnswer()],
-    )
-    const result = expectStatus(
-      await agent.resume({
-        runId: started.runId,
-        gateId: started.gate.id,
-        decision: { type: 'choose', optionId: 'revise_rows', comment: '2 行目はほかの案で' },
-      }),
-      'completed',
-    )
-    expect(result.spec.assumptions.map((a) => [a.id, a.source])).toEqual([
-      ['A3', 'stated_by_stakeholder'],
-      ['A2', 'stated_by_stakeholder'],
-    ])
-    const previous = dataIn(model.calls[3]?.prompt, 'spec_draft') as SpecDraft
-    expect(previous.assumptions.map((a) => [a.id, a.source])).toEqual([
-      ['A3', 'stated_by_stakeholder'],
-      ['A2', 'inferred'],
-    ])
-    const run = await agent.getRun(started.runId)
-    expect(run.events.filter((e) => e.type === 'gate_opened')).toHaveLength(1)
-    expect(
-      run.events.findLast((e) => e.type === 'stage_started' && e.payload.stage === 'pm')?.payload,
-    ).toMatchObject({ confirmedAssumptionIds: ['A3'] })
-  })
-
-  it('regenerates a revision that rewrites a settled answer', async () => {
-    const rewritten = {
-      ...settled(columnAnswer()),
-      statement: '列を名前順に並べる',
-    }
-    const { agent, model, started } = await pausedAtRequester(
-      [
-        pmWith([rewritten, settled(provisionalAnswer())]),
-        pmWith([settled(columnAnswer()), settled(provisionalAnswer())]),
-        noFindings(),
-      ],
-      [columnAnswer(), provisionalAnswer()],
-    )
-    const result = expectStatus(
-      await agent.resume({
-        runId: started.runId,
-        gateId: started.gate.id,
-        decision: { type: 'choose', optionId: 'revise_rows', comment: '2 行目は今のままでよい' },
-      }),
-      'completed',
-    )
-    expect(model.calls[4]?.prompt).toContain('SETTLED_ASSUMPTION_CHANGED')
-    expect(dataIn(model.calls[4]?.prompt, 'settled_assumptions')).toEqual([
-      {
-        id: 'A3',
-        statement: columnAnswer().statement,
-        source: 'stated_by_stakeholder',
-        needsConfirmation: false,
-      },
-    ])
-    expect(result.spec.assumptions[0]).toMatchObject({
-      id: 'A3',
-      statement: columnAnswer().statement,
-    })
-  })
-
-  it('asks the requester again only about a new choice that the touched row opens', async () => {
-    const { agent, started } = await pausedAtRequester(
-      [pmWith([settled(columnAnswer()), provisionalAnswer()]), noFindings()],
-      [columnAnswer(), provisionalAnswer()],
-    )
-    const result = expectStatus(
-      await agent.resume({
-        runId: started.runId,
-        gateId: started.gate.id,
-        decision: { type: 'choose', optionId: 'revise_rows', comment: '2 行目の扱いを相談したい' },
-      }),
-      'awaiting_human',
-    )
-    expect(isRequesterGate(result.gate)).toBe(true)
-    const draft = (await agent.getRun(started.runId)).specDraft as SpecDraft
-    const text = formatRequesterConfirmation(draft)
-    expect(text).toContain(provisionalAnswer().proposal?.question)
-    expect(text).not.toContain(columnAnswer().proposal?.question)
   })
 
   it('is not opened in a run without code findings, which keeps the gates it had', async () => {
@@ -498,37 +426,5 @@ describe('the requester gate', () => {
     expect(isRequesterGate(result.gate)).toBe(true)
     const saved = await agent.getRun(started.runId)
     expect(saved.specDraft?.assumptions[0]?.needsConfirmation).toBe(true)
-  })
-})
-
-describe('untouchedProvisionalIds', () => {
-  const draft = (assumptions: Assumption[] = [columnAnswer(), provisionalAnswer()]): SpecDraft => ({
-    ...requesterSpec(),
-    assumptions,
-  })
-
-  it.each([
-    ['a row number', '2 行目はほかの案で', ['A3']],
-    ['a full-width row number', '２行目はほかの案で', ['A3']],
-    ['no number', 'ほかの案にしてほしい', []],
-    ['a number that is neither a row nor a choice', '3 行目はほかの案で', []],
-    ['every number from the lowest to the highest', '1〜2 はほかの案で', []],
-    ['a number that may be the choice of the same number', '1 行目はほかの案で', []],
-  ])('reads %s', (_, comment, expected) => {
-    expect(untouchedProvisionalIds(draft(), comment)).toEqual(expected)
-  })
-
-  it('treats a provisional answer without code findings as touched', () => {
-    const { codeFindingIds: _k, proposal, ...answer } = columnAnswer()
-    const unlinked: Assumption = {
-      ...answer,
-      ...(proposal && {
-        proposal: {
-          ...proposal,
-          alternatives: proposal.alternatives.map(({ codeFindingIds: _a, ...alt }) => alt),
-        },
-      }),
-    }
-    expect(untouchedProvisionalIds(draft([unlinked, provisionalAnswer()]), '2 行目')).toEqual([])
   })
 })

@@ -180,7 +180,7 @@ ${dataBlock(tag(HUMAN_DECISIONS_TAG), decisionsForPrompt(decisions))}`)
     sections.push(`Your previous draft is below. Revise it and return the complete object again. Keep everything that the problems below do not concern.
 ${dataBlock(tag(SPEC_DRAFT_TAG), revision.previous)}`)
     if (revision.settled && revision.settled.length > 0) {
-      sections.push(`The requester has settled the assumptions below. Keep each of them in assumptions as it is, with the same id, statement and source and with needsConfirmation false, keep the decision table, the scenarios and the acceptance criteria following them, and never ask about them again. When the decisions above correct other choices, record each answer the requester gave as an assumption with source "stated_by_stakeholder" and needsConfirmation false, and make a new provisional answer only for a new choice that a correction opens.
+      sections.push(`The requester has settled the assumptions below. Keep each of them in assumptions as it is, with the same id, statement and source and with needsConfirmation false, keep the decision table, the scenarios and the acceptance criteria following them, and never ask about them again.
 ${dataBlock(tag(SETTLED_ASSUMPTIONS_TAG), revision.settled)}`)
     }
     if (revision.findings && revision.findings.length > 0) {

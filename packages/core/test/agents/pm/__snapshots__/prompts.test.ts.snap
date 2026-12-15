@@ -574,7 +574,7 @@ Your previous response did not pass validation. Fix every problem below and retu
 `;
 
 exports[`pm prompts > pins the section that keeps the assumptions the requester settled 1`] = `
-"The requester has settled the assumptions below. Keep each of them in assumptions as it is, with the same id, statement and source and with needsConfirmation false, keep the decision table, the scenarios and the acceptance criteria following them, and never ask about them again. When the decisions above correct other choices, record each answer the requester gave as an assumption with source "stated_by_stakeholder" and needsConfirmation false, and make a new provisional answer only for a new choice that a correction opens.
+"The requester has settled the assumptions below. Keep each of them in assumptions as it is, with the same id, statement and source and with needsConfirmation false, keep the decision table, the scenarios and the acceptance criteria following them, and never ask about them again.
 <settled_assumptions_abababababab>
 [
   {

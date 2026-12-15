@@ -1,6 +1,6 @@
 # ADR-0007: 仕様の分かれ目は推す案（仮）で埋め、起票者に1往復で確かめる
 
-- 状態: 採用（#42 で実装。直し方の文だけの直しの扱いは #60 で [ADR-0010](0010-revise-rows-confirm.md) に改めた）
+- 状態: 採用（#42 で実装）
 - 日付: 2026-12-15
 - 関連: [architecture.md §3.2](../architecture.md#32-pm-の出力ルール), [architecture.md §4.5](../architecture.md#45-実装pipelinerunnerts), [architecture.md §4.6](../architecture.md#46-中断と再開resume--expire5), [architecture.md §5.3](../architecture.md#53-spec), [architecture.md §7.1](../architecture.md#71-停止条件ゲートを開く条件), [ADR-0003](0003-schema-version-compatibility.md), [ADR-0005](0005-code-findings.md), [ADR-0006](0006-decision-table.md), Issue [#42](https://github.com/iwasawahideto/kuroko/issues/42), [#43](https://github.com/iwasawahideto/kuroko/issues/43)
 
@@ -107,7 +107,7 @@ ADR-0006 §10 では「行の ID（`SC-1`）で返してもらえる」として
 |---|---|---|
 | OK | `choose` の `approve` | 既存の `approve` と同じ。推す案を `stated_by_stakeholder` にして確定する。**1回の `resume()` で `completed`**。モデルは呼ばない |
 | 行の番号で直した（草案を直せる） | `edit` | ゲートを開いた草案で推す案（仮）だった前提のうち、直した草案でまだ確認待ちのものを `stated_by_stakeholder` にする（返事は全部の行を読んだうえでのものなので、直さなかった分かれ目は推す案で決まる）。`edit` で足した推測の前提は起票者に聞いていないので確認待ちのまま残し、Critic の後の停止条件で普通のゲートに回す。記録は `spec_revised` の `confirmedAssumptionIds`。そのうえで、直した項目だけを Critic にかけ直す（5） |
-| 行の番号で直した（直し方の文だけ） | `choose` の `revise_rows` ＋ `comment` | 直し方が行の番号で触れていない推す案（仮）を、PM に渡す前に `stated_by_stakeholder` にする（見分け方は [ADR-0010](0010-revise-rows-confirm.md)。見分けられなければ何も確定しない）。そのうえで既存の `revise` と同じく、直し方を PM に渡して改稿し、Critic にかけ直す。確定した前提は PM の改稿で書き換えさせない |
+| 行の番号で直した（直し方の文だけ） | `choose` の `revise_rows` ＋ `comment` | 既存の `revise` と同じ。直し方を PM に渡して改稿し、Critic にかけ直す |
 | そのほか | `answer` / `reject` | 今までどおり（`answer` は PM の改稿、`reject` は `cancelled`） |
 
 - `resume()` の契約（入力・決定の型・冪等性・競合の扱い）は変えない
@@ -154,7 +154,7 @@ ADR-0006 §10 では「行の ID（`SC-1`）で返してもらえる」として
 | アップグレード前に止まった run を `resume()` する | ゲートは保存されたものなので、`revise_rows` を持たない。`edit` しても推す案の自動の確認も範囲の絞り込みもせず、今までどおり草案全体を Critic にかける（テストで固定） |
 | `proposal` のない Spec・`idealSpec`・保存済みの run を新しいライブラリで読む | 通る（`proposal` は `undefined`） |
 | 新しい Spec を古いライブラリで読む | 通る。`z.object` が未知のキーを捨てるので `proposal` は消える（前提の文は残る） |
-| 古い `HumanGateHandler` / CLI | 起票者への確認のゲートも、選択肢2件の普通のゲートとして扱える。`revise_rows` を選ぶと `revise` と同じく PM が改稿する（`comment` に行の番号があれば、触れていない推す案は先に確定する。[ADR-0010](0010-revise-rows-confirm.md)） |
+| 古い `HumanGateHandler` / CLI | 起票者への確認のゲートも、選択肢2件の普通のゲートとして扱える。`revise_rows` を選んでも `revise` と同じ経路になる |
 
 ## 結果
 
@@ -167,7 +167,7 @@ ADR-0006 §10 では「行の ID（`SC-1`）で返してもらえる」として
 
 悪い面・既知の限界:
 
-- 「行の番号で直す」を直し方の文だけで選ぶと、PM が草案全体を作り直し、Critic も全体を見る。直し方が行の番号で触れていない推す案は PM に渡す前に確定し、改稿で書き換えさせない（#60。[ADR-0010](0010-revise-rows-confirm.md)）。ただし、直し方が触れた推す案と、触れたかどうかを見分けられない推す案（直し方に番号がない・範囲外の番号がある・コードの事実で行と結びつけられない）は確定しない。それらが改稿した草案に推す案のまま残ると、もう一度起票者への確認のゲートが開き、起票者との往復が2回になりうる（ゲートの予算 `maxHumanGates` で上限はある）。確実に1往復で終えるには、ゲートの操作者が草案を直して `edit` で送る
+- 「行の番号で直す」を直し方の文だけで選ぶと、PM が草案全体を作り直し、Critic も全体を見る。直した草案に推す案が残れば、もう一度起票者への確認のゲートが開き、起票者との往復が2回になりうる（ゲートの予算 `maxHumanGates` で上限はある）。1往復で終えるには、ゲートの操作者が草案を直して `edit` で送る。直し方の文だけでも1往復で終える方法は、後続の Issue（[#60](https://github.com/iwasawahideto/kuroko/issues/60)）で扱う
 - `risk` の起票者への確認のゲートに `edit` を送ると、範囲を絞った Critic の後に、リスク語のために操作者向けの普通の `risk` のゲートがもう一度開く。起票者への往復は1回のままだが、ゲートの数は1つ増える
 - 文面のうちモデルが書いた部分（見え方・問い・案・作る重さ）にコードの言葉が混ざらないことは、プロンプトと Critic に頼る。機械で落とす検査（SpecLint のルール）は足していない。整形関数が足す文言だけをテストで固定している
 - 作る重さの正しさは、事実の ID の実在・単位付きの数値・Critic でしか確かめられない
