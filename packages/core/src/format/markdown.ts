@@ -4,6 +4,7 @@ import type {
   Constraint,
   DecisionCondition,
   DecisionRow,
+  RelatedTicket,
   Spec,
 } from '../contracts'
 import { markdownInline as inline, markdownTable } from './table'
@@ -23,6 +24,8 @@ type Labels = {
   codeFindings: string
   provenance: (p: Spec['provenance']) => string
   problem: string
+  relatedTickets: string
+  relations: Record<RelatedTicket['relation'], string>
   goals: string
   acceptanceCriteria: string
   verification: string
@@ -79,6 +82,8 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     provenance: (p) =>
       `生成: run \`${p.runId}\` / モデル \`${p.modelId}\` / プロンプト \`${p.promptVersion}\` / Intake ${p.intakeVersion} 回目 / ${p.createdAt}`,
     problem: '課題',
+    relatedTickets: '関連チケット',
+    relations: { duplicate: '重複（元のチケット）', related: '関連' },
     goals: 'ゴール',
     acceptanceCriteria: '完了条件',
     verification: '検証',
@@ -143,6 +148,8 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     provenance: (p) =>
       `Generated: run \`${p.runId}\` / model \`${p.modelId}\` / prompt \`${p.promptVersion}\` / intake attempt ${p.intakeVersion} / ${p.createdAt}`,
     problem: 'Problem',
+    relatedTickets: 'Related tickets',
+    relations: { duplicate: 'duplicate (original ticket)', related: 'related' },
     goals: 'Goals',
     acceptanceCriteria: 'Acceptance criteria',
     verification: 'Verification',
@@ -289,6 +296,12 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
     `- ${l.provenance(spec.provenance)}`,
     '',
     ...section(l.problem, [inline(spec.problemStatement)]),
+    ...section(
+      l.relatedTickets,
+      (spec.relatedTickets ?? []).map(
+        (t) => `- **${inline(t.ticketId)}** ${inline(t.reason)}${paren(l.relations[t.relation])}`,
+      ),
+    ),
     ...section(
       l.goals,
       spec.goals.map((goal) => `- **${inline(goal.id)}** ${inline(goal.statement)}`),

@@ -3,6 +3,7 @@ import type {
   CritiqueFinding,
   FeedbackSource,
   SpecDraft,
+  Ticket,
   TriageResult,
 } from '../../contracts'
 import { generateStructured, type ModelFailureReason } from '../../pipeline/generate'
@@ -41,6 +42,7 @@ export interface PmInput {
   inputHash: string
   ids: DraftIds
   codeFindings?: readonly CodeFinding[]
+  tickets?: readonly Ticket[]
   decisions?: readonly PmDecision[]
   revision?: {
     previous: SpecBody & Partial<Pick<PmModelOutput, 'requestedSolutionDecisions'>>
@@ -81,6 +83,7 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
         language: input.language,
         inputHash: input.inputHash,
         ...(input.codeFindings && { codeFindings: input.codeFindings }),
+        ...(input.tickets && { tickets: input.tickets }),
         ...(input.decisions && { decisions: input.decisions }),
         ...(revision && { revision }),
       }),

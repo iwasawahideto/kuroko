@@ -2,6 +2,7 @@ import {
   type CodeFinding,
   SCHEMA_VERSION,
   SpecDraft,
+  type Ticket,
   type Traceability,
   type TriageResult,
 } from '../../contracts'
@@ -137,6 +138,10 @@ const shortTexts = (draft: SpecDraft): [string, Path][] => [
     [r.mitigation ?? '', ['risks', i, 'mitigation']],
   ]),
   ...draft.dependencies.map((d, i): [string, Path] => [d, ['dependencies', i]]),
+  ...(draft.relatedTickets ?? []).map((t, i): [string, Path] => [
+    t.reason,
+    ['relatedTickets', i, 'reason'],
+  ]),
   ...draft.testPlan.map((t, i): [string, Path] => [t.approach, ['testPlan', i, 'approach']]),
 ]
 
@@ -236,12 +241,14 @@ export const checkDraft = (
     triage: TriageResult
     feedbackText: string
     codeFindings?: readonly CodeFinding[] | undefined
+    tickets?: readonly Ticket[] | undefined
   },
 ): DraftIssue[] => {
   const issues: DraftIssue[] = specLint(draft, {
     phase: 'draft',
     triage: context.triage,
     codeFindings: context.codeFindings ?? [],
+    tickets: context.tickets ?? [],
     feedback: { text: context.feedbackText },
   })
   for (const [text, path] of shortTexts(draft)) {

@@ -26,6 +26,7 @@ describe('rule table', () => {
       AC_UNVERIFIABLE: 'error',
       AC_NO_TRACE: 'error',
       CODE_FINDING_UNKNOWN: 'error',
+      TICKET_UNKNOWN: 'error',
       OOS_EMPTY: 'error',
       PRIORITY_EMPTY: 'error',
       ASSUMPTION_UNMARKED: 'error',
@@ -237,6 +238,23 @@ describe('specLint', () => {
         codes(specLint(target, { triage: triageResult(), codeFindings: [{ id: 'K1' }] })),
       ).toEqual(['AC_NO_TRACE'])
     })
+  })
+
+  it('TICKET_UNKNOWN checks related tickets only against the tickets given', () => {
+    const target: Spec = {
+      ...spec(),
+      relatedTickets: [{ ticketId: 'TKT-7', relation: 'duplicate', reason: '同じ報告' }],
+    }
+    expect(specLint(target)).toEqual([])
+    expect(specLint(target, { tickets: [{ id: 'TKT-7' }] })).toEqual([])
+    expect(specLint(target, { tickets: [] })).toEqual([
+      {
+        code: 'TICKET_UNKNOWN',
+        severity: 'error',
+        message: 'ticket "TKT-7" was not found by the ticket search',
+        path: ['relatedTickets', 0, 'ticketId'],
+      },
+    ])
   })
 
   it('OOS_EMPTY', () => {

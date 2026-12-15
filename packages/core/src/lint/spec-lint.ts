@@ -16,6 +16,8 @@ export interface SpecLintOptions {
   triage?: TriageResult
   /** CODE_FINDING_UNKNOWN の照合先。未指定なら traceability.codeFindingIds と照合する。values を持つ事実を渡すと、判定表の網羅と条件の値も検査する */
   codeFindings?: readonly LintCodeFinding[]
+  /** 指定すると relatedTickets の ticketId をこのチケットと照合する（TICKET_UNKNOWN） */
+  tickets?: readonly { id: string }[]
   /** 指定すると原文と照合して METRIC_UNSOURCED を検査する */
   feedback?: { text: string }
   /** 指定すると辞書にない略語を TERM_UNDEFINED として報告する */
@@ -184,6 +186,20 @@ export function specLint(spec: Spec | SpecDraft, options: SpecLintOptions = {}):
         ref.path,
       )
     }
+  }
+
+  if (options.tickets) {
+    const knownTicketIds = new Set(options.tickets.map((ticket) => ticket.id))
+    const related = spec.relatedTickets ?? []
+    related.forEach((ticket, i) => {
+      if (!knownTicketIds.has(ticket.ticketId)) {
+        report('TICKET_UNKNOWN', `ticket "${ticket.ticketId}" was not found by the ticket search`, [
+          'relatedTickets',
+          i,
+          'ticketId',
+        ])
+      }
+    })
   }
 
   lintDecisionTable(spec, options.codeFindings, report)

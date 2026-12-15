@@ -4,6 +4,7 @@ import {
   type DeterministicChecks,
   Spec,
   SpecDraft,
+  type Ticket,
   type TriageResult,
 } from '../contracts'
 import { referencedCodeFindingIds } from '../contracts/spec-refs'
@@ -39,6 +40,8 @@ export interface CheckSpecOptions {
   triage?: TriageResult
   /** 指定すると CODE_FINDING_UNKNOWN をこのコードの事実で照合する */
   codeFindings?: readonly CodeFinding[]
+  /** 指定すると TICKET_UNKNOWN をこのチケットで照合する */
+  tickets?: readonly Ticket[]
   glossary?: readonly string[]
   expectations?: GoldenExpectationsInit
 }
@@ -61,6 +64,8 @@ const SKIPPED_KEYS = new Set([
   'factIds',
   'codeFindingIds',
   'codeFindingId',
+  'ticketId',
+  'relation',
   'decisionRowIds',
   'covers',
   'criterionId',
@@ -269,6 +274,7 @@ export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): Determ
     phase,
     ...(options.triage && { triage: options.triage }),
     ...(options.codeFindings && { codeFindings: options.codeFindings }),
+    ...(options.tickets && { tickets: options.tickets }),
     ...(options.feedback && {
       feedback: {
         text: [options.feedback.text, ...codeFindingTexts(options.codeFindings)].join('\n'),
@@ -306,6 +312,7 @@ export function checkSpec(spec: unknown, options: CheckSpecOptions = {}): Determ
     switch (issue.code) {
       case 'AC_NO_TRACE':
       case 'CODE_FINDING_UNKNOWN':
+      case 'TICKET_UNKNOWN':
       case 'METRIC_UNSOURCED':
       case 'QUOTE_MISMATCH':
       case 'CLAIM_FORBIDDEN':

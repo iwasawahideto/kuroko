@@ -10,6 +10,7 @@ import {
   type RunSnapshot,
   SCHEMA_VERSION,
   SpecDraft,
+  type Ticket,
   type TriageResult,
 } from '../contracts'
 import { KurokoError } from '../errors'
@@ -129,9 +130,10 @@ export const parseEditPatch = (
     base: SpecDraft
     triage: TriageResult
     codeFindings?: readonly CodeFinding[] | undefined
+    tickets?: readonly Ticket[] | undefined
   },
 ): SpecDraft => {
-  const { gateId, base, triage, codeFindings = [] } = context
+  const { gateId, base, triage, codeFindings = [], tickets = [] } = context
   let json: unknown
   try {
     json = JSON.parse(patch)
@@ -150,7 +152,7 @@ export const parseEditPatch = (
   if (!draft.success) {
     throw invalidEdit(gateId, `\n${formatIssues(draft.error.issues)}`, draft.error)
   }
-  const errors = specLint(draft.data, { phase: 'draft', triage, codeFindings }).filter(
+  const errors = specLint(draft.data, { phase: 'draft', triage, codeFindings, tickets }).filter(
     (issue) => issue.severity === 'error',
   )
   if (errors.length > 0) throw invalidEdit(gateId, `\n${formatIssues(errors)}`)

@@ -6,6 +6,7 @@ import { EvalScore } from './eval'
 import { StoredFeedbackInput } from './feedback'
 import { DecisionRecord, HumanGate } from './gate'
 import { Spec, SpecDraft } from './spec'
+import { Tickets } from './ticket'
 import { TriageResult } from './triage'
 
 export const RunStatus = z.enum([
@@ -88,6 +89,8 @@ export const RunSnapshotBase = z.object({
   triage: TriageResult.optional(),
   /** 既存コードを調べた事実（Redactor 適用後）。渡されず、調べてもいない run では undefined */
   codeFindings: CodeFindings.optional(),
+  /** 関連チケットを探すポートが返したチケット（Redactor 適用後。依頼そのもののチケットを除く）。探していないか、探すのに失敗した run では undefined */
+  tickets: Tickets.optional(),
   specDraft: SpecDraft.optional(),
   critique: CritiqueReport.optional(),
   gate: HumanGate.optional(),

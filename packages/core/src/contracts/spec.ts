@@ -216,6 +216,15 @@ export const Risk = z.object({
 })
 export type Risk = z.infer<typeof Risk>
 
+export const RelatedTicket = z.object({
+  /** 関連チケットを探すポートが返したチケットの ID */
+  ticketId: z.string(),
+  /** duplicate は同じ困りごとの元のチケット、related は別の困りごとだが同じ場面に関わるチケット */
+  relation: z.enum(['duplicate', 'related']),
+  reason: z.string(),
+})
+export type RelatedTicket = z.infer<typeof RelatedTicket>
+
 export const TestPlanItem = z.object({
   criterionId: z.string(),
   approach: z.string(),
@@ -264,6 +273,8 @@ const specShape = {
   openQuestions: z.array(OpenQuestion).default([]),
   risks: z.array(Risk).default([]),
   dependencies: z.array(z.string()).default([]),
+  /** 重複・関連のチケット。探していない Spec や古いデータでは undefined。読み手は `?? []` で扱う */
+  relatedTickets: z.array(RelatedTicket).optional(),
   testPlan: z.array(TestPlanItem).default([]),
   /** LLM には書かせず、パイプラインが埋める */
   traceability: Traceability,

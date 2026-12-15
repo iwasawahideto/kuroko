@@ -254,6 +254,23 @@ describe('formatSpecMarkdown', () => {
     )
   })
 
+  it('lists the related tickets right after the problem', () => {
+    const related: Spec = {
+      ...spec(),
+      relatedTickets: [
+        { ticketId: 'TKT-7', relation: 'duplicate', reason: '同じ文字化けの報告' },
+        { ticketId: 'TKT-9', relation: 'related', reason: '同じ画面の書き出し' },
+      ],
+    }
+    expect(formatSpecMarkdown(related)).toMatch(
+      /## 課題\n\n.+\n\n## 関連チケット\n\n- \*\*TKT-7\*\* 同じ文字化けの報告（重複（元のチケット））\n- \*\*TKT-9\*\* 同じ画面の書き出し（関連）\n\n## ゴール/,
+    )
+    expect(formatSpecMarkdown(related, { language: 'en' })).toContain(
+      '- **TKT-7** 同じ文字化けの報告 (duplicate (original ticket))\n',
+    )
+    expect(formatSpecMarkdown(spec())).not.toContain('関連チケット')
+  })
+
   it('escapes < in the text the model wrote so that it is not read as HTML', () => {
     const markdown = formatSpecMarkdown({
       ...spec(),
