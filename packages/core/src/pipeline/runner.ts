@@ -55,6 +55,7 @@ import {
   pmDecisions,
   proposedResolution,
   sameDecision,
+  untouchedProvisionalIds,
 } from './decisions'
 import {
   APPROVE_OPTION_ID,
@@ -70,6 +71,7 @@ import {
   isRequesterGate,
   PROCEED_OPTION_ID,
   RESOLVE_OPTION_ID,
+  REVISE_ROWS_OPTION_ID,
   resolutionGate,
   resolveUnknowns,
   reviewGate,
@@ -196,6 +198,11 @@ const previousOutput = (run: RunSnapshot, draft: SpecDraft): PmPrevious => {
 
 const openFindings = (critique: CritiqueReport | undefined): CritiqueFinding[] =>
   (critique?.findings ?? []).filter((f) => f.severity !== 'low')
+
+const requesterRowsComment = (gate: HumanGate, decision: HumanDecision): string | undefined =>
+  isRequesterGate(gate) && decision.type === 'choose' && decision.optionId === REVISE_ROWS_OPTION_ID
+    ? (decision.comment ?? '')
+    : undefined
 
 const openedNonBlockingGate = (run: RunSnapshot): boolean =>
   run.events.some((event) => event.type === 'gate_opened' && event.payload.blocking === false)
@@ -823,6 +830,10 @@ export function createRunner(deps: RunnerDeps) {
     }
 
     const resolved = resolveUnknowns(triage, gate)
+    const rowsComment = requesterRowsComment(gate, record.decision)
+    const confirmed =
+      rowsComment === undefined ? undefined : untouchedProvisionalIds(base, rowsComment)
+    const previous = confirmAssumptions(base, new Set(confirmed))
     await rec.update(
       { decisions, triage: resolved.triage, attempts: { ...attempts, pm: attempts.pm + 1 } },
       'drafting',
@@ -834,6 +845,7 @@ export function createRunner(deps: RunnerDeps) {
       stage: 'pm',
       gateId: gate.id,
       resolvedUnknownIds: resolved.resolved,
+      ...(confirmed && { confirmedAssumptionIds: confirmed }),
     })
     const revised = await handlePm(
       rec,
@@ -841,7 +853,7 @@ export function createRunner(deps: RunnerDeps) {
         {
           ...(await pmInput(rec, ctx, resolved.triage, base.version + 1)),
           revision: {
-            previous: previousOutput(run, await redactDraft(base)),
+            previous: previousOutput(run, await redactDraft(previous)),
             findings: openFindings(run.critique),
           },
         },

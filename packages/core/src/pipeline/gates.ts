@@ -304,7 +304,7 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     requesterOkConsequences: '推す案を起票者の決定として仕様に入れ、確定する',
     requesterRevise: '行の番号で直す',
     requesterReviseConsequences:
-      '直した草案を送ると、直した行だけをもう一度確かめ、ほかは推す案で決まる。直し方を添えて選ぶと、草案を作り直してもう一度確かめる',
+      '直した草案を送ると、直した行だけをもう一度確かめ、ほかは推す案で決まる。直し方を添えて選ぶと、直し方が行の番号で触れていない分かれ目は推す案で決まり、草案を作り直してもう一度確かめる',
     requesterMissingTargets: (count) =>
       `数値の目標値が原文にない目標が ${count} 件あり、完了条件を数値で確かめられない`,
     provisionalPending: (ids) => `推す案（仮）の前提（${ids}）は起票者が決める`,
@@ -381,7 +381,7 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
       "The recommended answers become the requester's decisions and the spec is finalized",
     requesterRevise: 'Correct by row number',
     requesterReviseConsequences:
-      'Sending the corrected draft checks only the corrected items again and settles the rest as recommended. Choosing this with the corrections revises the draft and reviews it again',
+      'Sending the corrected draft checks only the corrected items again and settles the rest as recommended. Choosing this with the corrections settles the choices that no row number in them touches as recommended, revises the draft and reviews it again',
     requesterMissingTargets: (count) =>
       `${count} goal(s) have no numeric target in the feedback, so they cannot be checked by a number`,
     provisionalPending: (ids) =>

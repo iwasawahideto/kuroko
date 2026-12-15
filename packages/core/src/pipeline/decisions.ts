@@ -2,6 +2,7 @@ import type { PmDecision } from '../agents/pm/prompts'
 import { SpecBody } from '../agents/pm/schema'
 import { traceabilityOf } from '../agents/pm/verify'
 import {
+  type Assumption,
   type CodeFinding,
   type DecisionRecord,
   HumanDecision,
@@ -16,7 +17,7 @@ import {
 } from '../contracts'
 import { KurokoError } from '../errors'
 import { specLint } from '../lint'
-import { APPROVE_OPTION_ID, PROCEED_OPTION_ID } from './gates'
+import { APPROVE_OPTION_ID, isProvisional, PROCEED_OPTION_ID } from './gates'
 import { formatIssues } from './generate'
 
 const canonical = (value: unknown): unknown => {
@@ -226,6 +227,43 @@ const changedItemIds = (before: SpecDraft, after: SpecDraft): string[] => {
     ...[...old].filter(([key]) => !now.has(key)).map(([, item]) => item.id),
   ]
   return [...new Set(ids)]
+}
+
+const CITED_NUMBER = /\d{1,4}/g
+
+const citedNumbers = (comment: string, limit: number): number[] | undefined => {
+  const numbers = [...comment.normalize('NFKC').matchAll(CITED_NUMBER)].map((m) => Number(m[0]))
+  if (numbers.length === 0) return undefined
+  const low = Math.min(...numbers)
+  const high = Math.max(...numbers)
+  if (low < 1 || high > limit) return undefined
+  return Array.from({ length: high - low + 1 }, (_, i) => low + i)
+}
+
+const linkedCodeFindingIds = (assumption: Assumption): string[] => [
+  ...(assumption.codeFindingIds ?? []),
+  ...(assumption.proposal?.alternatives ?? []).flatMap((alt) => alt.codeFindingIds ?? []),
+]
+
+export const untouchedProvisionalIds = (draft: SpecDraft, comment: string): string[] => {
+  const provisional = draft.assumptions.filter(isProvisional)
+  const scenarios = draft.scenarios ?? []
+  const cited = citedNumbers(comment, Math.max(scenarios.length, provisional.length))
+  if (!cited) return []
+  const rows = new Map((draft.decisionTable ?? []).map((row) => [row.id, row]))
+  const touched = new Set(
+    cited
+      .flatMap((n) => scenarios.slice(n - 1, n))
+      .flatMap((scenario) => scenario.decisionRowIds)
+      .flatMap((id) => rows.get(id) ?? [])
+      .flatMap((row) => [...row.conditions.map((c) => c.codeFindingId), ...(row.covers ?? [])]),
+  )
+  return provisional
+    .filter((assumption, i) => {
+      const linked = linkedCodeFindingIds(assumption)
+      return !cited.includes(i + 1) && linked.length > 0 && !linked.some((id) => touched.has(id))
+    })
+    .map((assumption) => assumption.id)
 }
 
 export const focusIds = (before: SpecDraft, after: SpecDraft): string[] | undefined => {

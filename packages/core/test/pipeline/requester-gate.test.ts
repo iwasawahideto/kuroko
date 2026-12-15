@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  type Assumption,
   formatRequesterConfirmation,
   isRequesterGate,
   type RunResult,
   RunSnapshot,
   type SpecDraft,
 } from '../../src'
+import { untouchedProvisionalIds } from '../../src/pipeline/decisions'
 import type { FakeModelResponse } from '../../src/testing'
 import { sample } from '../agents/intake/load-fixtures'
 import { codeFindings, provisionalAnswer, requesterSpec } from '../fixtures'
@@ -15,16 +17,21 @@ const csv = () => sample('synthetic-01')
 const intake = (): FakeModelResponse => ({ object: sample('synthetic-01').modelResponse })
 const defer = async () => undefined
 
-const changedItems = (prompt = ''): unknown => {
-  const tag = prompt.match(/<(changed_items_\w{1,32})>\n/)
+const dataIn = (prompt = '', prefix: string): unknown => {
+  const tag = prompt.match(new RegExp(`<(${prefix}_\\w{1,32})>\\n`))
   if (!tag?.[1]) return undefined
   const start = (tag.index ?? 0) + tag[0].length
   return JSON.parse(prompt.slice(start, prompt.indexOf(`\n</${tag[1]}>`, start)))
 }
 
-const pmWith = (assumptions: unknown[]): FakeModelResponse => {
+const changedItems = (prompt?: string): unknown => dataIn(prompt, 'changed_items')
+
+const pmWith = (
+  assumptions: unknown[],
+  draft: Pick<SpecDraft, 'decisionTable' | 'scenarios'> = requesterSpec(),
+): FakeModelResponse => {
   const response = pmResponseFor(csv()) as { acceptanceCriteria: Record<string, unknown>[] }
-  const { decisionTable, scenarios } = requesterSpec()
+  const { decisionTable, scenarios } = draft
   return {
     object: {
       ...response,
@@ -46,8 +53,33 @@ const expectStatus = <S extends RunResult['status']>(result: RunResult, status: 
   return result as Extract<RunResult, { status: S }>
 }
 
-const pausedAtRequester = async (more: FakeModelResponse[] = []) => {
-  const ctx = setup([intake(), pmWith([provisionalAnswer()]), noFindings(), ...more], {
+const columnAnswer = (): Assumption => ({
+  id: 'A3',
+  statement: '書き出しの列は今のまま作成日順に並べる',
+  source: 'inferred',
+  riskIfWrong: 'low',
+  needsConfirmation: true,
+  codeFindingIds: ['K2'],
+  proposal: {
+    question: '書き出しの列の並びも変えますか？',
+    effort: '今の並びのまま。作り足しはない',
+    alternatives: [
+      { statement: '列を名前順に並べる', effort: '並べ方を一つ足す', codeFindingIds: ['K2'] },
+    ],
+  },
+})
+
+const settled = (assumption: Assumption): Assumption => ({
+  ...assumption,
+  source: 'stated_by_stakeholder',
+  needsConfirmation: false,
+})
+
+const pausedAtRequester = async (
+  more: FakeModelResponse[] = [],
+  assumptions: Assumption[] = [provisionalAnswer()],
+) => {
+  const ctx = setup([intake(), pmWith(assumptions), noFindings(), ...more], {
     onHumanGate: defer,
   })
   const started = expectStatus(
@@ -303,6 +335,66 @@ describe('the requester gate', () => {
       '行の番号は場面ごとの見え方の並び順で、1 は最初の見え方',
     )
     expect(model.calls[3]?.prompt).toContain('"comment": "2 行目も変えてほしい"')
+    const run = await agent.getRun(started.runId)
+    expect(
+      run.events.findLast((e) => e.type === 'stage_started' && e.payload.stage === 'pm')?.payload,
+    ).toMatchObject({ confirmedAssumptionIds: [] })
+  })
+
+  it('settles the provisional answers that a correction with a comment does not touch, so the requester is asked once', async () => {
+    const tookAlternative = takeAlternative(requesterSpec())
+    const { agent, model, started } = await pausedAtRequester(
+      [
+        pmWith(
+          [settled(columnAnswer()), settled(tookAlternative.assumptions[0] as Assumption)],
+          tookAlternative,
+        ),
+        noFindings(),
+      ],
+      [columnAnswer(), provisionalAnswer()],
+    )
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'choose', optionId: 'revise_rows', comment: '2 行目はほかの案で' },
+      }),
+      'completed',
+    )
+    expect(result.spec.assumptions.map((a) => [a.id, a.source])).toEqual([
+      ['A3', 'stated_by_stakeholder'],
+      ['A2', 'stated_by_stakeholder'],
+    ])
+    const previous = dataIn(model.calls[3]?.prompt, 'spec_draft') as SpecDraft
+    expect(previous.assumptions.map((a) => [a.id, a.source])).toEqual([
+      ['A3', 'stated_by_stakeholder'],
+      ['A2', 'inferred'],
+    ])
+    const run = await agent.getRun(started.runId)
+    expect(run.events.filter((e) => e.type === 'gate_opened')).toHaveLength(1)
+    expect(
+      run.events.findLast((e) => e.type === 'stage_started' && e.payload.stage === 'pm')?.payload,
+    ).toMatchObject({ confirmedAssumptionIds: ['A3'] })
+  })
+
+  it('asks the requester again only about a new choice that the touched row opens', async () => {
+    const { agent, started } = await pausedAtRequester(
+      [pmWith([settled(columnAnswer()), provisionalAnswer()]), noFindings()],
+      [columnAnswer(), provisionalAnswer()],
+    )
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'choose', optionId: 'revise_rows', comment: '2 行目の扱いを相談したい' },
+      }),
+      'awaiting_human',
+    )
+    expect(isRequesterGate(result.gate)).toBe(true)
+    const draft = (await agent.getRun(started.runId)).specDraft as SpecDraft
+    const text = formatRequesterConfirmation(draft)
+    expect(text).toContain(provisionalAnswer().proposal?.question)
+    expect(text).not.toContain(columnAnswer().proposal?.question)
   })
 
   it('is not opened in a run without code findings, which keeps the gates it had', async () => {
@@ -347,5 +439,37 @@ describe('the requester gate', () => {
     expect(isRequesterGate(result.gate)).toBe(true)
     const saved = await agent.getRun(started.runId)
     expect(saved.specDraft?.assumptions[0]?.needsConfirmation).toBe(true)
+  })
+})
+
+describe('untouchedProvisionalIds', () => {
+  const draft = (assumptions: Assumption[] = [columnAnswer(), provisionalAnswer()]): SpecDraft => ({
+    ...requesterSpec(),
+    assumptions,
+  })
+
+  it.each([
+    ['a row number', '2 行目はほかの案で', ['A3']],
+    ['a full-width row number', '２行目はほかの案で', ['A3']],
+    ['no number', 'ほかの案にしてほしい', []],
+    ['a number that is neither a row nor a choice', '3 行目はほかの案で', []],
+    ['every number from the lowest to the highest', '1〜2 はほかの案で', []],
+    ['a number that may be the choice of the same number', '1 行目はほかの案で', []],
+  ])('reads %s', (_, comment, expected) => {
+    expect(untouchedProvisionalIds(draft(), comment)).toEqual(expected)
+  })
+
+  it('treats a provisional answer without code findings as touched', () => {
+    const { codeFindingIds: _k, proposal, ...answer } = columnAnswer()
+    const unlinked: Assumption = {
+      ...answer,
+      ...(proposal && {
+        proposal: {
+          ...proposal,
+          alternatives: proposal.alternatives.map(({ codeFindingIds: _a, ...alt }) => alt),
+        },
+      }),
+    }
+    expect(untouchedProvisionalIds(draft([unlinked, provisionalAnswer()]), '2 行目')).toEqual([])
   })
 })
