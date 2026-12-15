@@ -31,7 +31,7 @@ describe('scoreSpec', () => {
     expect(score).toMatchObject({
       specId: 'SPEC-1',
       rubricId: 'default-v1',
-      rubricVersion: '1',
+      rubricVersion: '2',
       weightedScore: 1,
       maxTotal: 28,
       passed: true,

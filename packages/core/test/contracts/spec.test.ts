@@ -5,6 +5,7 @@ import {
   Constraint,
   OutOfScope,
   PriorityRule,
+  Prohibition,
   Spec,
   SpecDraft,
 } from '../../src'
@@ -42,6 +43,21 @@ describe('OutOfScope / Constraint / PriorityRule', () => {
     expectInvalid(OutOfScope, { id: 'O', statement: 's' }, ['reason'])
     expectInvalid(Constraint, { id: 'C', statement: 's', kind: 'political' }, ['kind'])
     expectInvalid(PriorityRule, { id: 'P', when: 'w', prefer: 'p' }, ['rationale'])
+  })
+})
+
+describe('Prohibition', () => {
+  it('accepts an item with or without a reason', () => {
+    expectValid(Prohibition, { id: 'PH-1', statement: '既存の API のレスポンス形式を変えない' })
+    expectValid(Prohibition, {
+      id: 'PH-1',
+      statement: '新しい依存を足さない',
+      reason: '顧客が今の構成のままでよいと言った',
+    })
+  })
+
+  it('requires a statement', () => {
+    expectInvalid(Prohibition, { id: 'PH-1' }, ['statement'])
   })
 })
 
@@ -121,6 +137,33 @@ describe('Spec', () => {
       'testPlan',
       0,
       'criterionId',
+    ])
+  })
+
+  it('leaves prohibitions undefined when a spec has none, without adding an empty list', () => {
+    const parsed = expectValid(Spec, spec())
+    expect(parsed.prohibitions).toBeUndefined()
+    expect(parsed).not.toHaveProperty('prohibitions')
+    expect(Spec.parse(JSON.parse(JSON.stringify(parsed)))).not.toHaveProperty('prohibitions')
+    expect(parsed.schemaVersion).toBe('1')
+  })
+
+  it('accepts prohibitions, an empty list included, and rejects duplicate ids', () => {
+    const prohibition = { id: 'PH-1', statement: '既存の CSV 列名を変えない' }
+    expect(expectValid(Spec, { ...spec(), prohibitions: [prohibition] }).prohibitions).toEqual([
+      prohibition,
+    ])
+    expect(expectValid(Spec, { ...spec(), prohibitions: [] }).prohibitions).toEqual([])
+    expectInvalid(Spec, { ...spec(), prohibitions: [prohibition, prohibition] }, [
+      'prohibitions',
+      1,
+      'id',
+    ])
+    const { provenance: _, ...draft } = spec()
+    expectInvalid(SpecDraft, { ...draft, prohibitions: [prohibition, prohibition] }, [
+      'prohibitions',
+      1,
+      'id',
     ])
   })
 

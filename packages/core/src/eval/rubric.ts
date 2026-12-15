@@ -18,7 +18,7 @@ const anchors = (descriptions: readonly [string, string, string, string, string]
 /** 既定ルーブリック（docs/architecture.md §9.1）。社内基準に合わせる場合は defineRubric() で差し替える */
 export const defaultRubric: Rubric = defineRubric({
   id: 'default-v1',
-  version: '1',
+  version: '2',
   passThreshold: 0.8,
   minDimensionScore: 2,
   dimensions: [
@@ -58,8 +58,8 @@ export const defaultRubric: Rubric = defineRubric({
         'outOfScope が空か、中身のない項目しかない',
         'outOfScope はあるが理由がなく、顧客が「不要」と言った範囲も漏れている',
         '主な非対象は書かれているが、理由か影響範囲のどちらかが不足している',
-        '非対象に理由があり、制約と影響範囲（affectedAreas）も書かれている',
-        '非対象と理由、制約、影響範囲が具体的で、顧客が不要と言った範囲をすべて含む',
+        '非対象に理由があり、制約か禁止事項と、影響範囲（affectedAreas）も書かれている（禁止事項は prohibitions に限らず、constraints に「〜しない」と書いたものも数える）',
+        '非対象と理由、制約か禁止事項、影響範囲が具体的で、顧客が不要と言った範囲をすべて含み、禁止事項はどの変更にも当てはまる定型文ではなく根拠のあるものだけ（禁止事項は prohibitions と constraints のどちらに書いてもよい）',
       ]),
     },
     {
@@ -84,8 +84,8 @@ export const defaultRubric: Rubric = defineRubric({
         '課題が1行で、誰が何に困っているのか分からない',
         '課題は分かるが、期待結果か影響を受ける利用者が欠けている',
         '課題と期待結果はあるが、影響範囲や頻度など判断に必要な事実が一部欠けている',
-        '事実・課題・期待結果は揃うが、affectedAreas か constraints が空か、原文の事実のうち Spec のどこにも出てこないものが1つある',
-        '事実・課題・期待結果に加えて affectedAreas と constraints が書かれ、原文の事実がすべて Spec のどこかに出てくる',
+        '事実・課題・期待結果は揃うが、affectedAreas が空か、constraints と prohibitions がどちらも空か、原文の事実のうち Spec のどこにも出てこないものが1つある',
+        '事実・課題・期待結果に加えて affectedAreas と、constraints か prohibitions が書かれ、原文の事実がすべて Spec のどこかに出てくる',
       ]),
     },
     {

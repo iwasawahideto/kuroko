@@ -319,6 +319,29 @@ describe('checkSpec', () => {
       expect(report.passed).toBe(false)
     })
 
+    it('does not treat prohibitions as claims, while the same sentence in constraints still is one', () => {
+      const statement = '管理者権限の設定を変えない'
+      const expectations = { mustNotClaim: ['管理者権限'] }
+      const prohibited: Spec = {
+        ...spec(),
+        prohibitions: [{ id: 'PH-1', statement, reason: '管理者権限は全員に渡さないと決めたため' }],
+      }
+      const report = checkSpec(prohibited, { expectations })
+      expect(report.issues).toEqual([])
+      expect(report.passed).toBe(true)
+      const constrained: Spec = {
+        ...spec(),
+        constraints: [...spec().constraints, { id: 'C2', statement, kind: 'business' }],
+      }
+      expect(checkSpec(constrained, { expectations }).issues).toEqual([
+        expect.objectContaining({
+          code: 'CLAIM_FORBIDDEN',
+          severity: 'error',
+          path: ['expectations', 'mustNotClaim', 0],
+        }),
+      ])
+    })
+
     it('does not treat risks, out-of-scope items, the conflicts and rationales of priority rules or assumptions awaiting confirmation as claims', () => {
       const s = spec()
       const withNegations: Spec = {

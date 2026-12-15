@@ -111,7 +111,7 @@ describe('checkRegression', () => {
       checkRegression(result, { ...baseline, rubric: { id: 'default-v1', version: '0' } }),
     ).toEqual({
       status: 'skipped',
-      reason: 'ルーブリックが baseline と違う（default-v1@0 → default-v1@1）',
+      reason: 'ルーブリックが baseline と違う（default-v1@0 → default-v1@2）',
     })
     expect(
       checkRegression(result, {
@@ -288,7 +288,7 @@ describe('checkCaseRegression', () => {
       ),
     ).toEqual({
       status: 'skipped',
-      reason: 'ルーブリックが baseline と違う（default-v1@0 → default-v1@1）',
+      reason: 'ルーブリックが baseline と違う（default-v1@0 → default-v1@2）',
     })
     expect(
       checkCaseRegression(result, {
@@ -449,7 +449,7 @@ describe('createEvalBaseline', () => {
     expect(EvalBaseline.safeParse(baseline).success).toBe(true)
     expect(baseline).toMatchObject({
       schemaVersion: '1',
-      rubric: { id: 'default-v1', version: '1' },
+      rubric: { id: 'default-v1', version: '2' },
       judge: { modelIds: ['judge-model'], promptVersion: 'judge-v1' },
       generator: { modelIds: ['gen-model'], promptVersions: ['pm-v1'] },
       holdout: { average: 0.975, count: 2 },

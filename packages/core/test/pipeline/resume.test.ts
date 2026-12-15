@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   createDefaultRedactor,
+  formatSpecJson,
+  formatSpecMarkdown,
   type HumanDecisionInit,
   type ModelPort,
   type ReqPmConfig,
@@ -297,6 +299,51 @@ describe('resume(): which runs can be resumed', () => {
       /cannot enter finalizing: open question Q1 is blocking/,
     )
     expect((await agent.getRun(runId)).status).toBe('awaiting_human')
+  })
+})
+
+describe('resume(): runs saved before prohibitions existed', () => {
+  const pausedBeforeUpgrade = async (more: FakeModelResponse[] = []) => {
+    const store = inMemoryStore()
+    const ctx = await pausedAtDecision(more, { store })
+    const run = await ctx.agent.getRun(ctx.runId)
+    if (!run.specDraft) throw new Error('no draft')
+    const { prohibitions: _prohibitions, ...draft } = run.specDraft
+    await store.save(
+      { ...run, version: run.version + 1, specDraft: draft },
+      { expectedVersion: run.version },
+    )
+    expect((await ctx.agent.getRun(ctx.runId)).specDraft).not.toHaveProperty('prohibitions')
+    return ctx
+  }
+
+  it('finalizes on approve, keeping prohibitions undefined in the spec and its output', async () => {
+    const { agent, runId, gate } = await pausedBeforeUpgrade()
+    const result = expectStatus(
+      await agent.resume({ runId, gateId: gate.id, decision: approve() }),
+      'completed',
+    )
+    expect(result.spec.prohibitions).toBeUndefined()
+    expect(result.spec.schemaVersion).toBe('1')
+    expect(formatSpecMarkdown(result.spec)).not.toContain('## 禁止事項')
+    expect(JSON.parse(formatSpecJson(result.spec))).not.toHaveProperty('prohibitions')
+    expect(RunSnapshot.safeParse(await agent.getRun(runId)).success).toBe(true)
+  })
+
+  it('revises the old draft into one that has prohibitions', async () => {
+    const prohibitions = [{ id: 'PH-1', statement: '既存の CSV の列名を変えない' }]
+    const { agent, runId, gate } = await pausedBeforeUpgrade([
+      { object: { ...pmResponseFor(csv()), prohibitions } },
+      noFindings(),
+    ])
+    const result = expectStatus(
+      await agent.resume({ runId, gateId: gate.id, decision: revise }),
+      'completed',
+    )
+    expect(result.spec.prohibitions).toEqual(prohibitions)
+    expect(formatSpecMarkdown(result.spec)).toContain(
+      '## 禁止事項\n\n- **PH-1** 既存の CSV の列名を変えない\n',
+    )
   })
 })
 

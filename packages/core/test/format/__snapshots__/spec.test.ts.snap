@@ -6,7 +6,7 @@ exports[`formatSpecMarkdown > renders English labels when asked 1`] = `
 - Spec ID: \`SPEC-1\`, Version: 1
 - Source feedback: TCK-1042
 - Source facts: F1, F2
-- Generated: run \`run-1\` / model \`fake-model\` / prompt \`pm-v1\` / intake attempt 1 / 2026-12-01T00:00:00.000Z
+- Generated: run \`run-1\` / model \`fake-model\` / prompt \`pm-v2\` / intake attempt 1 / 2026-12-01T00:00:00.000Z
 
 ## Problem
 
@@ -43,6 +43,11 @@ CSV を Excel で開くと日本語が文字化けし、利用者が手作業で
 
 - **C1** [technical] 既存の CSV 列順を変えない
 
+## Must not
+
+- **PH-1** 既存の CSV の列名を 変えない (reason: 取り込み側の マクロが列名に依存する)
+- **PH-2** 新しい依存を足さない
+
 ## Affected areas
 
 - CSV エクスポート
@@ -76,7 +81,7 @@ exports[`formatSpecMarkdown > renders a Japanese spec 1`] = `
 - Spec ID: \`SPEC-1\` / 版: 1
 - 根拠のフィードバック: TCK-1042
 - 根拠の事実: F1, F2
-- 生成: run \`run-1\` / モデル \`fake-model\` / プロンプト \`pm-v1\` / Intake 1 回目 / 2026-12-01T00:00:00.000Z
+- 生成: run \`run-1\` / モデル \`fake-model\` / プロンプト \`pm-v2\` / Intake 1 回目 / 2026-12-01T00:00:00.000Z
 
 ## 課題
 
@@ -112,6 +117,11 @@ CSV を Excel で開くと日本語が文字化けし、利用者が手作業で
 ## 制約
 
 - **C1** [技術] 既存の CSV 列順を変えない
+
+## 禁止事項
+
+- **PH-1** 既存の CSV の列名を 変えない（理由: 取り込み側の マクロが列名に依存する）
+- **PH-2** 新しい依存を足さない
 
 ## 影響範囲
 

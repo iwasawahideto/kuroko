@@ -86,6 +86,7 @@ const draftTexts = (draft: SpecDraft): string[] => [
     ...(ac.metric ? [ac.metric.name, ac.metric.window] : []),
   ]),
   ...draft.constraints.map((c) => c.statement),
+  ...(draft.prohibitions ?? []).flatMap((p) => [p.statement, ...(p.reason ? [p.reason] : [])]),
   ...draft.affectedAreas,
   ...draft.priorityRules.flatMap((r) => [r.when, r.prefer, r.rationale]),
   ...draft.assumptions.map((a) => a.statement),

@@ -26,6 +26,7 @@ type Labels = {
   reason: string
   constraints: string
   constraintKinds: Record<Constraint['kind'], string>
+  prohibitions: string
   affectedAreas: string
   priorityRules: string
   rationale: string
@@ -74,6 +75,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     reason: '理由',
     constraints: '制約',
     constraintKinds: { technical: '技術', business: 'ビジネス', legal: '法務', design: 'デザイン' },
+    prohibitions: '禁止事項',
     affectedAreas: '影響範囲',
     priorityRules: '優先順位ルール',
     rationale: '理由',
@@ -130,6 +132,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
       legal: 'legal',
       design: 'design',
     },
+    prohibitions: 'Must not',
     affectedAreas: 'Affected areas',
     priorityRules: 'Priority rules',
     rationale: 'rationale',
@@ -218,6 +221,15 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       l.constraints,
       spec.constraints.map(
         (c) => `- **${inline(c.id)}** [${l.constraintKinds[c.kind]}] ${inline(c.statement)}`,
+      ),
+    ),
+    ...section(
+      l.prohibitions,
+      (spec.prohibitions ?? []).map(
+        (p) =>
+          `- **${inline(p.id)}** ${inline(p.statement)}${
+            p.reason ? paren(`${l.reason}: ${inline(p.reason)}`) : ''
+          }`,
       ),
     ),
     ...section(

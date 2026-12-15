@@ -284,6 +284,21 @@ describe('detectRiskTerms', () => {
     ).toEqual(['課金', '決済', '返金', '退会', '権限', 'パスワード'])
   })
 
+  it('looks at the statement and reason of prohibitions, even when they are negative', () => {
+    expect(
+      detectRiskTerms(
+        draft({
+          prohibitions: [
+            { id: 'PH-1', statement: '課金の設定を変えない' },
+            { id: 'PH-2', statement: '既存の列を消さない', reason: '権限のない利用者も見るため' },
+          ],
+        }),
+        triage(),
+      ),
+    ).toEqual(['課金', '権限'])
+    expect(detectRiskTerms(draft({ prohibitions: [] }), triage())).toEqual([])
+  })
+
   it('ignores the out-of-scope list', () => {
     expect(
       detectRiskTerms(
@@ -466,6 +481,22 @@ describe('reviewGate: the stop conditions of §7.1', () => {
         expect.objectContaining({ id: 'revise', recommended: false }),
       ],
     })
+  })
+
+  it('#4 does not open a scope gate for a prohibition not to change existing behavior', () => {
+    const prohibited = draft({
+      prohibitions: [
+        {
+          id: 'PH-1',
+          statement: '既存の API のレスポンス形式を変えない',
+          reason: '既存の連携先が今の形式を前提にしているため',
+        },
+      ],
+    })
+    expect(detectScopeTerms(prohibited)).toEqual([])
+    expect(
+      reviewGate({ draft: prohibited, triage: triage(), critique: critique(), language: 'ja' }),
+    ).toBeNull()
   })
 
   it('#4 treats an unresolved scope-creep finding as a scope question and recommends revising', () => {

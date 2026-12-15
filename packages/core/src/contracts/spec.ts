@@ -47,6 +47,15 @@ export const Constraint = z.object({
 })
 export type Constraint = z.infer<typeof Constraint>
 
+export const Prohibition = z.object({
+  id: z.string(),
+  /** 実装時にしてはいけない操作 */
+  statement: z.string(),
+  /** なぜ禁止か。自明なら省略する */
+  reason: z.string().optional(),
+})
+export type Prohibition = z.infer<typeof Prohibition>
+
 export const PriorityRule = z.object({
   id: z.string(),
   when: z.string(),
@@ -137,6 +146,8 @@ const specShape = {
   acceptanceCriteria: z.array(AcceptanceCriterion).min(1),
   outOfScope: z.array(OutOfScope).min(1),
   constraints: z.array(Constraint).default([]),
+  /** 禁止事項のない Spec や古いデータでは undefined。読み手は `?? []` で扱う */
+  prohibitions: z.array(Prohibition).optional(),
   affectedAreas: z.array(z.string()).default([]),
   priorityRules: z.array(PriorityRule).min(1),
   assumptions: z.array(Assumption).default([]),

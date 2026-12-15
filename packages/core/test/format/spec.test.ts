@@ -26,6 +26,14 @@ const metricSpec = (): Spec => ({
       factIds: ['F2'],
     },
   ],
+  prohibitions: [
+    {
+      id: 'PH-1',
+      statement: '既存の CSV の列名を\n変えない',
+      reason: '取り込み側の\nマクロが列名に依存する',
+    },
+    { id: 'PH-2', statement: '新しい依存を足さない' },
+  ],
   openQuestions: [
     { id: 'Q1', question: 'Mac 版 Excel も対象か', blocking: false, owner: 'PM' },
     { id: 'Q2', question: '対象ブラウザはどれか', blocking: true },
@@ -67,6 +75,15 @@ describe('formatSpecJson', () => {
     expect(JSON.parse(json)).toEqual(spec())
   })
 
+  it('puts prohibitions right after constraints, and leaves the key out when the spec has none', () => {
+    const json = JSON.parse(formatSpecJson(reversed(metricSpec()) as Spec))
+    const keys = Object.keys(json)
+    expect(keys.indexOf('prohibitions')).toBe(keys.indexOf('constraints') + 1)
+    expect(json.prohibitions).toEqual(metricSpec().prohibitions)
+    expect(Object.keys(json.prohibitions[0])).toEqual(['id', 'statement', 'reason'])
+    expect(JSON.parse(formatSpecJson(spec()))).not.toHaveProperty('prohibitions')
+  })
+
   it('keeps nested optional objects in schema order and drops keys outside the schema', () => {
     const withExtra = { ...metricSpec(), zeta: 1, alpha: { b: 1, a: 2 } } as Spec
     const parsed = JSON.parse(formatSpecJson(reversed(withExtra) as Spec))
@@ -104,6 +121,7 @@ describe('formatSpecMarkdown', () => {
     const markdown = formatSpecMarkdown({
       ...spec(),
       constraints: [],
+      prohibitions: [],
       affectedAreas: [],
       assumptions: [],
       openQuestions: [],
@@ -113,6 +131,7 @@ describe('formatSpecMarkdown', () => {
     })
     for (const heading of [
       '制約',
+      '禁止事項',
       '影響範囲',
       '前提',
       '未確定事項',
