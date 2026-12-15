@@ -243,6 +243,12 @@ describe('createAiSdkModel', () => {
     }
     expect(jsonSchema.required).toContain('title')
     expect(jsonSchema.required).not.toContain('prohibitions')
+    expect(jsonSchema.required).toContain('priorityRules')
+    expect(
+      ['constraints', 'affectedAreas', 'risks', 'dependencies', 'testPlan'].filter((key) =>
+        jsonSchema.required.includes(key),
+      ),
+    ).toEqual([])
     expect(jsonSchema.properties.prohibitions.items.required).toEqual(['id', 'statement'])
   })
 

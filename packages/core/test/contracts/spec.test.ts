@@ -8,6 +8,7 @@ import {
   Prohibition,
   Spec,
   SpecDraft,
+  specLint,
 } from '../../src'
 import { provisionalAnswer, spec } from '../fixtures'
 import { expectInvalid, expectValid } from '../helpers'
@@ -109,6 +110,26 @@ describe('Spec', () => {
     expectInvalid(Spec, { ...spec(), acceptanceCriteria: [] }, ['acceptanceCriteria'])
     expectInvalid(Spec, { ...spec(), outOfScope: [] }, ['outOfScope'])
     expectInvalid(Spec, { ...spec(), priorityRules: [] }, ['priorityRules'])
+  })
+
+  it('accepts a light spec with one priority rule and without the optional lists', () => {
+    const {
+      constraints: _constraints,
+      affectedAreas: _affectedAreas,
+      risks: _risks,
+      dependencies: _dependencies,
+      testPlan: _testPlan,
+      ...light
+    } = spec()
+    const parsed = Spec.parse({ ...light, priorityRules: spec().priorityRules.slice(0, 1) })
+    expect(parsed).toMatchObject({
+      constraints: [],
+      affectedAreas: [],
+      risks: [],
+      dependencies: [],
+      testPlan: [],
+    })
+    expect(specLint(parsed).filter((issue) => issue.severity === 'error')).toEqual([])
   })
 
   it('rejects missing or empty traceability', () => {

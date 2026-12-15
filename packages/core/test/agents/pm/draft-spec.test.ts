@@ -389,10 +389,36 @@ describe('draftSpec: checks after generation', () => {
     })
   })
 
-  it('requires at least three priority rules', async () => {
-    const few = respond({ priorityRules: pmOutput().priorityRules.slice(0, 2) })
-    const { model, outcome } = await run([few, respond()])
-    expect(model.calls[1]?.prompt).toContain('PRIORITY_RULES_TOO_FEW')
+  it('accepts a light draft with one priority rule and without the optional lists', async () => {
+    const {
+      constraints: _constraints,
+      prohibitions: _prohibitions,
+      affectedAreas: _affectedAreas,
+      risks: _risks,
+      dependencies: _dependencies,
+      testPlan: _testPlan,
+      ...light
+    } = pmOutput()
+    const { model, outcome } = await run([
+      { object: { ...light, priorityRules: pmOutput().priorityRules.slice(0, 1) } },
+    ])
+    if (outcome.kind !== 'drafted') throw new Error(outcome.kind)
+    expect(model.calls).toHaveLength(1)
+    expect(outcome.draft).toMatchObject({
+      priorityRules: [{ id: 'PR-1' }],
+      constraints: [],
+      affectedAreas: [],
+      risks: [],
+      dependencies: [],
+      testPlan: [],
+    })
+    expect(outcome.draft.prohibitions).toBeUndefined()
+  })
+
+  it('repairs a draft without any priority rule', async () => {
+    const none = respond({ priorityRules: [] })
+    const { model, outcome } = await run([none, respond()])
+    expect(model.calls[1]?.prompt).toContain('did not pass validation')
     expect(outcome.kind).toBe('drafted')
   })
 
