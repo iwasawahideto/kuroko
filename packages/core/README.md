@@ -160,7 +160,7 @@ try {
 
 停止条件（方針が分かれている、blocking な未確定事項がある、課金・認証・個人情報・不可逆操作に関わる、要件が矛盾する、原文にない重要な前提がある、既存の挙動や互換性に触れる、Critic の重大な指摘が2周で解消しない、Intake の確からしさが低い、など）に当たると、ゲートを作って `onHumanGate` を呼びます。ゲートは選択肢が2〜4件（`missing_info` は0件の自由回答もある）、全選択肢に `consequences`（選ぶと何が変わるか）、推奨は最大1件です。数値目標がないだけのときは non-blocking のゲート（推奨は「目標値なしで確定」）を1回だけ開き、`onHumanGate` がなければ開かずに確定します。
 
-`start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。コードの事実のない run では開かず、今までと同じゲートになります。
+`start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
 
 #### resume()
 
@@ -173,7 +173,7 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 | `{ type: 'choose', optionId: 'approve' }` | 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed` |
 | `{ type: 'choose', optionId }`（`revise`・方針の選択肢など） | 決定（選択肢の `label` と `comment`）を PM に渡して草案を作り直し、Critic にかけ直す。また止まれば `awaiting_human` |
 | `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
-| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision`。起票者への確認のゲートでは、残った推す案（仮）を起票者の決定にしたうえで、直した項目と、それを指す完了条件・見え方だけを Critic に確かめさせる（何も直していなければ Critic を呼ばずに確定する。SpecLint は草案全体を検査する） |
+| `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision`。起票者への確認のゲートでは、ゲートで聞いた推す案（仮）を起票者の決定にしたうえで（`edit` で足した推測の前提は確認待ちのまま）、直した項目と、それを指す完了条件・見え方だけを Critic に確かめさせる（ID のない項目を直していれば草案全体。何も直していなければ Critic を呼ばずに停止条件へ進む。リスク語があれば `risk` のゲートが開く。SpecLint は草案全体を検査する） |
 | `{ type: 'reject', reason }` | `cancelled` |
 
 - `getRun()` の `status` が `needs_input` のとき（Intake の段階のゲートに `answer` を返すとき）は `feedback` が必須です。使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使います

@@ -357,7 +357,9 @@ describe('draftSpec: checks after generation', () => {
         ],
       })
     const input = { ...pmInput(), codeFindings: codeFindings() }
-    const bad = provisional('5日で作れる', 'あ'.repeat(PM_MAX_SHORT_TEXT_LENGTH + 1), ['K9'])
+    const bad = provisional('5日で作れる', `7日以内に${'あ'.repeat(PM_MAX_SHORT_TEXT_LENGTH)}`, [
+      'K9',
+    ])
     const rejected = await run([bad, bad], input)
     if (rejected.outcome.kind !== 'rejected') throw new Error(rejected.outcome.kind)
     expect(rejected.outcome.issues.map((i) => [i.code, i.path])).toEqual([
@@ -366,6 +368,7 @@ describe('draftSpec: checks after generation', () => {
         ['assumptions', 0, 'proposal', 'alternatives', 0, 'codeFindingIds', 0],
       ],
       ['TEXT_TOO_LONG', ['assumptions', 0, 'proposal', 'question']],
+      ['NUMBER_UNSOURCED', ['assumptions', 0, 'proposal', 'question']],
       ['NUMBER_UNSOURCED', ['assumptions', 0, 'proposal', 'effort']],
     ])
     const { outcome } = await run(

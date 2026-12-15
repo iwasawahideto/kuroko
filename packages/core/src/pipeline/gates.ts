@@ -232,6 +232,10 @@ type Messages = {
   requesterOkConsequences: string
   requesterRevise: string
   requesterReviseConsequences: string
+  requesterMissingTargets: (count: number) => string
+  provisionalPending: (ids: string) => string
+  provisionalWaitsForOthers: string
+  approveProvisional: string
   separator: string
   period: string
   capitalize: (text: string) => string
@@ -282,12 +286,18 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     requesterDecisions: (count) =>
       `仕様の分かれ目が ${count} 件あり、一番小さく作れる案を推す案（仮）にして草案を書いた`,
     askRequester: '確認の文面を起票者に送り、返事を選んでください',
-    requesterQuestion: '起票者の返事はどちらですか？',
+    requesterQuestion:
+      '起票者の返事はどちらですか？（行の番号は場面ごとの見え方の並び順で、1 は最初の見え方）',
     requesterOk: '推す案のまま OK',
     requesterOkConsequences: '推す案を起票者の決定として仕様に入れ、確定する',
     requesterRevise: '行の番号で直す',
     requesterReviseConsequences:
       '直した草案を送ると、直した行だけをもう一度確かめ、ほかは推す案で決まる。直し方を添えて選ぶと、草案を作り直してもう一度確かめる',
+    requesterMissingTargets: (count) =>
+      `数値の目標値が原文にない目標が ${count} 件あり、完了条件を数値で確かめられない`,
+    provisionalPending: (ids) => `推す案（仮）の前提（${ids}）は起票者が決める`,
+    provisionalWaitsForOthers: 'ほかの前提や指摘を片づけると起票者への確認に進む',
+    approveProvisional: '推す案（仮）も起票者に聞かずに確定する',
     separator: '、',
     period: '。',
     capitalize: (text) => text,
@@ -338,13 +348,21 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     requesterDecisions: (count) =>
       `the spec has ${count} open choice(s), drafted with the answer that is smallest to build as the provisional recommendation`,
     askRequester: 'Send the confirmation to the requester and choose their reply',
-    requesterQuestion: 'Which reply did the requester give?',
+    requesterQuestion:
+      'Which reply did the requester give? (Row numbers follow the order of what each person sees; 1 is the first.)',
     requesterOk: 'OK with the recommended answers',
     requesterOkConsequences:
       "The recommended answers become the requester's decisions and the spec is finalized",
     requesterRevise: 'Correct by row number',
     requesterReviseConsequences:
       'Sending the corrected draft checks only the corrected items again and settles the rest as recommended. Choosing this with the corrections revises the draft and reviews it again',
+    requesterMissingTargets: (count) =>
+      `${count} goal(s) have no numeric target in the feedback, so they cannot be checked by a number`,
+    provisionalPending: (ids) =>
+      `the requester decides the provisional answers in assumptions ${ids}`,
+    provisionalWaitsForOthers:
+      'Settling the other assumptions and findings moves on to the confirmation with the requester',
+    approveProvisional: 'The provisional answers are finalized without asking the requester',
     separator: ', ',
     period: '. ',
     capitalize: (text) => text.charAt(0).toUpperCase() + text.slice(1),
@@ -383,8 +401,11 @@ export interface ReviewGateInput {
   hasCodeFindings?: boolean
 }
 
-const isProvisional = (assumption: Assumption): boolean =>
+const hasPendingProposal = (assumption: Assumption): boolean =>
   assumption.needsConfirmation && assumption.proposal !== undefined
+
+export const isProvisional = (assumption: Assumption): boolean =>
+  hasPendingProposal(assumption) && assumption.source === 'inferred'
 
 export const isRequesterGate = (gate: Pick<HumanGate, 'options'>): boolean =>
   gate.options.some((option) => option.id === REVISE_ROWS_OPTION_ID)
@@ -530,6 +551,7 @@ export const reviewGate = ({
       m.requesterDecisions(provisional.length),
       ...(riskTerms.length > 0 ? [m.risk(riskTerms.join(m.separator))] : []),
       ...(scopeTerms.length > 0 ? [m.scope(scopeTerms.join(m.separator))] : []),
+      ...(missingTargets.length > 0 ? [m.requesterMissingTargets(missingTargets.length)] : []),
     ]
     return {
       kind: riskTerms.length > 0 ? 'risk' : 'decision',
@@ -565,23 +587,32 @@ export const reviewGate = ({
           : scopeTerms.length > 0 || unresolved.some((f) => f.aspect === 'scope_creep')
             ? 'scope'
             : 'decision'
+  const proposals = draft.assumptions.filter(hasPendingProposal)
   const recommend =
     unresolved.length > 0 || lowConfidence
       ? 'revise'
-      : kind === 'risk' || kind === 'decision'
+      : (kind === 'risk' || kind === 'decision') && proposals.length === 0
         ? 'approve'
         : undefined
   const needsConfirmation = [...highInferred, ...unconfirmed]
   const approveConsequences = [
     needsConfirmation.length > 0 ? m.approveAssumptions(ids(m, needsConfirmation)) : m.approveAsIs,
+    ...(proposals.length > 0 ? [m.approveProvisional] : []),
     ...(unresolved.length > 0 ? [m.approveWithFindings] : []),
   ]
+  const pending =
+    proposals.length > 0
+      ? [
+          `${m.capitalize(m.provisionalPending(ids(m, proposals)))}${m.period}`,
+          ...(hasCodeFindings ? [`${m.provisionalWaitsForOthers}${m.period}`] : []),
+        ].join('')
+      : ''
   const findingLines = unresolved.map((f: CritiqueFinding) => `${f.id}: ${f.message}`)
   return {
     kind,
     blocking: true,
     title: m.titles[kind],
-    contextSummary: `${sentence(m, reasons)}${m.period}${m.decideToProceed}`,
+    contextSummary: `${sentence(m, reasons)}${m.period}${pending}${m.decideToProceed}`,
     question:
       findingLines.length > 0
         ? `${m.approveQuestion}\n${bulletList(findingLines)}`
@@ -595,6 +626,15 @@ export const reviewGate = ({
     evidence,
   }
 }
+
+export const confirmAssumptions = (draft: SpecDraft, ids: ReadonlySet<string>): SpecDraft => ({
+  ...draft,
+  assumptions: draft.assumptions.map((assumption) =>
+    assumption.needsConfirmation && ids.has(assumption.id)
+      ? { ...assumption, source: 'stated_by_stakeholder', needsConfirmation: false }
+      : assumption,
+  ),
+})
 
 export const approveDraft = (draft: SpecDraft, options: { auto: boolean }): SpecDraft => ({
   ...draft,
@@ -648,6 +688,7 @@ export const withTimeout = (
   const automatic =
     (timeout.defaultOnTimeout === 'recommended' || !candidate.blocking) &&
     candidate.kind !== 'risk' &&
+    !isRequesterGate(candidate) &&
     !confirmsByHand &&
     recommended
   return {
@@ -680,6 +721,9 @@ export const checkGateQuality = (gate: GateCandidate): string[] => {
   }
   if (gate.kind === 'risk' && gate.defaultOnTimeout) {
     problems.push('a risk gate must not be decided automatically')
+  }
+  if (isRequesterGate(gate) && gate.defaultOnTimeout) {
+    problems.push('a requester gate must not be decided automatically')
   }
   return problems
 }

@@ -55,11 +55,13 @@ import {
   APPROVE_OPTION_ID,
   approveDraft,
   checkGateQuality,
+  confirmAssumptions,
   type GateCandidate,
   type GateTimeoutConfig,
   intakeGate,
   isGateBudgetExceeded,
   isPastDeadline,
+  isProvisional,
   isRequesterGate,
   resolveUnknowns,
   reviewGate,
@@ -401,6 +403,7 @@ export function createRunner(deps: RunnerDeps) {
       if (focus?.length === 0) {
         critique = { schemaVersion: SCHEMA_VERSION, findings: [] }
         await rec.update({ critique }, 'critiquing')
+        await rec.event('stage_completed', { stage: 'critic', round, outcome: 'skipped' })
         break
       }
       await rec.update({ attempts: { ...attempts(), critic: attempts().critic + 1 } }, 'critiquing')
@@ -678,7 +681,10 @@ export function createRunner(deps: RunnerDeps) {
 
     if (plan.type === 'edit') {
       const byRequester = isRequesterGate(gate)
-      const draft = byRequester ? approveDraft(plan.draft, { auto: false }) : plan.draft
+      const provisionalIds = new Set(
+        byRequester ? base.assumptions.filter(isProvisional).map((a) => a.id) : [],
+      )
+      const draft = confirmAssumptions(plan.draft, provisionalIds)
       await rec.update({ decisions, specDraft: draft }, 'drafting', { clearGate: true })
       await recordEvent()
       await rec.event('spec_revised', {
@@ -687,7 +693,7 @@ export function createRunner(deps: RunnerDeps) {
         source: 'human',
         ...(byRequester && {
           confirmedAssumptionIds: plan.draft.assumptions
-            .filter((a) => a.needsConfirmation)
+            .filter((a) => a.needsConfirmation && provisionalIds.has(a.id))
             .map((a) => a.id),
         }),
       })
@@ -698,7 +704,7 @@ export function createRunner(deps: RunnerDeps) {
         output: draftBody(await redactDraft(draft)),
         issues: [],
         pmModelId,
-        ...(byRequester && { focusBase: approveDraft(base, { auto: false }) }),
+        ...(byRequester && { focusBase: confirmAssumptions(base, provisionalIds) }),
       })
     }
 

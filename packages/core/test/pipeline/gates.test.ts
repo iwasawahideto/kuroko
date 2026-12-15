@@ -15,6 +15,7 @@ import {
   reviewGate,
   withTimeout,
 } from '../../src/pipeline/gates'
+import { autoApprove } from '../../src/testing'
 import { provisionalAnswer, requesterSpec, spec, triageResult } from '../fixtures'
 import { codeWordsIn } from '../helpers'
 
@@ -617,7 +618,8 @@ describe('reviewGate: the requester gate', () => {
       title: '起票者への確認（場面ごとの見え方と決めてほしいこと）',
       contextSummary:
         '仕様の分かれ目が 1 件あり、一番小さく作れる案を推す案（仮）にして草案を書いた。確認の文面を起票者に送り、返事を選んでください',
-      question: '起票者の返事はどちらですか？',
+      question:
+        '起票者の返事はどちらですか？（行の番号は場面ごとの見え方の並び順で、1 は最初の見え方）',
       options: [
         {
           id: 'approve',
@@ -670,6 +672,60 @@ describe('reviewGate: the requester gate', () => {
         defaultOnTimeout: 'recommended',
       }).defaultOnTimeout,
     ).toBeUndefined()
+  })
+
+  it('is never decided automatically, even when no inferred assumption is left to confirm', async () => {
+    const candidate = gate(open(requesterDraft()))
+    const confirmed = approveDraft(requesterDraft(), { auto: false })
+    expect(
+      withTimeout(
+        candidate,
+        new Date(0),
+        { afterMs: 1, defaultOnTimeout: 'recommended' },
+        confirmed,
+      ).defaultOnTimeout,
+    ).toBeUndefined()
+    expect(await autoApprove()(candidate, { runId: 'r', draft: confirmed })).toBeUndefined()
+    expect(checkGateQuality({ ...candidate, defaultOnTimeout: { optionId: 'approve' } })).toEqual([
+      'a requester gate must not be decided automatically',
+    ])
+  })
+
+  it('adds the missing numeric targets to the reasons without their ids', () => {
+    const candidate = open(
+      requesterDraft({ goals: [{ id: 'G1', statement: '書き出しの待ち時間を短くする' }] }),
+    )
+    expect(candidate?.contextSummary).toBe(
+      '仕様の分かれ目が 1 件あり、一番小さく作れる案を推す案（仮）にして草案を書いた、数値の目標値が原文にない目標が 1 件あり、完了条件を数値で確かめられない。確認の文面を起票者に送り、返事を選んでください',
+    )
+  })
+
+  it('does not recommend finalizing provisional answers that the usual gate would settle without the requester', () => {
+    const answer = provisionalAnswer()
+    const inferred = {
+      id: 'A1',
+      statement: '影響を受けるのは書き出しの画面だけである',
+      source: 'inferred' as const,
+      riskIfWrong: 'medium' as const,
+      needsConfirmation: true,
+    }
+    const usual = gate(open(requesterDraft({ assumptions: [inferred, answer] })))
+    expect(isRequesterGate(usual)).toBe(false)
+    expect(usual.contextSummary).toBe(
+      '推測の前提（A1、A2）が確認されていない。推す案（仮）の前提（A2）は起票者が決める。ほかの前提や指摘を片づけると起票者への確認に進む。確定するか差し戻すかを決めてください',
+    )
+    expect(usual.options.map((o) => [o.id, o.recommended])).toEqual([
+      ['approve', false],
+      ['revise', false],
+    ])
+    expect(usual.options[0]?.consequences).toBe(
+      '推測の前提（A1、A2）を関係者が確認したものとして確定する。推す案（仮）も起票者に聞かずに確定する',
+    )
+    const notInferred = gate(
+      open(requesterDraft({ assumptions: [{ ...answer, source: 'default' }] })),
+    )
+    expect(isRequesterGate(notInferred)).toBe(false)
+    expect(notInferred.options.some((o) => o.recommended)).toBe(false)
   })
 
   it('is not opened without code findings, so runs without them open the gates they opened before', () => {

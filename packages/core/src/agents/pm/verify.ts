@@ -77,6 +77,7 @@ const proposalTexts = (draft: SpecDraft): [string, Path][] =>
   draft.assumptions.flatMap((a, i): [string, Path][] =>
     a.proposal
       ? [
+          [a.proposal.question, ['assumptions', i, 'proposal', 'question']],
           [a.proposal.effort, ['assumptions', i, 'proposal', 'effort']],
           ...a.proposal.alternatives.flatMap((alt, j): [string, Path][] => [
             [alt.statement, ['assumptions', i, 'proposal', 'alternatives', j, 'statement']],
@@ -123,11 +124,9 @@ const shortTexts = (draft: SpecDraft): [string, Path][] => [
     [r.prefer, ['priorityRules', i, 'prefer']],
     [r.rationale, ['priorityRules', i, 'rationale']],
   ]),
-  ...draft.assumptions.flatMap((a, i): [string, Path][] => [
-    [a.statement, ['assumptions', i, 'statement']],
-    ...(a.proposal
-      ? ([[a.proposal.question, ['assumptions', i, 'proposal', 'question']]] as [string, Path][])
-      : []),
+  ...draft.assumptions.map((a, i): [string, Path] => [
+    a.statement,
+    ['assumptions', i, 'statement'],
   ]),
   ...proposalTexts(draft),
   ...draft.openQuestions.map((q, i): [string, Path] => [

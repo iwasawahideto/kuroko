@@ -9,6 +9,13 @@ const csv = () => sample('synthetic-01')
 const intake = (): FakeModelResponse => ({ object: sample('synthetic-01').modelResponse })
 const defer = async () => undefined
 
+const changedItems = (prompt = ''): unknown => {
+  const tag = prompt.match(/<(changed_items_\w{1,32})>\n/)
+  if (!tag?.[1]) return undefined
+  const start = (tag.index ?? 0) + tag[0].length
+  return JSON.parse(prompt.slice(start, prompt.indexOf(`\n</${tag[1]}>`, start)))
+}
+
 const pmWith = (assumptions: unknown[]): FakeModelResponse => {
   const response = pmResponseFor(csv()) as { acceptanceCriteria: Record<string, unknown>[] }
   const { decisionTable, scenarios } = requesterSpec()
@@ -64,14 +71,14 @@ const takeAlternative = (draft: SpecDraft): SpecDraft => ({
 describe('the requester gate', () => {
   it('opens after the code findings, the PM draft and the critic, and finalizes on OK with one resume()', async () => {
     const { agent, model, started } = await pausedAtRequester()
-    expect(model.calls.map((call) => call.prompt.match(/^\w+/)?.[0])).toEqual([
+    expect(model.calls.map((call) => call.prompt.match(/^\w{1,32}/)?.[0])).toEqual([
       expect.any(String),
       'Write',
       'Review',
     ])
     expect(started.gate).toMatchObject({
       kind: 'decision',
-      question: '起票者の返事はどちらですか？',
+      title: '起票者への確認（場面ごとの見え方と決めてほしいこと）',
     })
 
     const result = expectStatus(
@@ -130,8 +137,7 @@ describe('the requester gate', () => {
     expect(result.spec.decisionTable?.map((row) => row.changed)).toEqual([true, true])
 
     expect(model.calls).toHaveLength(4)
-    const focus = model.calls[3]?.prompt.match(/<changed_items_\w+>\n([\s\S]*?)\n<\/changed_items/)
-    expect(JSON.parse(focus?.[1] ?? 'null')).toEqual(['DT-1', 'SC-2', 'A2', 'AC-1'])
+    expect(changedItems(model.calls[3]?.prompt)).toEqual(['DT-1', 'SC-2', 'A2', 'AC-1'])
 
     const run = await agent.getRun(started.runId)
     expect(run.critique?.findings.map((f) => f.targetIds)).toEqual([['SC-2']])
@@ -162,6 +168,67 @@ describe('the requester gate', () => {
     expect(model.calls).toHaveLength(3)
     expect(result.spec.version).toBe(draft.version + 1)
     expect(result.spec.assumptions[0]?.source).toBe('stated_by_stakeholder')
+    const run = await agent.getRun(started.runId)
+    expect(run.events.findLast((e) => e.type === 'stage_completed')?.payload).toEqual({
+      stage: 'critic',
+      round: 1,
+      outcome: 'skipped',
+    })
+  })
+
+  it('confirms only the provisional answers the gate asked about, and leaves a new inferred assumption to the usual gate', async () => {
+    const { agent, model, started, draft } = await pausedAtRequester([noFindings()])
+    const added = {
+      id: 'A3',
+      statement: '書き出しは管理者だけが使う',
+      source: 'inferred' as const,
+      riskIfWrong: 'medium' as const,
+      needsConfirmation: true,
+    }
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: {
+          type: 'edit',
+          patch: JSON.stringify({ ...draft, assumptions: [...draft.assumptions, added] }),
+        },
+      }),
+      'awaiting_human',
+    )
+    expect(isRequesterGate(result.gate)).toBe(false)
+    expect(result.gate.title).toBe('Spec 草案の確認')
+    expect(changedItems(model.calls[3]?.prompt)).toEqual(['A3'])
+    const run = await agent.getRun(started.runId)
+    expect(run.specDraft?.assumptions.map((a) => [a.id, a.source, a.needsConfirmation])).toEqual([
+      ['A2', 'stated_by_stakeholder', false],
+      ['A3', 'inferred', true],
+    ])
+    expect(run.events.findLast((e) => e.type === 'spec_revised')?.payload).toMatchObject({
+      confirmedAssumptionIds: ['A2'],
+    })
+  })
+
+  it('sends the whole draft to the critic when the requester changed a field without an id', async () => {
+    const { agent, model, started, draft } = await pausedAtRequester([noFindings()])
+    expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: {
+          type: 'edit',
+          patch: JSON.stringify({ ...draft, title: '書き出しの文字化けを直す' }),
+        },
+      }),
+      'completed',
+    )
+    expect(model.calls).toHaveLength(4)
+    expect(model.calls[3]?.prompt).not.toContain('changed_items')
+    const run = await agent.getRun(started.runId)
+    expect(
+      run.events.findLast((e) => e.type === 'stage_started' && e.payload.stage === 'critic')
+        ?.payload,
+    ).not.toHaveProperty('focusIds')
   })
 
   it('sends a correction chosen with a comment to the PM like any other revision', async () => {
@@ -175,6 +242,9 @@ describe('the requester gate', () => {
       'completed',
     )
     expect(model.calls[3]?.prompt).toContain('"chosen": "行の番号で直す"')
+    expect(model.calls[3]?.prompt).toContain(
+      '行の番号は場面ごとの見え方の並び順で、1 は最初の見え方',
+    )
     expect(model.calls[3]?.prompt).toContain('"comment": "2 行目も変えてほしい"')
   })
 

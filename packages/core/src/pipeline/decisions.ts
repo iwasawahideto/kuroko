@@ -171,31 +171,47 @@ const ITEM_LISTS = [
   'risks',
 ] as const
 
-const itemsById = (draft: SpecDraft): Map<string, string> =>
+const DERIVED_FIELDS = new Set(['schemaVersion', 'specId', 'version', 'traceability', 'provenance'])
+
+const itemsById = (draft: SpecDraft): Map<string, { id: string; value: string }> =>
   new Map([
     ...ITEM_LISTS.flatMap((key) =>
-      (draft[key] ?? []).map((item): [string, string] => [
+      (draft[key] ?? []).map((item): [string, { id: string; value: string }] => [
         item.id,
-        JSON.stringify(canonical(item)),
+        { id: item.id, value: JSON.stringify(canonical(item)) },
       ]),
     ),
-    ...draft.testPlan.map((item): [string, string] => [
-      `testPlan:${item.criterionId}`,
-      JSON.stringify(canonical(item)),
+    ...draft.testPlan.map((item, i): [string, { id: string; value: string }] => [
+      `testPlan:${item.criterionId}:${i}`,
+      { id: item.criterionId, value: JSON.stringify(canonical(item)) },
     ]),
   ])
+
+const otherFields = (draft: SpecDraft): string => {
+  const listed = new Set<string>([...ITEM_LISTS, 'testPlan'])
+  return JSON.stringify(
+    canonical(
+      Object.fromEntries(
+        Object.entries(draft).filter(([key]) => !listed.has(key) && !DERIVED_FIELDS.has(key)),
+      ),
+    ),
+  )
+}
 
 const changedItemIds = (before: SpecDraft, after: SpecDraft): string[] => {
   const old = itemsById(before)
   const now = itemsById(after)
   const ids = [
-    ...[...now].filter(([id, item]) => old.get(id) !== item).map(([id]) => id),
-    ...[...old.keys()].filter((id) => !now.has(id)),
+    ...[...now]
+      .filter(([key, item]) => old.get(key)?.value !== item.value)
+      .map(([, item]) => item.id),
+    ...[...old].filter(([key]) => !now.has(key)).map(([, item]) => item.id),
   ]
-  return [...new Set(ids.map((id) => id.replace(/^testPlan:/, '')))]
+  return [...new Set(ids)]
 }
 
-export const focusIds = (before: SpecDraft, after: SpecDraft): string[] => {
+export const focusIds = (before: SpecDraft, after: SpecDraft): string[] | undefined => {
+  if (otherFields(before) !== otherFields(after)) return undefined
   const changed = new Set(changedItemIds(before, after))
   const referencing = [...after.acceptanceCriteria, ...(after.scenarios ?? [])]
   const rows = new Set([
