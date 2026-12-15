@@ -160,7 +160,7 @@ try {
 
 停止条件（方針が分かれている、blocking な未確定事項がある、課金・認証・個人情報・不可逆操作に関わる、要件が矛盾する、原文にない重要な前提がある、既存の挙動や互換性に触れる、Critic の重大な指摘が2周で解消しない、Intake の確からしさが低い、など）に当たると、ゲートを作って `onHumanGate` を呼びます。ゲートは選択肢が2〜4件（`missing_info` は0件の自由回答もある）、全選択肢に `consequences`（選ぶと何が変わるか）、推奨は最大1件です。数値目標がないだけのときは non-blocking のゲート（推奨は「目標値なしで確定」）を1回だけ開き、`onHumanGate` がなければ開かずに確定します。
 
-`start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
+`start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。Critic の指摘のうち、見え方は変わるがもっと小さく作れる案は `CritiqueFinding.alternative`（形は `ProposalAlternative` と同じ。根拠のコードの事実の ID がその run にあるときだけ残る）で返り、PM が推す案のほかの案に足すので、このゲートの文面に「ほかの案」として出ます（[docs/adr/0008-lighter-spec.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0008-lighter-spec.md)）。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
 
 #### resume()
 
@@ -252,7 +252,7 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 
 | シンボル | 説明 |
 |---|---|
-| `defaultRubric` | 既定ルーブリック `default-v1`（`version: '2'`。7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときはルートの `defineRubric()`（`@kuroko/core` から import）で作る |
+| `defaultRubric` | 既定ルーブリック `default-v1`（`version: '3'`。7軸・各軸 0〜4 のアンカー文・`passThreshold: 0.8`・`minDimensionScore: 2`）。差し替えるときはルートの `defineRubric()`（`@kuroko/core` から import）で作る |
 | `checkSpec(spec, options?)` | 決定論チェック（スキーマ・SpecLint・AC の数・traceability・引用の一致・未定義語・`expectations`）。`{ specId, checks: DeterministicChecks, issues, passed }` を返し、例外は投げない。`options.phase: 'draft'` で `SpecDraft` として検査する |
 | `scoreSpec(spec, input, options)` | `checkSpec` の後に `options.model` で採点し、`EvalScore`（`judge.modelId` / `judge.promptVersion`（`judge-v1`）/ `rubricVersion` を含む）を返す。temperature 0、構造化出力が不正なら1回だけ修復する。`input` は `agent.score` と同じ `FeedbackInputInit \| undefined` |
 | `parseGoldenDataset(input)` | JSONL の文字列（または `{ name, text, split? }[]`）を解析し、`{ records, errors }` を返す純粋関数。行番号つきでエラーを返す。行の `split` は省略するとソースの `split` になり、食い違えばエラー |

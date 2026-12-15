@@ -174,13 +174,15 @@ Intake は内部関数 `runIntake(input: FeedbackInput, deps: { model; redactor?
 - `acceptanceCriteria` は **Given / When / Then** で、`then` が観測可能（画面・API レスポンス・ログ・メトリクス）であること
 - `outOfScope` は最低1件。「今回は何を変えないか」を明示する。既存機能への影響が疑われる場合は `affectedAreas` に列挙
 - `constraints` は守るべき制約（Must）、`prohibitions` は実装するときにしてはいけない操作（Must Not）。「〜を変えない」のような否定形の制約は `prohibitions` に、今回作らない機能は `outOfScope` に書く。`prohibitions` には事実（顧客が「今のままでよい」と言った既存の挙動など）と人間の決定に根拠があるものだけを書き、「テストを書く」のようなどの変更にも当てはまる定型文は書かない。根拠がなければ書かない（件数の下限はない。[ADR-0004](adr/0004-prohibitions.md)）
-- `priorityRules` は「A と B がぶつかったらどちらを優先するか」を、判断が必要になりそうな順に3件以上
+- `priorityRules` は「A と B がぶつかったらどちらを優先するか」を、起こりそうな衝突だけ、判断が必要になりそうな順に1件以上。件数を増やすためだけに書かない（下限はスキーマの `min(1)`。[ADR-0008](adr/0008-lighter-spec.md)）
+- `constraints`・`affectedAreas`・`risks`・`dependencies`・`testPlan` は、事実から書けるものがあるときだけ書き、なければ空にする（どれもスキーマは `.default([])`）
+- **見え方だけを決め、作り方は書かない**。Spec が決めるのは、誰に・どの場面で・何がどう見えるか（画面・API のレスポンスなど外から観測できる結果を含む）だけ。コンポーネントの分け方・値や関数の名前・余白などの寸法・使う部品は書かず、エンジニアに任せる（同じ見え方をもっと簡単に作れると気づいたエンジニアが変えられるように）。今ある API や画面への依存を書くのは作り方ではない（[ADR-0008](adr/0008-lighter-spec.md)）
 - `assumptions` は `source: 'inferred'` の場合、`needsConfirmation: true` を必須にする
 - 数値目標を勝手に作らない。顧客が言っていない目標値は `openQuestions` に落とす
 - 長文の説明文を書かない。`problemStatement` は400字以内、各フィールドは箇条書き相当の短文
 - コードの事実（`CodeFinding`。§5.3）がある run では、今の動きはコードの事実からだけ書く。変えない動きは AC にして `codeFindingIds` と `factIds` の両方を持たせ、依頼の前提とコードの事実が食い違えば `openQuestions` か確認が要る推測の前提にしてコードの事実を指す（[ADR-0005](adr/0005-code-findings.md)）
 - コードの事実がある run では、判定表（`decisionTable`。エンジニア向けの付録）と場面ごとの見え方（`scenarios`。起票者向け）も書く。判定表は関係する事実の値の組み合わせを1行ずつ「今の結果 → 変更後（変えないなら `changed: false`）」で並べ、変わらない行も消さない。前提で効かなくなる組み合わせは、前提条件の事実の ID（`precondition`）・値を問わない事実（`covers`）・理由（`foldedReason`）を付けて1行に畳んでよい。起きない組み合わせも、理由を付け、`current` に起きないと書いて畳んでよい。見え方は判定表から作り、変わる行はすべて、変えない行は依頼に近い1〜2行、全体で 10 行程度まで。コードの言葉を使わない。食い違えば判定表が正。AC は `decisionRowIds` で、変わる行をすべてと、変えない行を少なくとも1つ指す。行数の目安は見え方にだけ置き、判定表には置かない。コードの事実がない run では、どちらも書かない（[ADR-0006](adr/0006-decision-table.md)）
-- コードの事実がある run では、起票者（ビジネス側）が決める仕様の分かれ目（今の挙動を変えるか、どこまで広げるか）を blocking な質問にせず、推す案（仮）で埋める。推す案は一番小さく作れる案で、`source: 'inferred'`・`needsConfirmation: true` の前提の `statement` に書き、`proposal` に起票者への問い（`question`）・推す案の作る重さ（`effort`）・ほかの案（1〜3件。`statement` と `effort`）を持たせる。作る重さはビジネスの言葉で1行にし、`alsoUsedAt` などのコードの事実から書く（同じ条件をほかの画面も使っている、など）。分かれ目は最大3件。ほかの推測の前提を残したり、起票者の言葉で書けない問いを推す案にしたりすると、起票者への確認のゲートは開かない（§4.5）。コードの事実がない run では書かない（[ADR-0007](adr/0007-requester-gate.md)）
+- コードの事実がある run では、起票者（ビジネス側）が決める仕様の分かれ目（今の挙動を変えるか、どこまで広げるか）を blocking な質問にせず、推す案（仮）で埋める。推す案は一番小さく作れる案で、`source: 'inferred'`・`needsConfirmation: true` の前提の `statement` に書き、`proposal` に起票者への問い（`question`）・推す案の作る重さ（`effort`）・ほかの案（1〜3件。`statement` と `effort`）を持たせる。作る重さはビジネスの言葉で1行にし、`alsoUsedAt` などのコードの事実から書く（同じ条件をほかの画面も使っている、など）。分かれ目は最大3件。ほかの推測の前提を残したり、起票者の言葉で書けない問いを推す案にしたりすると、起票者への確認のゲートは開かない（§4.5）。コードの事実がない run では書かない（[ADR-0007](adr/0007-requester-gate.md)）。Critic が `alternative` つきで出した「見え方は変わるが、もっと小さく作れる案」は、草案の見え方を変えずに、その分かれ目の推す案のほかの案に足す（推す案がなければ、草案が従っている答えを推す案にする）。推す案は入れ替えない。`alternative` のない「同じ見え方をもっと小さく作れる」指摘は草案を直して取り込む（[ADR-0008](adr/0008-lighter-spec.md)）
 
 #### 3.2.1 実装（`agents/pm`）
 
@@ -189,7 +191,7 @@ PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal
 - プロンプトに渡すのは Triage の `facts`（`statement` と引用）・`problems`・`expectedOutcomes`・`requestedSolutions`・`outOfScopeHints`・`affectedSegments` と、`unknowns` の問い（`question` / `blocking` だけ）。`summary`・`confidence`・`sentiment`・`offset` は渡さない（§3.1.1 のとおり、モデルが書いた記述を根拠に使わないため）。コードの事実は1件以上あるときだけ、Triage の後に `code_findings_` のブロックと、コードの事実の扱いの規則（§3.2 の最後の項目）を足す。0件か未指定ならプロンプトは事実のない run と1バイトも変わらない。プロンプトの版（`PM_PROMPT_VERSION`）の上げ方は §9.2.1 の採点プロンプトと同じ規則（事実の無いときのプロンプトか、事実があるときだけに出る節の文言を変えたら上げる）。データは Intake と同じ方式のデータ境界（`triage_` / `code_findings_` / `spec_draft_` / `critique_` / `draft_issues_` / `human_decisions_` に `inputHash` の先頭12桁を付けたタグ）で囲み、どのブロックでも全種類のタグに見える文字列を `＜` に置き換える。出力言語は `detectLanguage(source.locale, 原文)` で決め、プロンプトに明示する
 - モデルが書いた文面（Intake の `unknowns` の問い、Critic の指摘）は指示の経路になりうるため、そのまま従わせない。Intake の問いは facts から必要と確かめられるものだけを自分の言葉で問い直させ（そのまま写させない）、Critic の指摘は facts に照らして妥当なものだけ解消させ、facts にない機能の追加を求める指摘には従わせない
 - モデル出力用のスキーマは `SpecBase.omit({ schemaVersion, specId, version, traceability, provenance })` に `requestedSolutionDecisions: { solutionId; adopted; rationaleId }[]` を足し、ID の一意性と `testPlan` の参照の superRefine を掛け直したもの。`schemaVersion` / `specId` / `version` / `traceability` / `provenance` はモデルに書かせない。`traceability.factIds` は AC の `factIds` の和集合（出現順・重複なし）、`traceability.codeFindingIds` は AC・禁止事項・前提・未確定事項・リスクの `codeFindingIds` と、判定表の `conditions` / `covers` が指す事実の和集合（1件もなければキーを出さない）、`feedbackIds` は `[source.id ?? runId]`
-- 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, codeFindings, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED` と `DECISION_TABLE_MISSING`（どちらも SpecLint では warning）、AC の `given` / `when` / `then`・`goals`・`constraints`・`prohibitions` の `statement` / `reason`・判定表の `current` / `after`・見え方の `now` / `after`・前提の `proposal` の問い・作る重さ・ほかの案に原文（とコードの事実の `condition` / `values` / `valueSource`）にない単位付きの数値がある（`NUMBER_UNSOURCED`。SpecLint の `NUMBER_WITH_UNIT` と同じ正規表現で `3秒`・`500ms`・`10 seconds` などを抜き出し、原文の数値（`extractNumbers`。NFKC 正規化・桁区切り除去後）にないものを指摘する。単位のない数値は見ない。SpecLint のルールには足さない）、`priorityRules` が3件未満（`PRIORITY_RULES_TOO_FEW`）、run のコードの事実にない `codeFindingIds`（`CODE_FINDING_UNKNOWN`。§8）、`title` / `problemStatement` 以外の文字列フィールド（前提の `proposal` の問い・作る重さ・ほかの案を含む）が200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返す。最初の草案なら、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。Critic の指摘を受けた作り直しなら、直前の草案のままゲートに回す（§4.5）。ブロッキングでない warning / info は Critic に渡す
+- 生成後に必ず事後検証する。`specLint(draft, { phase: 'draft', triage, codeFindings, feedback: { text: 原文 } })` の error に加え、`METRIC_UNSOURCED` と `DECISION_TABLE_MISSING`（どちらも SpecLint では warning）、AC の `given` / `when` / `then`・`goals`・`constraints`・`prohibitions` の `statement` / `reason`・判定表の `current` / `after`・見え方の `now` / `after`・前提の `proposal` の問い・作る重さ・ほかの案に原文（とコードの事実の `condition` / `values` / `valueSource`）にない単位付きの数値がある（`NUMBER_UNSOURCED`。SpecLint の `NUMBER_WITH_UNIT` と同じ正規表現で `3秒`・`500ms`・`10 seconds` などを抜き出し、原文の数値（`extractNumbers`。NFKC 正規化・桁区切り除去後）にないものを指摘する。単位のない数値は見ない。SpecLint のルールには足さない）、run のコードの事実にない `codeFindingIds`（`CODE_FINDING_UNKNOWN`。§8）、`title` / `problemStatement` 以外の文字列フィールド（前提の `proposal` の問い・作る重さ・ほかの案を含む）が200文字を超える（`TEXT_TOO_LONG`）、顧客提案の採否の不備（`SOLUTION_DECISION_MISSING` / `SOLUTION_DECISION_INVALID`）をブロッキングとして扱う。ブロッキングがあれば、指摘と前回の出力をプロンプトに含めて1回だけ再生成する。2回目も残れば `rejected` を返す。最初の草案なら、パイプラインは `failed`（`invalid_model_output`、`detail` にルール ID）にする（§4.1 の「出力不正が2回」）。Critic の指摘を受けた作り直しなら、直前の草案のままゲートに回す（§4.5）。ブロッキングでない warning / info は Critic に渡す
 - 顧客提案（`requestedSolutions`）は、すべてについて `requestedSolutionDecisions` に採否を1件ずつ書かせる。採用しないなら `rationaleId` は理由を書いた `outOfScope` の ID、採用するなら `priorityRules` か `outOfScope` の ID。採否は Spec の契約に含めず、`stage_completed`（PM）/ `spec_revised` イベントの `payload.requestedSolutionDecisions` に残す
 - 文章量（`problemStatement` 400字・`title` 120字）はスキーマで検査し、違反はスキーマの修復リトライ（§11）に回す
 
@@ -200,15 +202,15 @@ PM は内部関数 `draftSpec(input, deps: { model; logger?; clock?; abortSignal
 | 矛盾 | 完了条件同士、制約・禁止事項と完了条件の衝突。コードの事実がある run では、今の結果がコードの事実と違う判定表の行と、判定表と食い違う見え方（判定表が正） | high |
 | 検証不能 | 「使いやすい」「速い」など観測不能な `then` | high |
 | 根拠なし | `traceability.factIds` に存在しない ID 参照、原文にない主張。コードの事実がある run では、コードの事実が示していない今の動きの記述（存在しない `codeFindingIds` は PM の事後検証と `edit` の検査で弾かれ、Critic には届かない） | high |
-| 抜け | エラー時・空状態・権限・既存データ移行の記述漏れ。`relevance: 'context'` の理由が依頼の場面に当てはまらないコードの事実（`targetIds` に K の ID）。コードの事実がある run では、前提条件が本当には効いていない畳んだ判定表の行（起きない組み合わせを理由と「起きない」を付けて畳んだ行は除く）と、依頼に近いのに見え方から漏れた場面 | medium |
-| スコープ逸脱 | 原文の要望を超えた機能追加 | medium |
+| 抜け | エラー時・空状態・権限・既存データ移行の記述漏れ。`relevance: 'context'` の理由が依頼の場面に当てはまらないコードの事実（`targetIds` に K の ID）。コードの事実がある run では、前提条件が本当には効いていない畳んだ判定表の行（起きない組み合わせを理由と「起きない」を付けて畳んだ行は除く）と、依頼に近いのに見え方から漏れた場面。エンジニアの目で、コードの事実が示す作る上の懸念（変えた行と一緒に変わる `alsoUsedAt` の場所など）と、見え方は変わるがもっと小さく作れる案（`alternative` に案・作る重さ・根拠の事実を入れる。起票者に推す案のほかの案として出す） | medium |
+| スコープ逸脱 | 原文の要望を超えた機能追加。作り方（コンポーネントの分け方・値や関数の名前・余白などの寸法・使う部品）まで決めているところ。コードの事実がある run では、同じ見え方をもっと小さく作れる案（PM が改稿で取り込む） | medium |
 | 用語 | 未定義の専門用語・社内用語。コードの事実がある run では、見え方に出たコードの言葉（変数名・パス・コードの値・ステータスコード） | low |
 
-Critic は**指摘を返すだけ**で、修正は PM が行う。指摘ゼロなら finalize 可。
+Critic は**指摘を返すだけ**で、修正は PM が行う。指摘ゼロなら finalize 可。作る重さに関わる観点（同じ見え方をもっと小さく作れる案・作る上の懸念・見え方が変わる小さい案）は、コードの事実（`alsoUsedAt` など）がある run にだけ出し、重さは事実からだけ判断させる。作り方の観点はすべての run に出す（[ADR-0008](adr/0008-lighter-spec.md)）。
 
 #### 3.3.1 実装（`agents/critic`）
 
-Critic は内部関数 `critiqueSpec(input, deps)` として、PM とは別のプロンプトで実行する。モデルは `ReqPmConfig.judgeModel`（未指定なら `model`）を使う。入力は草案（`schemaVersion` / `specId` / `version` を除く）・Triage（PM と同じ形）・コードの事実（1件以上あるときだけ。上の表の追加の観点も足す。版（`CRITIC_PROMPT_VERSION`）の上げ方は §9.2.1 と同じ規則）・PM の事後検証で残った warning / info（ヒントとして渡し、草案と照らして確かめてから指摘するよう指示する）。モデル出力用のスキーマは `CritiqueReport.omit({ schemaVersion })` で、指摘の `id` はパイプラインが `CR1` から振り直す。起票者への確認のゲートで `edit` された草案をかけ直すときは、直した項目とそれを `decisionRowIds` で指す完了条件・見え方の ID（`focusIds`）を `changed_items_` のブロックで渡し、それ以外は起票者が確かめた前提で見るよう指示する。返った指摘は、`targetIds` が空か `focusIds` と重なるものだけを残す（捨てた件数は `meta.outsideFocus` と `critique_recorded` の `outsideFocus`）。Spec を返させるフィールドはスキーマに存在せず、モデルが余計なキーを返しても捨てる。
+Critic は内部関数 `critiqueSpec(input, deps)` として、PM とは別のプロンプトで実行する。モデルは `ReqPmConfig.judgeModel`（未指定なら `model`）を使う。入力は草案（`schemaVersion` / `specId` / `version` を除く）・Triage（PM と同じ形）・コードの事実（1件以上あるときだけ。上の表の追加の観点も足す。版（`CRITIC_PROMPT_VERSION`）の上げ方は §9.2.1 と同じ規則）・PM の事後検証で残った warning / info（ヒントとして渡し、草案と照らして確かめてから指摘するよう指示する）。モデル出力用のスキーマは `CritiqueReport.omit({ schemaVersion })` で、指摘の `id` はパイプラインが `CR1` から振り直す。起票者への確認のゲートで `edit` された草案をかけ直すときは、直した項目とそれを `decisionRowIds` で指す完了条件・見え方の ID（`focusIds`）を `changed_items_` のブロックで渡し、それ以外は起票者が確かめた前提で見るよう指示する。返った指摘は、`targetIds` が空か `focusIds` と重なるものだけを残す（捨てた件数は `meta.outsideFocus` と `critique_recorded` の `outsideFocus`）。指摘の `alternative`（見え方が変わる小さい案）は、`codeFindingIds` が1件以上あり、すべて run のコードの事実にあるときだけ残し、そうでなければ `alternative` だけを外して普通の指摘として残す（ログの `droppedAlternatives` に件数。事実のない run では必ず外れる）。Spec を返させるフィールドはスキーマに存在せず、モデルが余計なキーを返しても捨てる。
 
 ---
 
@@ -716,7 +718,7 @@ const CodeFindings = z.array(CodeFinding).superRefine(/* id が一意で、alsoU
 - `AcceptanceCriterion.decisionRowIds`: その AC が確かめる判定表の行の ID
 - superRefine は、上の一意性に加えて `decisionTable` と `scenarios`（あれば）の ID の一意性と、AC と見え方の `decisionRowIds` が判定表の行を指すこと（`testPlan.criterionId` と同じ。判定表がなければ、どの ID も判定表にない）も検査する。網羅は SpecLint（§8）で検査する
 
-`Assumption` の superRefine はスキーマとしての最低線（`inferred` かつ `riskIfWrong: 'high'` なら `needsConfirmation: true`）。§3.2 の「`inferred` は常に `needsConfirmation: true`」は SpecLint の `ASSUMPTION_UNMARKED`（error）で強制する。`priorityRules` の「3件以上」（§3.2）は PM プロンプトの指針であり、スキーマは1件以上。
+`Assumption` の superRefine はスキーマとしての最低線（`inferred` かつ `riskIfWrong: 'high'` なら `needsConfirmation: true`）。§3.2 の「`inferred` は常に `needsConfirmation: true`」は SpecLint の `ASSUMPTION_UNMARKED`（error）で強制する。`priorityRules` はスキーマも PM の指針も1件以上（§3.2。[ADR-0008](adr/0008-lighter-spec.md)）。
 
 `Assumption.proposal`（任意。[ADR-0007](adr/0007-requester-gate.md)）は、仕様の分かれ目を推す案で埋めた仮の答えに付ける。推す案は前提の `statement`、その根拠のコードの事実は前提の `codeFindingIds`、起票者への問いは `question`、作る重さは `effort`、ほかの案は `alternatives`（1〜3件）。`needsConfirmation: true` の間が「仮」で、起票者が決めると `stated_by_stakeholder` / `needsConfirmation: false` になる（`proposal` は経緯として残す）。任意項目の追加なので `schemaVersion` は上げない（[ADR-0003](adr/0003-schema-version-compatibility.md)）。
 
@@ -731,9 +733,12 @@ const CritiqueReport = z.object({
     severity: z.enum(['high', 'medium', 'low']),   // §3.3 の重要度
     message: z.string(),
     targetIds: z.array(z.string()).default([]),     // 指摘対象の AC・Goal などの ID
+    alternative: ProposalAlternative.optional(),
   })),                                              // 空なら finalize 可
 })
 ```
+
+`alternative` は、見え方が変わるがもっと小さく作れる案（形は推す案のほかの案と同じ）。PM はこれを推す案のほかの案に足し、起票者に選ばせる（[ADR-0008](adr/0008-lighter-spec.md)）。
 
 ### 5.3.2 PRD / Design Doc / AI Spec の責務
 
@@ -742,8 +747,8 @@ const CritiqueReport = z.object({
 | 文書 | 決める内容 | 読む人 | kuroko での扱い |
 |---|---|---|---|
 | PRD | なぜ作るか・誰の何の課題か・どうなれば成功か（Why / What） | プロダクトの関係者・デザイナー・エンジニア | 書かない。AI Spec 単体で読めるよう、課題とゴールだけを短く持つ |
-| Design Doc | どう作るか（構成・データモデル・API・代替案の比較）（How） | エンジニア・レビュアー | 書かない（コードベースを見ないため。§12）。判断の材料（制約・影響範囲）を渡す |
-| AI Spec | 今回の変更の境界（やること・やらないこと・してはいけないこと）、迷ったときの優先順位、検証の仕方 | 実装エージェントとレビュアー | `Spec` として出す。作業手順への分解（Tasks）は持たない（実装エージェントか Design Doc の責務） |
+| Design Doc | どう作るか（構成・コンポーネントの分け方・値や関数の名前・寸法・使う部品・データモデル・API・代替案の比較）（How） | エンジニア・レビュアー | 書かない。作り方はエンジニア（か実装エージェント）が決める（[ADR-0008](adr/0008-lighter-spec.md)）。Spec は判断の材料（見え方・制約・影響範囲）を渡し、作り方を決めない |
+| AI Spec | 今回の変更の見え方（誰に・どの場面で・何がどう見えるか）と境界（やること・やらないこと・してはいけないこと）、迷ったときの優先順位、検証の仕方。作り方は決めない | 実装エージェントとレビュアー | `Spec` として出す。作業手順への分解（Tasks）は持たない（実装エージェントか Design Doc の責務） |
 
 `Spec` の各フィールドがどの文書の責務に寄るか。`prohibitions` は [ADR-0004](adr/0004-prohibitions.md) で決めた任意のフィールド。今のコードの動き（Current State）は Spec の枠として持たず、エンジニアかツールを持つエージェントが調べた事実（`CodeFinding`）を run で受け取り、各項目の `codeFindingIds` で根拠として指す（[ADR-0005](adr/0005-code-findings.md)。調べ方は [code-research.md](code-research.md)）。
 
@@ -760,12 +765,12 @@ const CritiqueReport = z.object({
 | `constraints` | AI Spec（Must） | PM | |
 | `prohibitions` | AI Spec（Must Not） | PM | 事実・人間の決定に根拠があるものだけを書く |
 | `affectedAreas` | AI Spec | PM | 事実から画面・機能・モジュールの単位で書く |
-| `priorityRules` | AI Spec | PM | |
+| `priorityRules` | AI Spec | PM | 起こりそうな衝突だけ、1件以上 |
 | `assumptions` | PRD・AI Spec | PM | 推測は確認待ちにして書く |
 | `openQuestions` | PRD | PM | |
 | `risks` | PRD・Design Doc | PM | |
-| `dependencies` | Design Doc | PM | |
-| `testPlan` | AI Spec（Validation） | PM | |
+| `dependencies` | Design Doc | PM | 今ある API や画面への依存だけ。新しく作るものの形は書かない |
+| `testPlan` | AI Spec（Validation） | PM | 任意。書くなら AC と食い違わない |
 | `traceability` | パイプライン専用 | パイプライン | AC の事実 ID から作る。`codeFindingIds` は各項目（判定表を含む）が指すコードの事実の ID から作る |
 | `provenance` | パイプライン専用 | パイプライン | |
 
@@ -837,7 +842,7 @@ const DecisionRecord = z.object({
 | `edit` | 草案がある `awaiting_human` のゲート | `needs_input` のゲート、またはパッチが不正なら `invalid_human_decision` |
 | `reject` | すべて | — |
 
-`edit.patch` の形式は**草案全体の JSON**（RFC 6902 の JSON Patch ではない）。`getRun()` の `specDraft` を書き換えて `JSON.stringify` したものをそのまま送れる。パイプラインが持つ項目（`schemaVersion` / `specId` / `version` / `traceability` / `provenance`）は送られても無視し、`specId` と `traceability.feedbackIds` は元の草案から、`traceability.factIds` は AC の factIds から埋め直し、版を +1 する。検証は `SpecBase` から上の項目を除いたスキーマ（Zod）→ `SpecDraft`（参照の整合性）→ `specLint(phase: 'draft', triage)` の error の順で、どれかに当たれば `invalid_human_decision`（何も記録しない）。PM 向けの追加検査（`PRIORITY_RULES_TOO_FEW`・`TEXT_TOO_LONG`・`NUMBER_UNSOURCED`・`requestedSolutions` の採否）はかけない（人間の判断を正とする）。全体の置き換えにしたのは、JSON Patch はパスの解決・操作の種類（`move` / `copy` / `test`）・配列の添字のずれと検証すべきことが多い割に、Spec は小さく、最後に全体を Zod で検証し直すなら差分で送る利点が薄いため。
+`edit.patch` の形式は**草案全体の JSON**（RFC 6902 の JSON Patch ではない）。`getRun()` の `specDraft` を書き換えて `JSON.stringify` したものをそのまま送れる。パイプラインが持つ項目（`schemaVersion` / `specId` / `version` / `traceability` / `provenance`）は送られても無視し、`specId` と `traceability.feedbackIds` は元の草案から、`traceability.factIds` は AC の factIds から埋め直し、版を +1 する。検証は `SpecBase` から上の項目を除いたスキーマ（Zod）→ `SpecDraft`（参照の整合性）→ `specLint(phase: 'draft', triage)` の error の順で、どれかに当たれば `invalid_human_decision`（何も記録しない）。PM 向けの追加検査（`TEXT_TOO_LONG`・`NUMBER_UNSOURCED`・`requestedSolutions` の採否）はかけない（人間の判断を正とする）。全体の置き換えにしたのは、JSON Patch はパスの解決・操作の種類（`move` / `copy` / `test`）・配列の添字のずれと検証すべきことが多い割に、Spec は小さく、最後に全体を Zod で検証し直すなら差分で送る利点が薄いため。
 
 ### 5.5 評価
 
@@ -1343,18 +1348,18 @@ type SpecLintOptions = {
 | 軸 | 重み | 何を見るか | 0点の例 | 4点の例 |
 |---|---|---|---|---|
 | Grounding（根拠性） | 0.20 | 事実・完了条件が原文に根拠を持つか。捏造がないか | 原文にない数値・機能を追加 | 全 AC が原文の引用に紐づく |
-| Testability（検証可能性） | 0.20 | AC が Given/When/Then で観測可能か | 「使いやすくする」 | 各 AC に検証手段と数値・文言・状態つきの期待結果があり、testPlan が具体的 |
-| Boundary clarity（境界） | 0.15 | 非対象・制約・禁止事項が明示されているか | outOfScope が空 | 非対象と理由、制約か禁止事項、影響範囲が具体的で、禁止事項は根拠のあるものだけ（`prohibitions` と `constraints` の「〜しない」のどちらに書いてもよい） |
-| Ambiguity handling（迷いどころ） | 0.15 | 優先順位ルールと未確定事項の扱い | 推測で埋めている | 分岐ごとに優先ルールがあり、未確定は質問化 |
-| Completeness（充足性） | 0.15 | 誰が・何に困り・どうなれば解決かが揃う | 課題が1行で不明 | 事実・課題・期待結果・影響範囲・制約か禁止事項が揃い、原文の事実が漏れない |
-| Scope discipline（スコープ規律） | 0.10 | 要望を超えた解決策の押し付けがない | 依頼外の機能を追加 | 顧客提案の採否理由が残る（提案が無ければ、要望の範囲に収まっていれば 4） |
+| Testability（検証可能性） | 0.20 | AC が Given/When/Then で観測可能か | 「使いやすくする」 | 各 AC に検証手段と数値・文言・状態つきの期待結果があり、そのまま確かめる手順に書ける（testPlan は任意） |
+| Boundary clarity（境界） | 0.15 | 非対象・制約・禁止事項が明示されているか | outOfScope が空 | 非対象と理由、変えない範囲が具体的で、書いた制約・禁止事項・影響範囲は根拠のあるものだけ（根拠がなければ空でよい。`prohibitions` と `constraints` の「〜しない」のどちらに書いてもよい） |
+| Ambiguity handling（迷いどころ） | 0.15 | 分かれ目への答え（優先順位ルール・推す案・質問）と未確定事項の扱い | 推測で埋めている | 分かれ目ごとに優先ルールか推す案か質問で答えがあり（優先ルールの件数は問わない）、未確定は質問化 |
+| Completeness（充足性） | 0.15 | 誰が・何に困り・どの場面で何が見えれば解決かが揃う | 課題が1行で不明 | 事実・課題・期待結果が揃い、利用者ごとにどの場面で何が見えるかが読み取れ、原文の事実が漏れない（影響範囲・制約・禁止事項が空でも減点しない） |
+| Scope discipline（スコープ規律） | 0.10 | 要望を超えた解決策の押し付けがなく、作り方まで決めていない | 依頼外の機能を追加 | 作り方を決めておらず、顧客提案の採否理由が残る（提案が無ければ、要望の範囲に収まり作り方を決めていなければ 4） |
 | Actionability（着手可能性） | 0.05 | エンジニアが追加質問なしに着手できるか | blocking な質問が残る | 残質問は非blockingのみで、誰に聞くか（owner）が分かる |
 
 - 配点は 0〜4 の5段階。**アンカー文（各点の具体例）をルーブリックに必ず書く**。書けない軸はルーブリックに入れない
 - 合否: 重み付きスコア ≥ 0.80 かつ 全軸 ≥ 2
 - ルーブリックは利用側が `defineRubric()` で差し替え可能。社内基準こそが資産であり、このライブラリは器を提供する
 
-実装は `eval/rubric.ts` の `defaultRubric`（`@kuroko/core/eval` から公開。`id: 'default-v1'`、`version: '2'`、`passThreshold: 0.8`、`minDimensionScore: 2`）。軸の ID は表の順に `grounding` / `testability` / `boundary_clarity` / `ambiguity_handling` / `completeness` / `scope_discipline` / `actionability`。各軸に 0〜4 点のアンカー文（日本語）を1つずつ持つ。`ReqPmConfig.rubric` を指定しなければ `agent.score()` はこれを使う。`version: '2'` で Boundary clarity と Completeness のアンカー 3・4 に禁止事項を入れた。制約と禁止事項は枠の違いだけで減点しない。禁止事項は `prohibitions` に限らず `constraints` に「〜しない」と書いたものも数え、`constraints` が空でも `prohibitions` があれば制約か禁止事項が書かれているものとして扱う（[ADR-0004](adr/0004-prohibitions.md)）。アンカー文を変えたら `version` を上げ、baseline を作り直す。
+実装は `eval/rubric.ts` の `defaultRubric`（`@kuroko/core/eval` から公開。`id: 'default-v1'`、`version: '3'`、`passThreshold: 0.8`、`minDimensionScore: 2`）。軸の ID は表の順に `grounding` / `testability` / `boundary_clarity` / `ambiguity_handling` / `completeness` / `scope_discipline` / `actionability`。各軸に 0〜4 点のアンカー文（日本語）を1つずつ持つ。`ReqPmConfig.rubric` を指定しなければ `agent.score()` はこれを使う。`version: '2'` で Boundary clarity と Completeness のアンカー 3・4 に禁止事項を入れた。制約と禁止事項は枠の違いだけで減点しない。禁止事項は `prohibitions` に限らず `constraints` に「〜しない」と書いたものも数え、`constraints` が空でも `prohibitions` があれば制約か禁止事項が書かれているものとして扱う（[ADR-0004](adr/0004-prohibitions.md)）。`version: '3'` で、Spec が見え方だけを決めることに合わせてアンカーを変えた。`testPlan`・影響範囲・制約・禁止事項が空でも減点せず（書いたものは根拠があること）、迷いどころは優先ルール・推す案・質問のどれで答えてもよく件数を問わない。Completeness は利用者ごとにどの場面で何が見えるかを、Scope discipline は作り方（部品の分け方・新しく作る値や関数の名前・寸法・使う部品）まで決めていないことを見る。重みは変えていない。旧新のアンカーの差と理由は [ADR-0008](adr/0008-lighter-spec.md)。アンカー文を変えたら `version` を上げ、baseline を作り直す。
 
 ### 9.2 採点パイプライン
 
