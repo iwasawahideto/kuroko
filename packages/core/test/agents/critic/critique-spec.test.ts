@@ -113,6 +113,42 @@ describe('critiqueSpec', () => {
     expect(model.calls[0]?.prompt).toContain(`<${tag}>\n[\n  "SC-2",\n  "DT-1"\n]\n</${tag}>`)
   })
 
+  it('keeps a smaller answer for the requester only when it rests on the code findings', async () => {
+    const alternative = (codeFindingIds?: string[]) => ({
+      id: 'x',
+      aspect: 'missing',
+      severity: 'medium',
+      message: '見え方は変わるが、もっと小さく作れる案がある',
+      targetIds: ['A2'],
+      alternative: {
+        statement: '文字化けする組織にだけ、開き方の案内を出す',
+        effort: '案内を1つ足すだけで、書き出しは変えない',
+        ...(codeFindingIds && { codeFindingIds }),
+      },
+    })
+    const model = createFakeModel([
+      { object: { findings: [alternative(['K1']), alternative(['K9']), alternative()] } },
+      { object: { findings: [alternative(['K1'])] } },
+    ])
+    const logger = createFakeLogger()
+    const withFacts = await critiqueSpec(
+      { ...input(), codeFindings: codeFindings() },
+      { model, logger },
+    )
+    if (withFacts.kind !== 'reviewed') throw new Error(withFacts.kind)
+    expect(withFacts.report.findings.map((f) => [f.id, f.alternative?.codeFindingIds])).toEqual([
+      ['CR1', ['K1']],
+      ['CR2', undefined],
+      ['CR3', undefined],
+    ])
+    expect(CritiqueReport.safeParse(withFacts.report).success).toBe(true)
+    expect(logger.entries.at(-1)).toMatchObject({ fields: { medium: 3, droppedAlternatives: 2 } })
+
+    const withoutFacts = await critiqueSpec(input(), { model })
+    if (withoutFacts.kind !== 'reviewed') throw new Error(withoutFacts.kind)
+    expect(withoutFacts.report.findings[0]).not.toHaveProperty('alternative')
+  })
+
   it('accepts an empty report', async () => {
     const { outcome } = await run([{ object: { findings: [] } }])
     expect(outcome).toMatchObject({
@@ -165,11 +201,20 @@ describe('critiqueSpec', () => {
 
 describe('critic prompts', () => {
   it('pins the prompt version, the system prompt and the user prompt', () => {
-    expect(CRITIC_PROMPT_VERSION).toBe('critic-v4')
+    expect(CRITIC_PROMPT_VERSION).toBe('critic-v5')
     expect(CRITIC_SYSTEM_PROMPT).toMatchSnapshot()
     const prompt = buildCriticPrompt(input())
     expect(prompt).toMatchSnapshot()
     expect(buildRepairPrompt(prompt, '- findings.0.severity: Invalid option')).toMatchSnapshot()
+  })
+
+  it('asks for a decision on how to build the change in every run', () => {
+    expect(CRITIC_SYSTEM_PROMPT).toContain(
+      'scope_creep (medium): features beyond what the customer asked for, or a decision on how to build the change',
+    )
+    const prompt = buildCriticPrompt({ ...input(), codeFindings: codeFindings() })
+    expect(prompt).toContain('read the draft as the engineer who will build it')
+    expect(buildCriticPrompt(input())).not.toContain('engineer who will build it')
   })
 
   it('pins the code findings and their checks', () => {

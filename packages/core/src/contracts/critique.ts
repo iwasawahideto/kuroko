@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { schemaVersion } from './common'
+import { ProposalAlternative } from './spec'
 
 export const CritiqueFinding = z.object({
   id: z.string(),
@@ -14,6 +15,8 @@ export const CritiqueFinding = z.object({
   severity: z.enum(['high', 'medium', 'low']),
   message: z.string(),
   targetIds: z.array(z.string()).default([]),
+  /** 見え方が変わる、もっと小さく作れる案。草案は直さず、起票者に推す案のほかの案として出す */
+  alternative: ProposalAlternative.optional(),
 })
 export type CritiqueFinding = z.infer<typeof CritiqueFinding>
 

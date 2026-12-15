@@ -1,6 +1,7 @@
 import {
   type CodeFinding,
   type CritiqueReport,
+  type ProposalAlternative,
   SCHEMA_VERSION,
   type SpecDraft,
   type TriageResult,
@@ -80,10 +81,18 @@ export async function critiqueSpec(input: CriticInput, deps: CriticDeps): Promis
           finding.targetIds.length === 0 || finding.targetIds.some((id) => focus.has(id)),
       )
     : generated.object.findings
+  const known = new Set((input.codeFindings ?? []).map((finding) => finding.id))
+  const grounded = ({ codeFindingIds = [] }: ProposalAlternative): boolean =>
+    codeFindingIds.length > 0 && codeFindingIds.every((id) => known.has(id))
   const report: CritiqueReport = {
     schemaVersion: SCHEMA_VERSION,
-    findings: kept.map((finding, i) => ({ ...finding, id: `CR${i + 1}` })),
+    findings: kept.map(({ alternative, ...finding }, i) => ({
+      ...finding,
+      id: `CR${i + 1}`,
+      ...(alternative && grounded(alternative) && { alternative }),
+    })),
   }
+  const ungrounded = kept.filter((f) => f.alternative && !grounded(f.alternative)).length
   const count = (severity: string) => report.findings.filter((f) => f.severity === severity).length
   logger?.info('critic reviewed the draft', {
     ...logFields,
@@ -92,6 +101,7 @@ export async function critiqueSpec(input: CriticInput, deps: CriticDeps): Promis
     high: count('high'),
     medium: count('medium'),
     low: count('low'),
+    ...(ungrounded > 0 && { droppedAlternatives: ungrounded }),
   })
   return {
     kind: 'reviewed',

@@ -527,6 +527,44 @@ describe('start(): failures', () => {
     expect(revision?.payload).toMatchObject({ issues: ['AC_UNVERIFIABLE'] })
   })
 
+  it('has the PM take out how to build the change when the critic reports it', async () => {
+    const draft = pmResponseFor(csv()) as { acceptanceCriteria: { then: string }[] }
+    const decidesHow = {
+      ...draft,
+      acceptanceCriteria: draft.acceptanceCriteria.map((ac) => ({
+        ...ac,
+        then: `${ac.then}。書き出しは ExportButton コンポーネントに分けて作る`,
+      })),
+    }
+    const { agent, model } = setup([
+      intakeOf('synthetic-01'),
+      { object: decidesHow },
+      {
+        object: {
+          findings: [
+            {
+              id: 'x',
+              aspect: 'scope_creep',
+              severity: 'medium',
+              message: 'AC-1 が部品の分け方まで決めている',
+              targetIds: ['AC-1'],
+            },
+          ],
+        },
+      },
+      pmOf('synthetic-01'),
+      noFindings(),
+    ])
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+    expect(model.calls[2]?.system).toBe(CRITIC_SYSTEM_PROMPT)
+    expect(model.calls[2]?.prompt).toContain('ExportButton コンポーネント')
+    expect(model.calls[3]).toMatchObject({ system: PM_SYSTEM_PROMPT })
+    expect(PM_SYSTEM_PROMPT).toContain('Never decide how to build it')
+    expect(model.calls[3]?.prompt).toContain('AC-1 が部品の分け方まで決めている')
+    expect(result.spec.version).toBe(2)
+    expect(JSON.stringify(result.spec.acceptanceCriteria)).not.toContain('ExportButton')
+  })
+
   it('does not revise for low findings only', async () => {
     const { agent, model } = setup([
       intakeOf('synthetic-01'),

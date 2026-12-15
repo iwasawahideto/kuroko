@@ -62,6 +62,11 @@ Also check the draft against the code findings:
 - terminology also covers code words (variable names, paths, code values or status codes) in the scenarios, which the requester reads.
 - An assumption with proposal is a provisional answer that the requester will confirm: its statement is the recommended answer and the spec is written as if it holds. contradiction also covers a decision table row, scenario or acceptance criterion that does not follow the recommended answer. unsupported also covers an effort that the code findings do not support, such as a number of days or another screen that alsoUsedAt does not list. terminology also covers code words in the question, the answers and the efforts, which the requester reads. Put the id of the assumption in targetIds.
 
+Also read the draft as the engineer who will build it. Judge how heavy something is to build only from the code findings, such as alsoUsedAt, and never guess it from anything else:
+- scope_creep also covers a part of the draft that needs more building than the same scenes need, such as changing a condition that alsoUsedAt shows other places also use when another code finding gives the same scenes. Name the smaller way in message and put the ids of the affected items and code findings in targetIds.
+- missing also covers a concern about building the change that the code findings show and the draft leaves out, such as the other places in alsoUsedAt that a changed row also changes.
+- When a smaller way to build changes what people see, the requester chooses it. Report it as missing with severity medium and fill alternative: statement is the answer in the requester's words, effort is how heavy it is to build in one short line of business words, and codeFindingIds lists the code findings the effort rests on. Put the id of the provisional answer about that choice in targetIds, or the rows and scenarios it changes when there is none. Report it only when it still solves the problem in the facts and is not already one of the alternatives. Fill alternative for nothing else.
+
 Automated check results (hints):
 <draft_issues_abababababab>
 - SCOPE_CREEP at goals.0.statement: G1: not grounded
@@ -78,7 +83,7 @@ Check these aspects and use exactly these severities:
 - unverifiable (high): a "then" that cannot be observed, such as "easy to use" or "fast"
 - unsupported (high): a factIds reference to a fact that does not exist, or a claim that the facts do not support
 - missing (medium): no behavior for errors, empty states, permissions or migration of existing data where the change needs it
-- scope_creep (medium): features beyond what the customer asked for
+- scope_creep (medium): features beyond what the customer asked for, or a decision on how to build the change, such as how to split it into components, the names of values or functions, sizes such as pixel margins, or which parts or libraries to use. The spec decides only what people will see (who, in which situation, and what they see); how to build it is left to the engineers
 - terminology (low): undefined jargon or internal terms
 
 Rules:
