@@ -77,7 +77,7 @@ if (run.status === 'completed') {
 ## 守ること
 
 - **認証情報をログに出さない**。ログに渡す文字列は `Redactor` を通す
-- **失敗時にコアの run を壊さない**。アダプタのエラーは呼び出し側へ返し、勝手に再試行しない（モデル呼び出しのリトライはコアの責務。`ModelPort` は一時的な失敗を `KurokoError('model_unavailable')`、出力の不正を `KurokoError('invalid_model_output')` で伝える）
+- **失敗時にコアの run を壊さない**。アダプタのエラーは呼び出し側へ返し、勝手に再試行しない（モデル呼び出しのリトライはコアの責務。`ModelPort` は一時的な失敗を `KurokoError('model_unavailable')`、やり直しても通らない失敗（要求の誤り・認証のエラーなど）をそれに `{ retryable: false }` を添えて、出力の不正を `KurokoError('invalid_model_output')` で伝える）
 - **人間の判断を代行しない**。承認アダプタは「人間が押した結果」だけを返す。`risk` ゲートを自動で選ばない。自動で決めるのは明示的な設定がある場合だけ
 - **外部への送信内容を最小化する**。`SpecExportContext` には原文と `meta` が入っていない。Issue に起票する場合も Spec と `runId` / `source` / `inputHash` だけを使い、原文や個人情報を足さない
 

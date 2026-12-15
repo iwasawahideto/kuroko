@@ -22,7 +22,8 @@ Gemini（`@ai-sdk/google`）で動かすと、次の2つが起きた。
 | エラー | 変換 |
 |---|---|
 | `isRetryable === true`（ai@7 の既定は 408・409・429・5xx と接続の失敗。プロバイダが上書きする）か `TimeoutError` | `model_unavailable`。待ち時間が分かれば `retryAfterMs` |
-| それ以外で、数値の `statusCode` を持つ `Error`（`APICallError`・ゲートウェイの `GatewayError`。400・401・403・404・413・422 など） | `model_unavailable` に `retryable: false` を添える。`message`（run の `detail`）は `HTTP <状態コード>: <message>` と、応答の本文の先頭 500 文字（JSON なら空白を詰める） |
+| それ以外で、400 以上の数値の `statusCode` を持つ `Error`（`APICallError`・ゲートウェイの `GatewayError`。400・401・403・404・413・422 など） | `model_unavailable` に `retryable: false` を添える。`message`（run の `detail`）は `HTTP <状態コード>: <message>` と、応答の本文の先頭 500 文字（JSON なら空白を詰める） |
+| それ以外で、400 未満の `statusCode` を持つ `Error`（200 の応答の JSON が途中で切れた・本文を読む途中で接続が切れた、302 など） | `model_unavailable`（やり直せる）。本文はモデルの出力やリダイレクト先の文面なので `message` に入れない |
 | 状態コードのない例外（設定の誤りや実装のバグなど） | そのまま投げる |
 
 状態コードの一覧で分けず `isRetryable` を使うのは、どれをやり直せるかをプロバイダが一番よく知っているから（例: 使用量の上限を超えた 429 を、やり直せないとするプロバイダがある）。`isRetryable` を偽にした API のエラーは、状態コードによらずやり直さない。
@@ -30,6 +31,8 @@ Gemini（`@ai-sdk/google`）で動かすと、次の2つが起きた。
 ### 2. 要求の誤りでは、やり直さずに `failed`（`model_unavailable`）にする
 
 `RunFailureReason` は足さない（列挙値の追加は ADR-0003 で版を上げる変更）。既存の値のうち、`invalid_model_output` は「モデルの出力が不正」で、要求を断られた（出力がない）場合と意味が合わず、修復リトライの対象にもなる。`model_unavailable` は「モデルを使えなかった」で、要求を断られた場合もそのまま当てはまる。何が起きたかは `detail` の状態コードと本文で分かる。
+
+`model_unavailable` の意味は「一時的に使えない」から「使えなかった（やり直しても通らない場合を含む）」に広がり、ADR-0003 の「同じフィールドの意味を変える」に近い。それでも版は上げない。値も型も変わらず古いライブラリが新しい run をそのまま読めるうえ、どちらの意味でも利用者がすること（`detail` を見て、直すか後でやり直す）は同じだから。
 
 ### 3. 認証のエラー（401・403）も `failed` にする（投げ直さない）
 
@@ -71,6 +74,7 @@ Gemini（`@ai-sdk/google`）で動かすと、次の2つが起きた。
 |---|---|
 | `RunFailureReason` に `model_request_rejected` などを足す | 列挙値の追加で、古いライブラリが新しい run を読めなくなる（ADR-0003 で版を上げる変更）。`model_unavailable` と `detail` で意味が足りる |
 | `KurokoErrorCode` に要求の誤り用の値を足す | 外へは `model_unavailable` として返すので、コードを分けても run からは見分けられない。`retryable` を足すほうが、`ModelPort` の契約に足すものが小さい |
+| `RunResult` の `failed` に `retryable?: boolean` を足す | 検討して足さなかった。今は `detail` で見分けられる。必要になったら任意フィールドとして足せる（ADR-0003 で版を上げない変更） |
 | 状態コードの一覧（400・404・413・422 など）でやり直すかを決める | プロバイダが `isRetryable` で上書きした判断（使用量の上限の 429 など）を失う。一覧にない状態コードの扱いも決める必要がある |
 | 状態コードのない例外も `failed` にする | 実装のバグや設定の誤り（ai の `UnsupportedFunctionalityError` など）まで run の失敗に隠れる。外から来たもの（API の応答）だけを `failed` にする |
 | 上限を超えたら上限まで待ってやり直す | 指定より早くやり直しても同じ 429 になり、上限の枠を使う |

@@ -250,7 +250,7 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 
 | シンボル | 説明 |
 |---|---|
-| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 7 系）の `generateText`（`output: Output.object({ schema })`）を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する。`isRetryable` の API のエラー（429・5xx など）は `model_unavailable` にし、待ち時間を応答ヘッダの `retry-after-ms` / `retry-after` か応答の本文の `error.details[].retryDelay`（`"30s"` の形）から読む。それ以外の、状態コードを持つ API のエラー（400・401・403・404 など）は `retryable: false` の `model_unavailable`（`detail` に状態コードと応答の本文の要約）にする（[docs/adr/0012-model-request-errors.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0012-model-request-errors.md)）。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateText` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
+| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 7 系）の `generateText`（`output: Output.object({ schema })`）を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する（[ADR-0012](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0012-model-request-errors.md)）。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateText` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
 | `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 7 が受け付けるモデル（`specificationVersion` が `'v2'` / `'v3'` / `'v4'`）か、ゲートウェイのモデル ID 文字列 |
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。
