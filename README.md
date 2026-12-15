@@ -201,7 +201,7 @@ if (run.status === 'awaiting_human') {
 }
 ```
 
-`onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
+`onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる（すべて後から決めるなら `onHumanGate: deferHumanGates()`）。外部の画面（Slack・Web など）からゲートを扱うときは、自由入力の要否を選択肢の `input` で見て入力欄を出し分け、根拠の引用は `gateEvidence(gate, run)` で引き、原文は kuroko が保存しないので利用側が持って `resume()` の `feedback` で渡す（[ADR-0013](docs/adr/0013-external-gate-ui.md)）。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
 
 コアはコードを読まない。既存コードを調べた事実（`CodeFinding`。分岐の条件・値ごとの今の結果・場所・経緯）は、`start({ feedback, codeFindings })` で渡す（調べるのはエンジニアか、ツールを持つ別のエージェント）。PM は今の動きをその事実からだけ書き、依頼と食い違う点を未確定事項にする（[ADR-0005](docs/adr/0005-code-findings.md)、調べ方は [docs/code-research.md](docs/code-research.md)）。ツールを持つエージェントを任意のポート（`CodeResearchPort`）として渡すと、コアが Intake の後・PM の前に1回だけ呼んで事実を埋める（[ADR-0011](docs/adr/0011-code-research-port.md)）。
 
