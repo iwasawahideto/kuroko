@@ -479,10 +479,10 @@ describe('kuroko spec: output', () => {
           noFindings(),
         ]),
       ],
-      { input: '2\n\n' },
+      { input: '2\n' },
     )
     expect(result.status).toBe(5)
-    expect(result.stderr).toContain('直し方（なければ空のまま Enter）: ')
+    expect(result.stderr).toContain('「差し戻して作り直す」の内容（なければ空のまま Enter）: ')
     expect(result.stderr).toContain('gate_budget_exceeded')
   })
 
@@ -841,7 +841,7 @@ describe('kuroko spec: the requester gate', () => {
       { input: '2\n\n2\n1 行目も UTF-8 にしてほしい\n' },
     )
     expect(result.status).toBe(0)
-    expect(result.stderr).toContain('直し方が空です。もう一度選んでください')
+    expect(result.stderr).toContain('「行の番号で直す」の内容が空です。もう一度選んでください')
     expect(w.runs('store-requester-rows')[0]?.decisions[0]?.decision).toMatchObject({
       type: 'choose',
       optionId: 'revise_rows',
@@ -860,6 +860,10 @@ describe('kuroko spec: the requester gate', () => {
     expect(result.stderr).toMatch(
       / {2}- revise_rows: 行の番号で直す — .{1,200}（comment が必要）\n/,
     )
+    expect(result.stderr).toContain(
+      `--decision '{"type":"choose","optionId":"<選択肢の ID>","comment":"<内容>"}'`,
+    )
+    expect(result.stderr).toContain('{"type":"choose","optionId":"...","comment":"..."} / ')
     expect(w.runs('store-requester-yes')[0]?.decisions).toEqual([])
   })
 

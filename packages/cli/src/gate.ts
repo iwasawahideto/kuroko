@@ -144,17 +144,15 @@ function renderGate(gate: HumanGate, run: RunSnapshot | undefined, ui: Ui): void
   ui.line(indent('s) 保留（中断して、後で kuroko resume で再開する）', '    '))
 }
 
-const COMMENT_PROMPTS = {
-  required: '直し方: ',
-  optional: '直し方（なければ空のまま Enter）: ',
-} as const
-
 async function askComment(
   option: HumanGateOption,
   reader: LineReader,
 ): Promise<string | undefined> {
   if (option.input === undefined) return ''
-  return (await reader.read(COMMENT_PROMPTS[option.input]))?.trim()
+  const hint = option.input === 'optional' ? '（なければ空のまま Enter）' : ''
+  const text = await reader.read(`「${option.label}」の内容${hint}: `)
+  if (text === undefined) return option.input === 'optional' ? '' : undefined
+  return text.trim()
 }
 
 async function askHuman(
@@ -196,7 +194,7 @@ async function askHuman(
       return undefined
     }
     if (comment === '' && option.input === 'required') {
-      ui.warn('直し方が空です。もう一度選んでください')
+      ui.warn(`「${option.label}」の内容が空です。もう一度選んでください`)
       continue
     }
     ui.ok(`決定: ${answer}) ${option.label}`)
