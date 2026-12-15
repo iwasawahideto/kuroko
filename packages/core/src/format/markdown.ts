@@ -1,4 +1,11 @@
-import type { AcceptanceCriterion, Assumption, Constraint, Spec } from '../contracts'
+import type {
+  AcceptanceCriterion,
+  Assumption,
+  Constraint,
+  DecisionCondition,
+  DecisionRow,
+  Spec,
+} from '../contracts'
 
 export interface FormatSpecMarkdownOptions {
   /** 見出しと項目名の言語。既定 'ja'。Spec の本文は翻訳しない */
@@ -47,6 +54,13 @@ type Labels = {
   levels: Record<Level, string>
   dependencies: string
   testPlan: string
+  scenarios: string
+  scenarioColumns: readonly [string, string, string, string, string]
+  unchanged: string
+  decisionTable: string
+  decisionColumns: readonly [string, string, string, string, string]
+  folded: (covers: string, reason: string) => string
+  decisionRows: string
   separator: string
   paren: (text: string) => string
 }
@@ -103,6 +117,13 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     levels: { high: '高', medium: '中', low: '低' },
     dependencies: '依存',
     testPlan: 'テスト計画',
+    scenarios: '場面ごとの見え方',
+    scenarioColumns: ['#', '誰が', 'どの場面で', '今', '変更後'],
+    unchanged: '変えない',
+    decisionTable: '付録: 判定表',
+    decisionColumns: ['ID', '条件', '今', '変更後', '見え方'],
+    folded: (covers, reason) => `（${covers} は値を問わない。理由: ${reason}）`,
+    decisionRows: '判定表の行',
     separator: ' / ',
     paren: (text) => `（${text}）`,
   },
@@ -162,6 +183,13 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     levels: { high: 'high', medium: 'medium', low: 'low' },
     dependencies: 'Dependencies',
     testPlan: 'Test plan',
+    scenarios: 'What each person sees',
+    scenarioColumns: ['#', 'Who', 'When', 'Now', 'After'],
+    unchanged: 'No change',
+    decisionTable: 'Appendix: decision table',
+    decisionColumns: ['ID', 'Conditions', 'Now', 'After', 'Scenarios'],
+    folded: (covers, reason) => ` (any value of ${covers}; reason: ${reason})`,
+    decisionRows: 'Decision table rows',
     separator: ', ',
     paren: (text) => ` (${text})`,
   },
@@ -178,13 +206,62 @@ const idList = (ids: readonly string[]): string => ids.map(inline).join(', ')
 const section = (title: string, lines: readonly string[]): string[] =>
   lines.length === 0 ? [] : [`## ${title}`, '', ...lines, '']
 
-/** 人間向けの Markdown。任意項目が空のセクションは出さず、本文中の改行は空白1つにまとめ、`<` は `&lt;` にして HTML として解釈させない */
+const cell = (text: string): string => inline(text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|')
+
+const tableRow = (cells: readonly string[]): string => `| ${cells.join(' | ')} |`
+
+const table = (
+  columns: readonly string[],
+  rows: readonly (readonly string[])[],
+): readonly string[] =>
+  rows.length === 0
+    ? []
+    : [tableRow(columns), tableRow(columns.map(() => '---')), ...rows.map(tableRow)]
+
+const conditionText = (condition: DecisionCondition): string =>
+  `${condition.codeFindingId} = ${condition.value}`
+
+/** 人間向けの Markdown。場面ごとの見え方があれば題の直後に表で出し、判定表は付録として最後に出す。任意項目が空のセクションは出さず、本文中の改行は空白1つにまとめ、`<` は `&lt;` にして HTML として解釈させない */
 export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOptions = {}): string {
   const l = LABELS[options.language ?? 'ja']
   const join = (parts: readonly string[]) => parts.join(l.separator)
   const { paren } = l
   const codeRefs = (ids: readonly string[] | undefined): string[] =>
     ids && ids.length > 0 ? [`${l.codeEvidence}: ${idList(ids)}`] : []
+
+  const scenarios = table(
+    l.scenarioColumns,
+    (spec.scenarios ?? []).map((scenario) =>
+      [
+        scenario.id,
+        scenario.who,
+        scenario.situation,
+        scenario.now,
+        scenario.after ?? l.unchanged,
+      ].map(cell),
+    ),
+  )
+  const scenarioIdsOf = (row: DecisionRow): string =>
+    (spec.scenarios ?? [])
+      .filter((scenario) => scenario.decisionRowIds.includes(row.id))
+      .map((scenario) => scenario.id)
+      .join(', ')
+  const decisionTable = table(
+    l.decisionColumns,
+    (spec.decisionTable ?? []).map((row) =>
+      [
+        row.id,
+        `${row.conditions.map(conditionText).join(', ')}${
+          row.covers && row.covers.length > 0
+            ? l.folded(row.covers.join(', '), row.foldedReason ?? '')
+            : ''
+        }`,
+        row.current,
+        row.changed ? (row.after ?? '') : l.unchanged,
+        scenarioIdsOf(row),
+      ].map(cell),
+    ),
+  )
 
   const criteria = spec.acceptanceCriteria.flatMap((ac) => [
     `### ${inline(ac.id)}`,
@@ -202,12 +279,16 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       : []),
     `- ${l.evidence}: ${idList(ac.factIds)}`,
     ...codeRefs(ac.codeFindingIds).map((line) => `- ${line}`),
+    ...(ac.decisionRowIds && ac.decisionRowIds.length > 0
+      ? [`- ${l.decisionRows}: ${idList(ac.decisionRowIds)}`]
+      : []),
     '',
   ])
 
   return [
     `# ${inline(spec.title)}`,
     '',
+    ...section(l.scenarios, scenarios),
     `- ${l.specId}: \`${spec.specId}\`${l.separator}${l.version}: ${spec.version}`,
     `- ${l.feedback}: ${idList(spec.traceability.feedbackIds)}`,
     `- ${l.facts}: ${idList(spec.traceability.factIds)}`,
@@ -305,6 +386,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       l.testPlan,
       spec.testPlan.map((item) => `- **${inline(item.criterionId)}** ${inline(item.approach)}`),
     ),
+    ...section(l.decisionTable, decisionTable),
   ]
     .join('\n')
     .trimEnd()
