@@ -731,6 +731,38 @@ describe('draftSpec: revisions', () => {
     expect(prompt).not.toContain('CR1')
   })
 
+  it('regenerates a revision that rewrites an assumption the requester settled', async () => {
+    const [assumption] = pmOutput().assumptions
+    if (!assumption) throw new Error('fixture')
+    const kept = {
+      ...assumption,
+      source: 'stated_by_stakeholder' as const,
+      needsConfirmation: false,
+    }
+    const previous = { ...pmOutput(), assumptions: [kept] }
+    const { model, outcome } = await run(
+      [
+        respond({ assumptions: [{ ...kept, statement: '利用者は Mac 版 Excel を使っている' }] }),
+        respond({ assumptions: [kept] }),
+      ],
+      pmInput({ settledAssumptionIds: ['A1'], revision: { previous, findings: [] } }),
+    )
+    expect(outcome).toMatchObject({ kind: 'drafted', meta: { regenerated: true, modelCalls: 2 } })
+    expect(model.calls[0]?.prompt).toContain('The requester has settled the assumptions below')
+    const retry = model.calls[1]?.prompt ?? ''
+    expect(retry).toContain('SETTLED_ASSUMPTION_CHANGED at assumptions.0')
+    expect(retry).toContain('The requester has settled the assumptions below')
+  })
+
+  it('does not hold an assumption that the requester has not settled', async () => {
+    const { model, outcome } = await run(
+      [respond({ assumptions: [] })],
+      pmInput({ settledAssumptionIds: ['A1'], revision: { previous: pmOutput(), findings: [] } }),
+    )
+    expect(outcome).toMatchObject({ kind: 'drafted', meta: { regenerated: false } })
+    expect(model.calls[0]?.prompt).not.toContain('settled_assumptions')
+  })
+
   it('keeps the critique in the regeneration prompt after a failed check', async () => {
     const [ac] = pmOutput().acceptanceCriteria
     if (!ac) throw new Error('fixture')

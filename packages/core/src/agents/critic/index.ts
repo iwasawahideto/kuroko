@@ -88,9 +88,12 @@ export async function critiqueSpec(input: CriticInput, deps: CriticDeps): Promis
   const known = new Set((input.codeFindings ?? []).map((finding) => finding.id))
   const provisional = input.draft.assumptions.filter(isProvisional)
   const hasRoom = (targetIds: readonly string[]): boolean => {
-    const targeted = input.draft.assumptions.filter(
-      (assumption) => assumption.proposal && targetIds.includes(assumption.id),
+    const settled = input.draft.assumptions.some(
+      (assumption) =>
+        assumption.proposal && !assumption.needsConfirmation && targetIds.includes(assumption.id),
     )
+    if (settled) return false
+    const targeted = provisional.filter((assumption) => targetIds.includes(assumption.id))
     return targeted.length > 0
       ? targeted.some(
           (assumption) =>

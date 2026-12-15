@@ -228,6 +228,16 @@ const changedItemIds = (before: SpecDraft, after: SpecDraft): string[] => {
   return [...new Set(ids)]
 }
 
+export const settledAssumptionIds = (run: RunSnapshot): string[] => {
+  const decided = run.events.findLastIndex((event) => event.type === 'gate_decided')
+  return run.events.slice(decided + 1).flatMap((event) => {
+    const ids = event.payload.confirmedAssumptionIds
+    return event.type === 'spec_revised' && event.payload.source === 'human' && Array.isArray(ids)
+      ? ids.filter((id): id is string => typeof id === 'string')
+      : []
+  })
+}
+
 export const focusIds = (before: SpecDraft, after: SpecDraft): string[] | undefined => {
   if (otherFields(before) !== otherFields(after)) return undefined
   const changed = new Set(changedItemIds(before, after))

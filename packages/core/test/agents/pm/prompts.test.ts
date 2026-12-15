@@ -8,7 +8,7 @@ const tag = (prefix: string) => `${prefix}_${'ab'.repeat(6)}`
 
 describe('pm prompts', () => {
   it('pins the prompt version and the system prompt', () => {
-    expect(PM_PROMPT_VERSION).toBe('pm-v6')
+    expect(PM_PROMPT_VERSION).toBe('pm-v7')
     expect(PM_SYSTEM_PROMPT).toMatchSnapshot()
   })
 
@@ -56,6 +56,27 @@ describe('pm prompts', () => {
     })
     expect(prompt).toMatchSnapshot()
     expect(buildRepairPrompt(prompt, '- title: Required')).toMatchSnapshot()
+  })
+
+  it('pins the section that keeps the assumptions the requester settled', () => {
+    const prompt = buildPmPrompt({
+      triage: triageResult(),
+      source: { kind: 'support_ticket' },
+      language: 'ja',
+      inputHash,
+      revision: {
+        previous: pmOutput(),
+        settled: [
+          {
+            id: 'A1',
+            statement: '利用者は Windows 版 Excel を使っている',
+            source: 'stated_by_stakeholder',
+            needsConfirmation: false,
+          },
+        ],
+      },
+    })
+    expect(prompt.slice(prompt.indexOf('The requester has settled'))).toMatchSnapshot()
   })
 
   it('pins the code findings section', () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  type Assumption,
   formatRequesterConfirmation,
   isRequesterGate,
   type RunResult,
@@ -9,18 +10,26 @@ import {
 import type { FakeModelResponse } from '../../src/testing'
 import { sample } from '../agents/intake/load-fixtures'
 import { codeFindings, provisionalAnswer, requesterSpec } from '../fixtures'
-import { findings, noFindings, pmResponseFor, setup } from './helpers'
+import { finding, findings, noFindings, pmResponseFor, setup } from './helpers'
 
 const csv = () => sample('synthetic-01')
 const intake = (): FakeModelResponse => ({ object: sample('synthetic-01').modelResponse })
 const defer = async () => undefined
 
-const changedItems = (prompt = ''): unknown => {
-  const tag = prompt.match(/<(changed_items_\w{1,32})>\n/)
+const dataIn = (prompt = '', prefix: string): unknown => {
+  const tag = prompt.match(new RegExp(`<(${prefix}_\\w{1,32})>\\n`))
   if (!tag?.[1]) return undefined
   const start = (tag.index ?? 0) + tag[0].length
   return JSON.parse(prompt.slice(start, prompt.indexOf(`\n</${tag[1]}>`, start)))
 }
+
+const changedItems = (prompt?: string): unknown => dataIn(prompt, 'changed_items')
+
+const settled = (assumption: Assumption): Assumption => ({
+  ...assumption,
+  source: 'stated_by_stakeholder',
+  needsConfirmation: false,
+})
 
 const pmWith = (assumptions: unknown[]): FakeModelResponse => {
   const response = pmResponseFor(csv()) as { acceptanceCriteria: Record<string, unknown>[] }
@@ -264,6 +273,76 @@ describe('the requester gate', () => {
     expect(run.events.findLast((e) => e.type === 'spec_revised')?.payload).toMatchObject({
       confirmedAssumptionIds: ['A2'],
     })
+  })
+
+  it('keeps the answers settled by an edit when the PM revises for the critic', async () => {
+    const kept = settled(provisionalAnswer())
+    const { agent, model, started, draft } = await pausedAtRequester([
+      findings(finding('high', 'missing', [])),
+      pmWith([{ ...kept, statement: '文字コードを指定済みの組織も Excel で開ける形に変える' }]),
+      pmWith([kept]),
+      noFindings(),
+    ])
+    expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: {
+          type: 'edit',
+          patch: JSON.stringify({ ...draft, title: '書き出しの文字化けを直す' }),
+        },
+      }),
+      'completed',
+    )
+    expect(dataIn(model.calls[4]?.prompt, 'settled_assumptions')).toEqual([
+      {
+        id: 'A2',
+        statement: kept.statement,
+        source: 'stated_by_stakeholder',
+        needsConfirmation: false,
+      },
+    ])
+    expect(model.calls[5]?.prompt).toContain('SETTLED_ASSUMPTION_CHANGED')
+  })
+
+  it('lets a person change an answer settled by an edit when they send it back at a later gate', async () => {
+    const changed = {
+      ...settled(provisionalAnswer()),
+      statement: '文字コードを指定済みの組織も Excel で開ける形に変える',
+    }
+    const { agent, model, started, draft } = await pausedAtRequester([
+      noFindings(),
+      pmWith([changed]),
+      noFindings(),
+    ])
+    const added = {
+      id: 'A3',
+      statement: '書き出しは管理者だけが使う',
+      source: 'inferred' as const,
+      riskIfWrong: 'medium' as const,
+      needsConfirmation: true,
+    }
+    const later = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: {
+          type: 'edit',
+          patch: JSON.stringify({ ...draft, assumptions: [...draft.assumptions, added] }),
+        },
+      }),
+      'awaiting_human',
+    )
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: later.gate.id,
+        decision: { type: 'choose', optionId: 'revise', comment: 'A2 はほかの案にしたい' },
+      }),
+      'completed',
+    )
+    expect(model.calls[4]?.prompt).not.toContain('settled_assumptions')
+    expect(result.spec.assumptions).toEqual([changed])
   })
 
   it('sends the whole draft to the critic when the requester changed a field without an id', async () => {
