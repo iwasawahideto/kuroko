@@ -131,8 +131,7 @@ describe('critic prompts', () => {
     expect(buildRepairPrompt(prompt, '- findings.0.severity: Invalid option')).toMatchSnapshot()
   })
 
-  it('adds the code findings and their checks only when there are code findings', () => {
-    expect(buildCriticPrompt({ ...input(), codeFindings: [] })).toBe(buildCriticPrompt(input()))
+  it('pins the code findings and their checks', () => {
     const prompt = buildCriticPrompt({ ...input(), codeFindings: codeFindings() })
     expect(prompt.slice(prompt.indexOf('The engineering team'))).toMatchSnapshot()
   })

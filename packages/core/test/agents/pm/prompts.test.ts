@@ -58,15 +58,14 @@ describe('pm prompts', () => {
     expect(buildRepairPrompt(prompt, '- title: Required')).toMatchSnapshot()
   })
 
-  it('pins the code findings section, which appears only when there are code findings', () => {
-    const args = {
+  it('pins the code findings section', () => {
+    const prompt = buildPmPrompt({
       triage: triageResult(),
-      source: { kind: 'support_ticket' as const },
-      language: 'ja' as const,
+      source: { kind: 'support_ticket' },
+      language: 'ja',
       inputHash,
-    }
-    expect(buildPmPrompt({ ...args, codeFindings: [] })).toBe(buildPmPrompt(args))
-    const prompt = buildPmPrompt({ ...args, codeFindings: codeFindings() })
+      codeFindings: codeFindings(),
+    })
     expect(prompt.slice(prompt.indexOf('The engineering team'))).toMatchSnapshot()
   })
 

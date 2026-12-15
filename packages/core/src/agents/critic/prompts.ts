@@ -38,7 +38,7 @@ Rules:
 Use the ids CR1, CR2, ... for findings.`
 
 const CRITIC_CODE_FINDING_RULES = `Also check the draft against the code findings:
-- unsupported also covers a codeFindingIds reference to a code finding that does not exist, and a statement about current behavior that the code findings do not show.
+- unsupported also covers a statement about current behavior that the code findings do not show.
 - missing also covers a code finding with relevance "context" whose contextReason does not hold for the scenes the request is about. Put the id of the code finding in targetIds.`
 
 const draftForPrompt = (draft: SpecDraft) => {
