@@ -102,13 +102,21 @@ describe('test/golden', () => {
     }
   })
 
-  it('keeps a dev record whose code findings break what the request takes for granted', () => {
+  it('keeps records whose code findings break what the request takes for granted', () => {
     const { records } = parseGoldenDataset(goldenFiles)
     const withCode = records.filter((record) => record.codeFindings !== undefined)
-    expect(withCode.every((record) => record.split === 'dev')).toBe(true)
     expect(withCode.every((record) => record.tags.includes('code-findings'))).toBe(true)
     const premise = withCode.filter((record) => record.idealSpec !== undefined)
     expect(premise.length).toBeGreaterThanOrEqual(1)
+    const mislabeled = premise.filter((record) => {
+      const context = new Set(
+        (record.codeFindings ?? []).filter((f) => f.relevance === 'context').map((f) => f.id),
+      )
+      return SpecDraft.parse(record.idealSpec).openQuestions.some(
+        (q) => q.blocking && (q.codeFindingIds ?? []).some((id) => context.has(id)),
+      )
+    })
+    expect(mislabeled.some((record) => record.split === 'holdout')).toBe(true)
     for (const record of premise) {
       const ideal = SpecDraft.parse(record.idealSpec)
       const findings = record.codeFindings ?? []
