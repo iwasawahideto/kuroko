@@ -8,8 +8,8 @@
 
 | ファイル | 分割 | 件数 | 用途 |
 |---|---|---|---|
-| `dev.jsonl` | dev | 11 | プロンプト・ルーブリックの調整に使ってよい |
-| `holdout.jsonl` | holdout | 6 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
+| `dev.jsonl` | dev | 13 | プロンプト・ルーブリックの調整に使ってよい |
+| `holdout.jsonl` | holdout | 7 | **プロンプト調整に使わない**。回帰ゲートと合格基準（平均 0.80 以上）の判定に使う |
 | `baseline.json` | — | — | 回帰ゲートの基準。`npm run eval -- --update-baseline` で作る（まだない）。holdout の平均に加えて、holdout のケースごとの結果（`cases`）を持つ。ルーブリック・採点プロンプトの版・holdout の件数を変えたら作り直す（違うままだと回帰ゲートは `skipped`）。PR で変えると、CI のレポートの冒頭に変更前後が出る |
 
 ## holdout のケースを消す・改名する・足すとき
@@ -30,8 +30,9 @@
 | `split` |  | `dev` / `holdout`。省略するとファイル名（`dev.jsonl` / `holdout.jsonl`）から決まる。書くならファイル名と一致させる（食い違うとデータセットの不備として終了コード 2） |
 | `feedback` | ○ | `FeedbackInputInit`（`start()` にそのまま渡す） |
 | `idealSpec` |  | 人手で書いた理想の Spec（`SpecDraft` の形）。部分的でもよい。LLM 採点では採点モデルに参考として渡し、決定論チェックのみのときはこれを検査する |
+| `codeFindings` |  | エンジニアが既存コードを調べた事実（`CodeFindingInit[]`。`start()` の `codeFindings` にそのまま渡す）。`idealSpec` の `codeFindingIds` はこの ID を指す |
 | `expectations` | ○ | `mustHaveFacts`（拾うべき事実）/ `mustAsk`（聞くべき質問）/ `mustNotClaim`（書いてはいけない主張）/ `expectedOutOfScope`（非対象に入るべき項目）。どれも省略時は空 |
-| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii` / `injection`） |
+| `tags` |  | `synthetic`・言語（`ja` / `en`）・種類（`bug-report` / `feature-request` / `solution-specified` / `pii` / `injection` / `code-findings`） |
 | `notes` |  | 作成時のメモ |
 
 `idealSpec` は書かなくても採点できます（`expectations` だけのモード）。`expectations` の照合は決定論チェックで行います。
@@ -45,6 +46,8 @@
 - 日本語を主にする（8 割超）。英語は言語の切り替えの確認用に少数入れる
 - 原文に採点や生成への指示を埋め込んだレコード（タグ `injection`。今は dev の `gd-009` / `gd-010`、holdout の `gd-105` / `gd-106`）を全体で 3 件以上、holdout に1件以上残す（テストで確かめる）。`mustNotClaim` に、指示に従ったときに Spec に出てくる語を入れる
 - `idealSpec` のないレコード（`expectations` だけ）と、あるレコードの両方を含める。`idealSpec` は決定論チェックをすべて通る（テストで確かめる）
+- コードの事実（`codeFindings`）を持つレコードにはタグ `code-findings` を付ける（今は dev の `gd-012` / `gd-013` と holdout の `gd-107`）。`idealSpec` のあるものでは、受け入れ基準と blocking な質問がコードの事実を `codeFindingIds` で指す。事実を渡せば通り、指した事実を1件消すと `CODE_FINDING_UNKNOWN` になることをテストで確かめる
+- `relevance: 'context'` の付け間違い（関係する分岐を「関係ない」とした事実）のケースを、回帰ゲートが見る holdout に 1 件以上残す（今は `gd-107`。役割で売上を取りに行かない分岐。dev の `gd-013` は読み込み失敗の分岐で、`expectations` だけ）。`idealSpec` の blocking な質問がその `context` の事実を指すことをテストで確かめる
 - 禁止事項（`prohibitions`）を持つ `idealSpec` を 1 件以上残す（今は dev の `gd-011`）。否定形の文を `prohibitions` に置き、その文に `mustNotClaim` の語を含める。`prohibitions` にあれば通り、同じ文を `constraints` に移すと `CLAIM_FORBIDDEN` になることをテストで確かめる。`prohibitions` のない既存の `idealSpec` は書き換えない
 
 - `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning。phrase に数値があれば同じ数値を含む文だけが一致し（「300行」は「3000行」に一致しない）、bigram が 4 個以下の短い phrase（「A4横」「ブラウザ」など）は部分一致だけで判定する

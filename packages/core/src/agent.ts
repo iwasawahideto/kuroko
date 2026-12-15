@@ -1,4 +1,5 @@
 import {
+  type CodeFindingInit,
   type EvalScore,
   type FeedbackInputInit,
   type HumanDecisionInit,
@@ -60,16 +61,28 @@ export interface ResumeInput {
   signal?: AbortSignal
 }
 
+export interface StartInput {
+  feedback: FeedbackInputInit
+  /** 既存コードを調べた事実。Redactor を通して run に保存し、PM と Critic の根拠にする */
+  codeFindings?: CodeFindingInit[]
+  signal?: AbortSignal
+}
+
 export interface ReqPmAgent {
   /** signal で中断すると、モデル呼び出しと待機を止めて中断理由を投げる。run は最後のチェックポイントのまま残る */
-  start(input: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult>
+  start(input: StartInput): Promise<RunResult>
   /** 同じ gateId に同じ決定を何度送っても1回だけ適用する。適用済みのゲートへの異なる決定と、終了した run への決定は version_conflict */
   resume(input: ResumeInput): Promise<RunResult>
   /** 回答期限を過ぎたゲートを処理する。期限前・期限なしなら何もせず現在の結果を返す */
   expire(input: { runId: string; signal?: AbortSignal }): Promise<RunResult>
   cancel(input: { runId: string; reason?: string }): Promise<RunResult>
   getRun(runId: string): Promise<RunSnapshot>
-  score(spec: Spec, input?: FeedbackInputInit): Promise<EvalScore>
+  /** options.codeFindings は Spec が codeFindingIds で参照するコードの事実（run の codeFindings など）。照合と採点に使う */
+  score(
+    spec: Spec,
+    input?: FeedbackInputInit,
+    options?: { codeFindings?: readonly CodeFindingInit[] },
+  ): Promise<EvalScore>
   validate(spec: unknown): SpecValidationResult
 }
 
@@ -157,8 +170,9 @@ export function createReqPmAgent(config: ReqPmConfig): ReqPmAgent {
     expire: (input) => runner.expire(input),
     cancel: (input) => runner.cancel(input),
     getRun: (runId) => runner.getRun(runId),
-    score: (spec, input) =>
+    score: (spec, input, options) =>
       scoreSpec(spec, input, {
+        ...(options?.codeFindings && { codeFindings: options.codeFindings }),
         model: config.judgeModel ?? config.model,
         rubric: config.rubric ?? defaultRubric,
         redactor: redactor ?? false,

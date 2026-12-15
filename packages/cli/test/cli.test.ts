@@ -69,6 +69,7 @@ describe('kuroko --help / --version / argument errors', () => {
       '--store',
       '--max-gates',
       '--model',
+      '--code-findings <file|->',
     ]) {
       expect(result.stdout).toContain(flag)
     }
@@ -210,6 +211,101 @@ describe('kuroko spec: input', () => {
     ])
     expect(fromBom.status).toBe(0)
     expect(w.runs('store-bom')[0]?.inputHash).toBe(hash)
+  })
+
+  const finding = {
+    id: 'K1',
+    condition: "encoding === 'shift_jis'",
+    values: [{ value: 'shift_jis', result: 'Shift_JIS で書き出す' }],
+    location: 'src/export/csv.ts:42',
+    history: { intent: null },
+  }
+
+  it('stores --code-findings (file or stdin) in the run, redacted', () => {
+    const email = 'taro.yamada@example.com'
+    w.file('feedback.md', csvFeedback)
+    w.file('findings.json', JSON.stringify([{ ...finding, valueSource: `${email} が決めた設定` }]))
+    const fromFile = w.kuroko([
+      'spec',
+      '--in',
+      'feedback.md',
+      '--code-findings',
+      'findings.json',
+      '--format',
+      'json',
+      '--store',
+      'store-findings',
+      '--model',
+      model(),
+    ])
+    expect(fromFile.status).toBe(0)
+    expect(w.runs('store-findings')[0]?.codeFindings).toEqual([
+      expect.objectContaining({ id: 'K1', location: 'src/export/csv.ts:42', alsoUsedAt: [] }),
+    ])
+    expect(w.storeText('store-findings')).not.toContain(email)
+
+    const fromStdin = w.kuroko(
+      [
+        'spec',
+        '--in',
+        'feedback.md',
+        '--code-findings',
+        '-',
+        '--format',
+        'json',
+        '--store',
+        'store-findings-stdin',
+        '--model',
+        model(),
+      ],
+      { input: JSON.stringify([finding]) },
+    )
+    expect(fromStdin.status).toBe(0)
+    expect(w.runs('store-findings-stdin')[0]?.codeFindings?.[0]?.id).toBe('K1')
+    expect(w.runs('store-findings-stdin')[0]?.codeFindings?.[0]?.relevance).toBe('relevant')
+  })
+
+  it('exits 2 without calling the model when the code findings are invalid or both inputs are stdin', () => {
+    w.file('feedback.md', csvFeedback)
+    w.file('not-json.json', '{')
+    w.file('bad-id.json', JSON.stringify([{ ...finding, id: 'F1' }]))
+    const run = (file: string) =>
+      w.kuroko([
+        'spec',
+        '--in',
+        'feedback.md',
+        '--code-findings',
+        file,
+        '--store',
+        'store-bad-findings',
+        '--model',
+        w.model([]),
+      ])
+    expect(run('missing.json')).toMatchObject({
+      status: 2,
+      stderr: expect.stringContaining('ファイルが見つかりません'),
+    })
+    expect(run('not-json.json')).toMatchObject({
+      status: 2,
+      stderr: expect.stringContaining('コードの事実'),
+    })
+    const badId = run('bad-id.json')
+    expect(badId.status).toBe(2)
+    expect(badId.stderr).toContain('codeFindings are invalid')
+    for (const value of ['null', 'false', '0']) {
+      w.file(`${value}.json`, value)
+      expect(run(`${value}.json`)).toMatchObject({
+        status: 2,
+        stderr: expect.stringContaining('codeFindings are invalid'),
+      })
+    }
+    expect(w.runs('store-bad-findings')).toEqual([])
+
+    const bothStdin = w.kuroko(['spec', '--in', '-', '--code-findings', '-', '--model', model()], {
+      input: csvFeedback,
+    })
+    expect(bothStdin.status).toBe(2)
+    expect(bothStdin.stderr).toContain('--in と --code-findings の両方に標準入力（-）は使えません')
   })
 })
 
@@ -1010,6 +1106,58 @@ describe('kuroko validate / score', () => {
       passed: true,
     })
     expect(lastLine(result.stderr)).toBe('✔ スコア 1.00（合格, default-v1 v2）')
+  })
+
+  it('score checks the code findings the Spec cites with --code-findings', () => {
+    const citing = spec()
+    citing.acceptanceCriteria[0].codeFindingIds = ['K1']
+    citing.traceability.codeFindingIds = ['K1']
+    w.file('citing.json', JSON.stringify(citing))
+    const finding = {
+      id: 'K1',
+      condition: "encoding === 'shift_jis'",
+      values: [{ value: 'shift_jis', result: 'Shift_JIS で書き出す' }],
+      location: 'src/export/csv.ts:42',
+      history: { intent: null },
+    }
+    w.file('k1.json', JSON.stringify([finding]))
+    w.file('none.json', '[]')
+    const score = (findings: string) =>
+      w.kuroko([
+        'score',
+        '--spec',
+        'citing.json',
+        '--code-findings',
+        findings,
+        '--model',
+        w.model([judge(4)]),
+      ])
+    const known = score('k1.json')
+    expect(known.status).toBe(0)
+    expect(JSON.parse(known.stdout)).toMatchObject({ passed: true })
+    const unknown = score('none.json')
+    expect(unknown.status).toBe(0)
+    expect(JSON.parse(unknown.stdout)).toMatchObject({
+      passed: false,
+      deterministic: {
+        unsupportedClaims: ['code finding "K1" does not exist in the code findings'],
+      },
+    })
+    w.file('bad.json', JSON.stringify([{ ...finding, id: 'F1' }]))
+    expect(score('bad.json')).toMatchObject({
+      status: 2,
+      stderr: expect.stringContaining('codeFindings are not valid'),
+    })
+    expect(
+      w.kuroko(['score', '--spec', '-', '--code-findings', '-', '--model', w.model([])], {
+        input: '{}',
+      }),
+    ).toMatchObject({
+      status: 2,
+      stderr: expect.stringContaining(
+        '--spec と --code-findings の両方に標準入力（-）は使えません',
+      ),
+    })
   })
 
   it('score exits 4 when the Spec does not match the schema', () => {

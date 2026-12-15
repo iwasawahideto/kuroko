@@ -18,6 +18,8 @@ describe('root exports', () => {
       'Constraint',
       'Prohibition',
       'PriorityRule',
+      'CodeFinding',
+      'CodeFindings',
       'Assumption',
       'Spec',
       'SpecDraft',

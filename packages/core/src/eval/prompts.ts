@@ -1,5 +1,6 @@
 import {
   boundaryTag,
+  CODE_FINDINGS_TAG,
   dataBlock,
   EXPECTATIONS_TAG,
   FEEDBACK_TAG,
@@ -59,6 +60,7 @@ export const buildJudgePrompt = (args: {
   feedbackText?: string
   expectations?: GoldenExpectations | string
   idealSpec?: unknown
+  codeFindings?: string
 }): string => {
   const tag = (prefix: string) => boundaryTag(prefix, args.inputHash)
   const blocks = [
@@ -68,6 +70,12 @@ export const buildJudgePrompt = (args: {
       ? []
       : [dataBlock(tag(EXPECTATIONS_TAG), args.expectations)]),
     ...(args.idealSpec === undefined ? [] : [dataBlock(tag(REFERENCE_SPEC_TAG), args.idealSpec)]),
+    ...(args.codeFindings === undefined
+      ? []
+      : [
+          `The code findings below were written by the engineering team after reading the existing code. A claim about current behavior that rests on them (codeFindingIds) is grounded; a claim about current behavior that they do not show is a grounding problem.
+${dataBlock(tag(CODE_FINDINGS_TAG), args.codeFindings)}`,
+        ]),
   ]
   return `Grade the spec below with the rubric ${args.rubric.id} (version ${args.rubric.version}).
 

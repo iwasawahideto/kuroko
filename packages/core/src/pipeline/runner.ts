@@ -7,6 +7,9 @@ import { PM_PROMPT_VERSION } from '../agents/pm/prompts'
 import { SpecBody } from '../agents/pm/schema'
 import type { DraftIssue } from '../agents/pm/verify'
 import {
+  type CodeFinding,
+  type CodeFindingInit,
+  CodeFindings,
   type CritiqueFinding,
   type CritiqueReport,
   type DecisionRecord,
@@ -24,6 +27,7 @@ import {
   type TriageResult,
 } from '../contracts'
 import { KurokoError } from '../errors'
+import { codeFindingTexts } from '../lint/spec-lint'
 import { validateSpec } from '../lint/validate'
 import type {
   Clock,
@@ -196,7 +200,11 @@ export function createRunner(deps: RunnerDeps) {
   })
 
   const numberSource = (rec: RunRecorder, ctx: RunContext): string =>
-    [ctx.sourceText ?? quoteText(rec.snapshot.triage), ...decisionTexts(rec.snapshot)]
+    [
+      ctx.sourceText ?? quoteText(rec.snapshot.triage),
+      ...decisionTexts(rec.snapshot),
+      ...codeFindingTexts(rec.snapshot.codeFindings),
+    ]
       .filter((text) => text !== '')
       .join('\n')
 
@@ -215,6 +223,9 @@ export function createRunner(deps: RunnerDeps) {
 
   const redactDraft = async (draft: SpecDraft): Promise<SpecDraft> =>
     deps.redactor ? SpecDraft.parse(await redactStrings(draft)) : draft
+
+  const redactCodeFindings = async (findings: CodeFinding[]): Promise<CodeFinding[]> =>
+    deps.redactor ? CodeFindings.parse(await redactStrings(findings)) : findings
 
   const redactDecision = async (decision: HumanDecision): Promise<HumanDecision> => {
     if (decision.type === 'answer') return { ...decision, text: await redact(decision.text) }
@@ -246,6 +257,7 @@ export function createRunner(deps: RunnerDeps) {
         version,
         feedbackIds: [run.input.source.id ?? run.id],
       },
+      ...(run.codeFindings && { codeFindings: run.codeFindings }),
       ...(decisions.length > 0 && { decisions }),
     }
   }
@@ -277,6 +289,7 @@ export function createRunner(deps: RunnerDeps) {
     }
     const validation = validateSpec(spec, {
       triage: state.triage,
+      codeFindings: rec.snapshot.codeFindings ?? [],
       feedback: { text: numberSource(rec, ctx) },
     })
     if (!validation.ok) {
@@ -386,6 +399,7 @@ export function createRunner(deps: RunnerDeps) {
           hints: issues,
           language: ctx.language,
           inputHash: rec.snapshot.inputHash,
+          ...(rec.snapshot.codeFindings && { codeFindings: rec.snapshot.codeFindings }),
         },
         agentDeps(deps.criticModel, ctx.signal),
       )
@@ -563,7 +577,12 @@ export function createRunner(deps: RunnerDeps) {
       throw new Error(`run "${run.id}" waits at gate "${gate.id}" without a draft`)
     }
     if (decision.type === 'edit') {
-      const draft = parseEditPatch(decision.patch, { gateId: gate.id, base, triage })
+      const draft = parseEditPatch(decision.patch, {
+        gateId: gate.id,
+        base,
+        triage,
+        codeFindings: run.codeFindings,
+      })
       return { type: 'edit', draft, base, triage }
     }
     if (decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID) {
@@ -736,6 +755,18 @@ export function createRunner(deps: RunnerDeps) {
     }
   }
 
+  const parseCodeFindings = (init: CodeFindingInit[]): CodeFinding[] => {
+    const parsed = CodeFindings.safeParse(init)
+    if (!parsed.success) {
+      throw new KurokoError(
+        'invalid_input',
+        `codeFindings are invalid:\n${formatIssues(parsed.error.issues)}`,
+        { cause: parsed.error },
+      )
+    }
+    return parsed.data
+  }
+
   const parseFeedback = (init: FeedbackInputInit): FeedbackInput => {
     const parsed = FeedbackInput.safeParse(init)
     if (!parsed.success) {
@@ -843,8 +874,16 @@ export function createRunner(deps: RunnerDeps) {
     })
 
   return {
-    async start(args: { feedback: FeedbackInputInit; signal?: AbortSignal }): Promise<RunResult> {
+    async start(args: {
+      feedback: FeedbackInputInit
+      codeFindings?: CodeFindingInit[]
+      signal?: AbortSignal
+    }): Promise<RunResult> {
       const feedback = parseFeedback(args.feedback)
+      const codeFindings =
+        args.codeFindings === undefined
+          ? undefined
+          : await redactCodeFindings(parseCodeFindings(args.codeFindings))
       const runId = idGenerator.next()
       const inputHash = await computeInputHash(feedback.text)
       const now = clock.now().toISOString()
@@ -854,7 +893,10 @@ export function createRunner(deps: RunnerDeps) {
         runId,
         at: now,
         type: 'run_started',
-        payload: { sourceKind: feedback.source.kind },
+        payload: {
+          sourceKind: feedback.source.kind,
+          ...(codeFindings && { codeFindings: codeFindings.length }),
+        },
         inputHash,
       }
       const snapshot: RunSnapshot = {
@@ -864,6 +906,7 @@ export function createRunner(deps: RunnerDeps) {
         status: 'created',
         input: { source: feedback.source, attachments: feedback.attachments },
         inputHash,
+        ...(codeFindings && { codeFindings }),
         decisions: [],
         events: [started],
         attempts: { intake: 0, pm: 0, critic: 0 },

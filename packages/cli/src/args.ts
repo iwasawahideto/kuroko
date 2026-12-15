@@ -56,11 +56,16 @@ export const commands: Record<CommandName, CommandSpec> = {
     usage:
       'kuroko spec --in <file|-> [--out <path>] [--format json|markdown|both]\n' +
       '            [--interactive | --non-interactive] [--yes-recommended]\n' +
-      '            [--rubric <file>] [--store <dir>] [--max-gates <n>] [--model <provider:model>]',
+      '            [--rubric <file>] [--store <dir>] [--max-gates <n>] [--model <provider:model>]\n' +
+      '            [--code-findings <file|->]',
     required: ['in'],
-    options: { in: { type: 'string' }, ...pipelineOptions },
+    options: { in: { type: 'string' }, 'code-findings': { type: 'string' }, ...pipelineOptions },
     docs: [
       { flag: '--in <file|->', description: 'フィードバックのファイル。- は標準入力' },
+      {
+        flag: '--code-findings <file|->',
+        description: '既存コードを調べた事実（CodeFinding の配列の JSON）。- は標準入力',
+      },
       ...pipelineDocs,
     ],
   },
@@ -91,7 +96,8 @@ export const commands: Record<CommandName, CommandSpec> = {
   score: {
     summary: '既存の Spec をルーブリックで採点する',
     usage:
-      'kuroko score --spec <file|-> [--in <file|->] [--rubric <file>] [--out <file>] [--model <provider:model>]',
+      'kuroko score --spec <file|-> [--in <file|->] [--rubric <file>] [--out <file>] [--model <provider:model>]\n' +
+      '             [--code-findings <file|->]',
     required: ['spec'],
     options: {
       spec: { type: 'string' },
@@ -99,6 +105,7 @@ export const commands: Record<CommandName, CommandSpec> = {
       rubric: { type: 'string' },
       out: { type: 'string' },
       model: { type: 'string' },
+      'code-findings': { type: 'string' },
     },
     docs: [
       { flag: '--spec <file|->', description: '採点する Spec の JSON。- は標準入力' },
@@ -108,6 +115,10 @@ export const commands: Record<CommandName, CommandSpec> = {
       {
         flag: '--model <provider:model>',
         description: '採点モデル（既定は環境変数 KUROKO_MODEL）',
+      },
+      {
+        flag: '--code-findings <file|->',
+        description: 'Spec が codeFindingIds で参照するコードの事実（JSON）。照合と採点に使う',
       },
     ],
   },
@@ -160,6 +171,10 @@ function checkValues(values: CommandValues): string | undefined {
   }
   if (values.in === '-' && values.decision === '-') {
     return '--in と --decision の両方に標準入力（-）は使えません'
+  }
+  if (values['code-findings'] === '-') {
+    if (values.in === '-') return '--in と --code-findings の両方に標準入力（-）は使えません'
+    if (values.spec === '-') return '--spec と --code-findings の両方に標準入力（-）は使えません'
   }
   for (const [name, value] of Object.entries(values)) {
     if (value === '') return `--${name} の値が空です`

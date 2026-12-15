@@ -96,8 +96,52 @@ describe('test/golden', () => {
         phase: 'draft',
         feedback: { text: record.feedback.text },
         expectations: record.expectations,
+        ...(record.codeFindings && { codeFindings: record.codeFindings }),
       })
       expect(report.issues, record.id).toEqual([])
+    }
+  })
+
+  it('keeps records whose code findings break what the request takes for granted', () => {
+    const { records } = parseGoldenDataset(goldenFiles)
+    const withCode = records.filter((record) => record.codeFindings !== undefined)
+    expect(withCode.every((record) => record.tags.includes('code-findings'))).toBe(true)
+    const premise = withCode.filter((record) => record.idealSpec !== undefined)
+    expect(premise.length).toBeGreaterThanOrEqual(1)
+    const mislabeled = premise.filter((record) => {
+      const context = new Set(
+        (record.codeFindings ?? []).filter((f) => f.relevance === 'context').map((f) => f.id),
+      )
+      return SpecDraft.parse(record.idealSpec).openQuestions.some(
+        (q) => q.blocking && (q.codeFindingIds ?? []).some((id) => context.has(id)),
+      )
+    })
+    expect(mislabeled.some((record) => record.split === 'holdout')).toBe(true)
+    for (const record of premise) {
+      const ideal = SpecDraft.parse(record.idealSpec)
+      const findings = record.codeFindings ?? []
+      expect(
+        ideal.acceptanceCriteria.some((ac) => (ac.codeFindingIds ?? []).length > 0),
+        record.id,
+      ).toBe(true)
+      expect(
+        ideal.openQuestions.some((q) => q.blocking && (q.codeFindingIds ?? []).length > 0),
+        record.id,
+      ).toBe(true)
+      const options = {
+        phase: 'draft' as const,
+        feedback: { text: record.feedback.text },
+        expectations: record.expectations,
+      }
+      expect(checkSpec(ideal, { ...options, codeFindings: findings }).issues, record.id).toEqual([])
+      const cited = ideal.traceability.codeFindingIds?.[0]
+      expect(
+        checkSpec(ideal, {
+          ...options,
+          codeFindings: findings.filter((finding) => finding.id !== cited),
+        }).issues.map((issue) => issue.code),
+        record.id,
+      ).toContain('CODE_FINDING_UNKNOWN')
     }
   })
 

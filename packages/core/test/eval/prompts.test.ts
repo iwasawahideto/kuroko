@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultRubric } from '../../src/eval'
 import { buildJudgePrompt, JUDGE_PROMPT_VERSION, JUDGE_SYSTEM_PROMPT } from '../../src/eval/prompts'
-import { feedbackText, spec } from '../fixtures'
+import { codeFindings, feedbackText, spec } from '../fixtures'
 
 const inputHash = `sha256:${'ab'.repeat(32)}`
 
@@ -28,5 +28,15 @@ describe('judge prompts', () => {
         idealSpec: { title: 'CSV を Excel で開いても文字化けしない' },
       }),
     ).toMatchSnapshot()
+  })
+
+  it('pins the code findings block, which appears only when code findings are given', () => {
+    const args = { rubric: defaultRubric, spec: spec(), language: 'ja' as const, inputHash }
+    const prompt = buildJudgePrompt({
+      ...args,
+      codeFindings: JSON.stringify(codeFindings(), null, 2),
+    })
+    expect(prompt.slice(prompt.indexOf('## Data'))).toMatchSnapshot()
+    expect(buildJudgePrompt(args)).not.toContain('code findings')
   })
 })

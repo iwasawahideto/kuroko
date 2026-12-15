@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { buildRepairPrompt, detectLanguage } from '../agents/boundary'
 import {
+  type CodeFindingInit,
+  CodeFindings,
   type DimensionScore,
   type EvalScore,
   FeedbackInput,
@@ -35,11 +37,13 @@ export interface ScoreSpecOptions {
   rubric?: Rubric
   phase?: CheckSpecOptions['phase']
   triage?: TriageResult
+  /** Spec が codeFindingIds で参照するコードの事実。決定論チェックの照合に使い、採点モデルにも渡す。不正なら invalid_input */
+  codeFindings?: readonly CodeFindingInit[]
   glossary?: readonly string[]
   expectations?: GoldenExpectationsInit
   /** 人手で書いた理想の Spec。採点モデルに参考として渡す（正解として扱わせない） */
   idealSpec?: unknown
-  /** 原文（引用の照合の前にも）・expectations・idealSpec を採点モデルへ送る前に適用する。expectations の決定論チェックには適用前の値を使う。未指定なら createDefaultRedactor()、false で無効 */
+  /** 原文（引用の照合の前にも）・expectations・idealSpec・codeFindings を採点モデルへ送る前に適用する。expectations の決定論チェックには適用前の値を使う。未指定なら createDefaultRedactor()、false で無効 */
   redactor?: Redactor | false
   logger?: Logger
   clock?: Clock
@@ -124,6 +128,17 @@ const resolveExpectations = (
   return parsed.data
 }
 
+const resolveCodeFindings = (input: readonly CodeFindingInit[] | undefined) => {
+  if (input === undefined) return undefined
+  const parsed = CodeFindings.safeParse(input)
+  if (!parsed.success) {
+    throw new KurokoError('invalid_input', 'codeFindings are not valid CodeFindings', {
+      cause: parsed.error,
+    })
+  }
+  return parsed.data
+}
+
 const forJudge = async (data: unknown, redactor: Redactor | undefined): Promise<string> => {
   const json = JSON.stringify(data, null, 2)
   return redactor ? redactor.redact(json) : json
@@ -138,10 +153,12 @@ export async function evaluateSpec(
   const redactor = resolveRedactor(options.redactor)
   const feedback = await resolveFeedback(input, redactor)
   const expectations = resolveExpectations(options.expectations)
+  const codeFindings = resolveCodeFindings(options.codeFindings)
   const report = checkSpec(spec, {
     ...(options.phase && { phase: options.phase }),
     ...(feedback && { feedback: { text: feedback.text } }),
     ...(options.triage && { triage: options.triage }),
+    ...(codeFindings && { codeFindings }),
     ...(options.glossary && { glossary: options.glossary }),
     ...(expectations && { expectations }),
   })
@@ -185,6 +202,10 @@ export async function evaluateSpec(
       ...(options.idealSpec !== undefined && {
         idealSpec: await forJudge(options.idealSpec, redactor),
       }),
+      ...(codeFindings &&
+        codeFindings.length > 0 && {
+          codeFindings: await forJudge(codeFindings, redactor),
+        }),
     }),
     repairPrompt: buildRepairPrompt,
     temperature: JUDGE_TEMPERATURE,

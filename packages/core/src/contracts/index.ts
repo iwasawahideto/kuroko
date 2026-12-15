@@ -1,3 +1,4 @@
+export * from './code-finding'
 export { SCHEMA_VERSION } from './common'
 export * from './critique'
 export * from './eval'

@@ -199,6 +199,8 @@ if (run.status === 'awaiting_human') {
 
 `onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
 
+コアはコードを読まない。既存コードを調べた事実（`CodeFinding`。分岐の条件・値ごとの今の結果・場所・経緯）は、`start({ feedback, codeFindings })` で渡す（調べるのはエンジニアか、ツールを持つ別のエージェント）。PM は今の動きをその事実からだけ書き、依頼と食い違う点を未確定事項にする（[ADR-0005](docs/adr/0005-code-findings.md)、調べ方は [docs/code-research.md](docs/code-research.md)）。
+
 ### 5.2 CLI（別パッケージ）
 
 ```bash
@@ -324,7 +326,8 @@ kuroko/
 | [docs/package.md](docs/package.md) | モノレポ構成、`exports` / ESM・CJS / d.ts、ビルド、semver、公開範囲と供給網 |
 | [docs/roadmap.md](docs/roadmap.md) | Phase 0〜3 のスケジュール、各フェーズの完了条件、実装エージェントへの引き渡しルール |
 | [docs/release.md](docs/release.md) | リリース手順（版の決め方・タグ・publish 順・ドライラン・ロールバック）、公開範囲の判断、`1.0.0` を切らない理由と条件 |
-| [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成） |
+| [docs/adr/](docs/adr/) | 設計判断の記録（フレームワーク非依存、ハイブリッド構成、スキーマの版、禁止事項、コードの事実） |
+| [docs/code-research.md](docs/code-research.md) | 既存コードを調べて事実（`CodeFinding`）を書く手順（読む順番・毎回見る観点・JSON の例） |
 | [SECURITY.md](SECURITY.md) | 脆弱性の報告方法・対象バージョン・対応と開示の方針・データの扱い |
 | [packages/core/README.md](packages/core/README.md) | `@kuroko/core` の使い方と API 一覧（公開シンボル全件） |
 | [packages/cli/README.md](packages/cli/README.md) | `@kuroko/cli` のコマンド・フラグ・終了コード |

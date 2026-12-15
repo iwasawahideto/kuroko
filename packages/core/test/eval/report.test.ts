@@ -387,7 +387,7 @@ describe('createEvalBaseline', () => {
     const holdout = goldenRecords()
       .filter((r) => r.split === 'holdout')
       .map((r) => record(r.id, 'holdout'))
-    expect(holdout).toHaveLength(6)
+    expect(holdout).toHaveLength(7)
     const result = await runDataset({
       records: holdout,
       model: createFakeModel(

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Spec, SpecDraft } from '../../src'
 import { checkSpec, type EvalIssue } from '../../src/eval'
-import { feedbackText, spec, triageResult } from '../fixtures'
+import { codeFindings, feedbackText, spec, triageResult } from '../fixtures'
 
 const codes = (issues: readonly EvalIssue[]) => issues.map((issue) => issue.code)
 
@@ -153,6 +153,21 @@ describe('checkSpec', () => {
     expect(report.checks.unsupportedClaims).toEqual([
       'AC-1: metric target 0.5 does not appear in the feedback',
     ])
+  })
+
+  it('takes metric targets that appear in the code findings as sourced', () => {
+    const findings = codeFindings()
+    const [k1] = findings
+    if (!k1) throw new Error('fixture')
+    k1.values = [{ value: '0.5', result: '0.5 秒ごとに書き出しの進み具合を更新する' }]
+    const report = checkSpec(
+      withAc({
+        verification: 'metric',
+        metric: { name: '進み具合の更新間隔', target: 0.5, window: '1回の書き出し' },
+      }),
+      { feedback: { text: feedbackText }, codeFindings: findings },
+    )
+    expect(codes(report.issues)).not.toContain('METRIC_UNSOURCED')
   })
 
   it('reports undefined terms only when a glossary is given', () => {

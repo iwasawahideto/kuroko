@@ -1,8 +1,15 @@
-import { SCHEMA_VERSION, SpecDraft, type TriageResult } from '../../contracts'
+import {
+  type CodeFinding,
+  SCHEMA_VERSION,
+  SpecDraft,
+  type Traceability,
+  type TriageResult,
+} from '../../contracts'
+import { referencedCodeFindingIds } from '../../contracts/spec-refs'
 import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../../lint'
 import { extractNumbers, NUMBER_WITH_UNIT } from '../../lint/spec-lint'
 import { PM_MAX_SHORT_TEXT_LENGTH, PM_MIN_PRIORITY_RULES } from './prompts'
-import type { PmModelOutput, RequestedSolutionDecision } from './schema'
+import type { PmModelOutput, RequestedSolutionDecision, SpecBody } from './schema'
 
 export type DraftCheckCode =
   | SpecIssueCode
@@ -28,15 +35,20 @@ export interface DraftIds {
 export const isBlockingDraftIssue = (issue: DraftIssue): boolean =>
   issue.severity === 'error' || issue.code === 'METRIC_UNSOURCED'
 
+export const traceabilityOf = (body: SpecBody, feedbackIds: string[]): Traceability => {
+  const factIds = [...new Set(body.acceptanceCriteria.flatMap((ac) => ac.factIds))]
+  const codeFindingIds = referencedCodeFindingIds(body)
+  return { feedbackIds, factIds, ...(codeFindingIds.length > 0 && { codeFindingIds }) }
+}
+
 export const assembleDraft = (output: PmModelOutput, ids: DraftIds): SpecDraft => {
   const { requestedSolutionDecisions: _decisions, ...body } = output
-  const factIds = [...new Set(output.acceptanceCriteria.flatMap((ac) => ac.factIds))]
   return SpecDraft.parse({
     schemaVersion: SCHEMA_VERSION,
     specId: ids.specId,
     version: ids.version,
     ...body,
-    traceability: { feedbackIds: ids.feedbackIds, factIds },
+    traceability: traceabilityOf(body, ids.feedbackIds),
   })
 }
 
@@ -182,11 +194,16 @@ const checkSolutionDecisions = (
 export const checkDraft = (
   draft: SpecDraft,
   decisions: readonly RequestedSolutionDecision[],
-  context: { triage: TriageResult; feedbackText: string },
+  context: {
+    triage: TriageResult
+    feedbackText: string
+    codeFindings?: readonly CodeFinding[] | undefined
+  },
 ): DraftIssue[] => {
   const issues: DraftIssue[] = specLint(draft, {
     phase: 'draft',
     triage: context.triage,
+    codeFindings: context.codeFindings ?? [],
     feedback: { text: context.feedbackText },
   })
   if (draft.priorityRules.length < PM_MIN_PRIORITY_RULES) {

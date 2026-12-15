@@ -1,17 +1,47 @@
-import type {
-  EvalScore,
-  FeedbackInputInit,
-  HumanGate,
-  RubricDimension,
-  RubricInit,
-  RunSnapshot,
-  Spec,
-  TriageResult,
+import {
+  type CodeFinding,
+  CodeFindings,
+  type EvalScore,
+  type FeedbackInputInit,
+  type HumanGate,
+  type RubricDimension,
+  type RubricInit,
+  type RunSnapshot,
+  type Spec,
+  type TriageResult,
 } from '../src'
 import { createRunSnapshot } from '../src/testing'
 
 export const feedbackText =
   'CSVをダウンロードしてExcelで開くと日本語が文字化けします。毎週3回は手で直しています。管理画面のデザインは今のままで構いません。'
+
+export const codeFindings = (): CodeFinding[] =>
+  CodeFindings.parse([
+    {
+      id: 'K1',
+      condition: "org.csvEncoding === 'shift_jis'",
+      values: [
+        { value: "'shift_jis'", result: 'Shift_JIS で書き出す' },
+        { value: "'utf-8'", result: 'BOM なしの UTF-8 で書き出す' },
+      ],
+      location: 'src/export/csv.ts:12',
+      valueSource: '組織の設定 csvEncoding',
+      alsoUsedAt: [{ location: 'src/import/csv.ts:40', area: 'CSV の取り込み' }],
+      history: {
+        change: 'PR #10',
+        intent: { statement: '既存の顧客の取り込み処理を壊さない', source: 'PR #10 の説明文' },
+      },
+    },
+    {
+      id: 'K2',
+      condition: 'columns.sortBy',
+      values: [{ value: "'createdAt'", result: '列を作成日順に並べる' }],
+      location: 'src/export/columns.ts:5',
+      relevance: 'context',
+      contextReason: '列の並びは文字化けに関係しない',
+      history: { intent: null },
+    },
+  ])
 
 export const feedbackInput = (): FeedbackInputInit => ({
   source: { kind: 'support_ticket', id: 'TCK-1042', receivedAt: '2026-12-01T09:00:00+09:00' },

@@ -1,4 +1,5 @@
-import type { Spec, SpecDraft, TriageResult } from '../contracts'
+import type { CodeFinding, Spec, SpecDraft, TriageResult } from '../contracts'
+import { codeFindingRefs } from '../contracts/spec-refs'
 import {
   SCOPE_CREEP_MIN_COVERAGE,
   SPEC_LINT_RULES,
@@ -12,6 +13,8 @@ export interface SpecLintOptions {
   phase?: 'draft' | 'finalize'
   /** 指定すると SCOPE_CREEP を検査し、AC_NO_TRACE の照合先を traceability.factIds から triage の facts に替える */
   triage?: TriageResult
+  /** CODE_FINDING_UNKNOWN の照合先。未指定なら traceability.codeFindingIds と照合する */
+  codeFindings?: readonly Pick<CodeFinding, 'id'>[]
   /** 指定すると原文と照合して METRIC_UNSOURCED を検査する */
   feedback?: { text: string }
   /** 指定すると辞書にない略語を TERM_UNDEFINED として報告する */
@@ -34,11 +37,11 @@ const termMatchers: ((text: string) => boolean)[] = UNVERIFIABLE_TERMS.map((term
   return (text) => text.includes(normalized)
 })
 
-const QUOTED = /「[^」]+」|『[^』]+』|"[^"]+"|“[^”]+”|‘[^’]+’/
+const QUOTED = /「[^」]{1,200}」|『[^』]{1,200}』|"[^"]{1,200}"|“[^”]{1,200}”|‘[^’]{1,200}’/
 export const NUMBER_WITH_UNIT =
-  /\d+(?:\.\d+)?\s*(?:ミリ秒|秒|分|時間|日|%|件|回|px|円|ms\b|s\b|sec\b|seconds?\b|minutes?\b|hours?\b|days?\b)/
+  /\d{1,15}(?:\.\d{1,15})?\s{0,3}(?:ミリ秒|秒|分|時間|日|%|件|回|px|円|ms\b|s\b|sec\b|seconds?\b|minutes?\b|hours?\b|days?\b)/
 const HTTP_STATUS =
-  /(?:http|status|ステータス|レスポンス|応答)\s*(?:code|コード)?\s*[:：]?\s*[1-5]\d{2}(?!\d)|(?<!\d)[1-5]\d{2}\s*(?:を返|が返|で返|で応答|を応答|ok\b|created\b|no content\b|not found\b)/
+  /(?:http|status|ステータス|レスポンス|応答)\s{0,3}(?:code|コード)?\s{0,3}[:：]?\s{0,3}[1-5]\d{2}(?!\d)|(?<!\d)[1-5]\d{2}\s{0,3}(?:を返|が返|で返|で応答|を応答|ok\b|created\b|no content\b|not found\b)/
 
 const hasMeasurableAnchor = (text: string): boolean =>
   QUOTED.test(text) || NUMBER_WITH_UNIT.test(text) || HTTP_STATUS.test(text)
@@ -61,6 +64,13 @@ export const extractNumbers = (text: string): Set<number> => {
   const normalized = text.normalize('NFKC').replace(/(\d),(?=\d{3})/g, '$1')
   return new Set((normalized.match(/\d+(?:\.\d+)?/g) ?? []).map(Number))
 }
+
+export const codeFindingTexts = (findings: readonly CodeFinding[] = []): string[] =>
+  findings.flatMap((finding) => [
+    finding.condition,
+    ...finding.values.flatMap((value) => [value.value, value.result]),
+    ...(finding.valueSource === undefined ? [] : [finding.valueSource]),
+  ])
 
 const ABBREVIATION = /\b[A-Z][A-Z0-9]+\b/g
 
@@ -138,6 +148,24 @@ export function specLint(spec: Spec | SpecDraft, options: SpecLintOptions = {}):
       }
     })
   })
+
+  const knownCodeFindingIds = new Set(
+    options.codeFindings
+      ? options.codeFindings.map((finding) => finding.id)
+      : (spec.traceability.codeFindingIds ?? []),
+  )
+  const codeFindingSource = options.codeFindings
+    ? 'the code findings'
+    : 'traceability.codeFindingIds'
+  for (const ref of codeFindingRefs(spec)) {
+    if (!knownCodeFindingIds.has(ref.id)) {
+      report(
+        'CODE_FINDING_UNKNOWN',
+        `code finding "${ref.id}" does not exist in ${codeFindingSource}`,
+        ref.path,
+      )
+    }
+  }
 
   if (spec.outOfScope.length === 0) {
     report('OOS_EMPTY', 'outOfScope must not be empty', ['outOfScope'])
