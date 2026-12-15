@@ -120,6 +120,8 @@ $ kuroko spec --in feedback.md --model anthropic:claude-haiku-5-5
 - 直した草案（JSON）があるときは、`kuroko resume` に `{"type":"edit","patch":"<草案の JSON>"}` を送ると、直した行と、それに関係する完了条件だけを Critic がもう一度確かめ、ほかの推す案はそのまま決まる
 - 止まったとき（`--non-interactive` など）も、同じ文面と `edit` の送り方を標準エラー出力に表示します
 
+`--code-findings` を渡した run で、PM が今のプロダクトのまま設定やヘルプで片付くと見立てたときは、Critic の前に「仕様を作らずに片付くかの確認」のゲートが開きます（ADR-0009）。選択肢は「仕様を作らずに片付ける」（`resolve`）と「仕様を作って進める」（`proceed`）で、どちらも推奨ではないため `--yes-recommended` でも自動では選びません。`resolve` を選ぶと Spec を書かずに、片付けた理由（種類・理由・根拠の ID）を表示して exit 5 で終わります。
+
 ### `kuroko resume`
 
 ゲートで止まった run に決定を送って続けます（別のプロセスから再開できます）。止まったときは、ゲートの説明・質問・選択肢（ID・帰結・推奨）と、再開のコマンドを標準エラー出力に表示します。コマンドには `--run` / `--gate` / `--store` と、元の `--format` / `--out` / `--rubric` / `--max-gates` / `--model`（`needs_input` なら `--in` も）を引き継ぎます。`--decision` は `'{"type":"choose","optionId":"<選択肢の ID>"}'` のようなひな形なので、選んだ選択肢の ID に書き換えて実行してください（推奨の選択肢を埋めておくことはしません）。
@@ -167,7 +169,7 @@ Spec の JSON をルーブリックで採点し（`agent.score()`）、`EvalScor
 | 2 | 引数・入力の誤り（必須オプションなし・不明なオプション・ファイルがない・空・20,000 文字超・UTF-8 でない・JSON が不正・モデル未指定・`ai` や `@ai-sdk/<provider>` が入っていない・ルーブリックが不正・保存先の権限が広い・`--interactive` で標準入力を使っていて端末がない・`resume` の run / gate / 決定 / `--in` の誤り・上書きを断った） |
 | 3 | 人間の判断待ち（非対話モードで blocking なゲートが開いた、非対話の `--yes-recommended` で対象外のゲート（risk ゲート・推奨のないゲート・確認が要る推測の前提の承認）が開いた、対話で保留した）。run は保存済みで `kuroko resume` で再開できる |
 | 4 | 検証エラー（`validate` の error、`score` で Spec がスキーマを満たさない） |
-| 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・run が中止（reject）された） |
+| 5 | 実行失敗（モデル不能・出力不正・ゲート予算超過・`version_conflict`・run が中止（reject）された・仕様を作らずに片付けた（`resolve`）） |
 
 ## サンプル
 

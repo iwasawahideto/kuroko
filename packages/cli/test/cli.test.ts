@@ -22,6 +22,7 @@ import {
   opensDefaultAssumptionGate,
   opensRequesterGate,
   pmResponse,
+  type Response,
   revises,
   riskFeedback,
   riskIntake,
@@ -856,6 +857,42 @@ describe('kuroko spec: the requester gate', () => {
     expect(result.status).toBe(3)
     expect(result.stderr).toContain('起票者への確認のゲート、推奨のないゲート')
     expect(w.runs('store-requester-yes')[0]?.decisions).toEqual([])
+  })
+
+  it('stops at a gate when the PM finds that no spec is needed, and closes on resolve', () => {
+    const [intake, pm] = completesWithDecisionTable() as [Response, { object: object }]
+    const resolution = {
+      kind: 'no_change_needed',
+      statement: '文字コードは組織の設定で選べる',
+      codeFindingIds: ['K1'],
+    }
+    const started = w.kuroko([
+      ...spec('store-resolution', w.model([intake, { object: { ...pm.object, resolution } }])),
+      '--non-interactive',
+    ])
+    expect(started.status).toBe(3)
+    expect(started.stderr).toContain('仕様を作らずに片付くかの確認 [decision]')
+    expect(started.stderr).toContain('  - resolve: 仕様を作らずに片付ける — ')
+    expect(started.stderr).not.toContain('（推奨）')
+    const { runId, gateId } = resumeIds(started.stderr)
+    const closed = w.kuroko([
+      'resume',
+      '--run',
+      runId,
+      '--gate',
+      gateId,
+      '--decision',
+      '{"type":"choose","optionId":"resolve"}',
+      '--store',
+      'store-resolution',
+      '--model',
+      w.model([]),
+    ])
+    expect(closed.status).toBe(5)
+    expect(closed.stderr).toContain(
+      `仕様を作らずに片付けました（run ${runId}）: [no_change_needed] 文字コードは組織の設定で選べる（K1）`,
+    )
+    expect(w.runs('store-resolution')[0]).toMatchObject({ status: 'cancelled', resolution })
   })
 
   it('prints the text and how to send corrected rows when it stops at the gate', () => {

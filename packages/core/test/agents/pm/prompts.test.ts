@@ -8,7 +8,7 @@ const tag = (prefix: string) => `${prefix}_${'ab'.repeat(6)}`
 
 describe('pm prompts', () => {
   it('pins the prompt version and the system prompt', () => {
-    expect(PM_PROMPT_VERSION).toBe('pm-v5')
+    expect(PM_PROMPT_VERSION).toBe('pm-v6')
     expect(PM_SYSTEM_PROMPT).toMatchSnapshot()
   })
 
@@ -67,6 +67,19 @@ describe('pm prompts', () => {
       codeFindings: codeFindings(),
     })
     expect(prompt.slice(prompt.indexOf('The engineering team'))).toMatchSnapshot()
+  })
+
+  it('pins the tickets section and the resolution rules', () => {
+    const base = {
+      triage: triageResult(),
+      source: { kind: 'support_ticket' },
+      language: 'ja',
+      inputHash,
+    } as const
+    const tickets = [{ id: 'TKT-7', title: 'CSV が文字化けする', status: 'open' }]
+    const prompt = buildPmPrompt({ ...base, tickets, allowResolution: true })
+    expect(prompt.slice(prompt.indexOf('The ticket search'))).toMatchSnapshot()
+    expect(buildPmPrompt({ ...base, tickets })).not.toContain('fill resolution')
   })
 
   it('escapes anything that looks like a data delimiter inside the code findings', () => {

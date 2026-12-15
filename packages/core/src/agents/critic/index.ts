@@ -4,6 +4,7 @@ import {
   type ProposalAlternative,
   SCHEMA_VERSION,
   type SpecDraft,
+  type Ticket,
   type TriageResult,
 } from '../../contracts'
 import { PROPOSAL_MAX_ALTERNATIVES } from '../../contracts/limits'
@@ -34,6 +35,7 @@ export interface CriticInput {
   language: OutputLanguage
   inputHash: string
   codeFindings?: readonly CodeFinding[]
+  tickets?: readonly Ticket[]
   focusIds?: readonly string[]
 }
 

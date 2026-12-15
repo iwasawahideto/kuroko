@@ -116,6 +116,14 @@ export const OutOfScope = z.object({
 })
 export type OutOfScope = z.infer<typeof OutOfScope>
 
+export const Handoff = z.object({
+  id: z.string(),
+  statement: z.string(),
+  /** 渡す先（チーム・役割・別のチケットなど）。事実に名前がなければ書かない */
+  owner: z.string().optional(),
+})
+export type Handoff = z.infer<typeof Handoff>
+
 export const Constraint = z.object({
   id: z.string(),
   statement: z.string(),
@@ -216,6 +224,15 @@ export const Risk = z.object({
 })
 export type Risk = z.infer<typeof Risk>
 
+export const RelatedTicket = z.object({
+  /** 関連チケットを探すポートが返したチケットの ID */
+  ticketId: z.string(),
+  /** duplicate は同じ困りごとの元のチケット、related は別の困りごとだが同じ場面に関わるチケット */
+  relation: z.enum(['duplicate', 'related']),
+  reason: z.string(),
+})
+export type RelatedTicket = z.infer<typeof RelatedTicket>
+
 export const TestPlanItem = z.object({
   criterionId: z.string(),
   approach: z.string(),
@@ -255,6 +272,8 @@ const specShape = {
   scenarios: z.array(Scenario).optional(),
   acceptanceCriteria: z.array(AcceptanceCriterion).min(1),
   outOfScope: z.array(OutOfScope).min(1),
+  /** プロダクトの外の作業（記事・ヘルプ・運用・文書など）。完了条件には入れず、ここで渡す。古いデータでは undefined。読み手は `?? []` で扱う */
+  handoffs: z.array(Handoff).optional(),
   constraints: z.array(Constraint).default([]),
   /** 禁止事項のない Spec や古いデータでは undefined。読み手は `?? []` で扱う */
   prohibitions: z.array(Prohibition).optional(),
@@ -264,6 +283,8 @@ const specShape = {
   openQuestions: z.array(OpenQuestion).default([]),
   risks: z.array(Risk).default([]),
   dependencies: z.array(z.string()).default([]),
+  /** 重複・関連のチケット。探していない Spec や古いデータでは undefined。読み手は `?? []` で扱う */
+  relatedTickets: z.array(RelatedTicket).optional(),
   testPlan: z.array(TestPlanItem).default([]),
   /** LLM には書かせず、パイプラインが埋める */
   traceability: Traceability,

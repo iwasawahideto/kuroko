@@ -7,14 +7,16 @@ import {
   HumanDecision,
   type HumanDecisionInit,
   HumanGate,
+  Resolution,
   type RunSnapshot,
   SCHEMA_VERSION,
   SpecDraft,
+  type Ticket,
   type TriageResult,
 } from '../contracts'
 import { KurokoError } from '../errors'
 import { specLint } from '../lint'
-import { APPROVE_OPTION_ID } from './gates'
+import { APPROVE_OPTION_ID, PROCEED_OPTION_ID } from './gates'
 import { formatIssues } from './generate'
 
 const canonical = (value: unknown): unknown => {
@@ -62,6 +64,17 @@ const gateHistory = (run: RunSnapshot): Map<string, HumanGate> => {
   return gates
 }
 
+export const proposedResolution = (run: RunSnapshot, gateId: string): Resolution => {
+  const opened = run.events.findLast(
+    (event) => event.type === 'gate_opened' && event.payload.gateId === gateId,
+  )
+  const parsed = Resolution.safeParse(opened?.payload.resolution)
+  if (!parsed.success) {
+    throw new Error(`gate "${gateId}" of run "${run.id}" has no resolution to apply`)
+  }
+  return parsed.data
+}
+
 export const knownGateIds = (run: RunSnapshot): Set<string> =>
   new Set([
     ...run.events
@@ -86,12 +99,15 @@ const optionLabel = (gate: HumanGate | undefined, decision: HumanDecision) =>
     ? gate?.options.find((option) => option.id === decision.optionId)?.label
     : undefined
 
+const UNINFORMATIVE_OPTION_IDS = new Set([APPROVE_OPTION_ID, PROCEED_OPTION_ID])
+
 export const pmDecisions = (run: RunSnapshot): PmDecision[] => {
   const gates = gateHistory(run)
   return effectiveDecisions(run)
     .filter(({ decision }) => decision.type === 'choose' || decision.type === 'answer')
     .filter(
-      ({ decision }) => !(decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID),
+      ({ decision }) =>
+        !(decision.type === 'choose' && UNINFORMATIVE_OPTION_IDS.has(decision.optionId)),
     )
     .map((record) => {
       const gate = gates.get(record.gateId)
@@ -129,9 +145,10 @@ export const parseEditPatch = (
     base: SpecDraft
     triage: TriageResult
     codeFindings?: readonly CodeFinding[] | undefined
+    tickets?: readonly Ticket[] | undefined
   },
 ): SpecDraft => {
-  const { gateId, base, triage, codeFindings = [] } = context
+  const { gateId, base, triage, codeFindings = [], tickets = [] } = context
   let json: unknown
   try {
     json = JSON.parse(patch)
@@ -150,7 +167,7 @@ export const parseEditPatch = (
   if (!draft.success) {
     throw invalidEdit(gateId, `\n${formatIssues(draft.error.issues)}`, draft.error)
   }
-  const errors = specLint(draft.data, { phase: 'draft', triage, codeFindings }).filter(
+  const errors = specLint(draft.data, { phase: 'draft', triage, codeFindings, tickets }).filter(
     (issue) => issue.severity === 'error',
   )
   if (errors.length > 0) throw invalidEdit(gateId, `\n${formatIssues(errors)}`)
@@ -163,6 +180,7 @@ const ITEM_LISTS = [
   'scenarios',
   'acceptanceCriteria',
   'outOfScope',
+  'handoffs',
   'constraints',
   'prohibitions',
   'priorityRules',

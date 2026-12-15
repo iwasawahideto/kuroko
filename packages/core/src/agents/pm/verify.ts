@@ -1,7 +1,9 @@
 import {
   type CodeFinding,
+  type Resolution,
   SCHEMA_VERSION,
   SpecDraft,
+  type Ticket,
   type Traceability,
   type TriageResult,
 } from '../../contracts'
@@ -112,6 +114,10 @@ const shortTexts = (draft: SpecDraft): [string, Path][] => [
     [o.statement, ['outOfScope', i, 'statement']],
     [o.reason, ['outOfScope', i, 'reason']],
   ]),
+  ...(draft.handoffs ?? []).flatMap((h, i): [string, Path][] => [
+    [h.statement, ['handoffs', i, 'statement']],
+    ...(h.owner ? ([[h.owner, ['handoffs', i, 'owner']]] as [string, Path][]) : []),
+  ]),
   ...draft.constraints.map((c, i): [string, Path] => [
     c.statement,
     ['constraints', i, 'statement'],
@@ -137,6 +143,10 @@ const shortTexts = (draft: SpecDraft): [string, Path][] => [
     [r.mitigation ?? '', ['risks', i, 'mitigation']],
   ]),
   ...draft.dependencies.map((d, i): [string, Path] => [d, ['dependencies', i]]),
+  ...(draft.relatedTickets ?? []).map((t, i): [string, Path] => [
+    t.reason,
+    ['relatedTickets', i, 'reason'],
+  ]),
   ...draft.testPlan.map((t, i): [string, Path] => [t.approach, ['testPlan', i, 'approach']]),
 ]
 
@@ -229,6 +239,50 @@ const checkSolutionDecisions = (
   return issues
 }
 
+export type ResolutionProblem =
+  | 'empty_statement'
+  | 'text_too_long'
+  | 'unknown_reference'
+  | 'no_reference'
+  | 'no_ticket'
+  | 'duplicate_mismatch'
+
+export const resolutionProblem = (
+  resolution: Resolution,
+  context: {
+    tickets?: readonly { id: string }[] | undefined
+    codeFindings?: readonly { id: string }[] | undefined
+    relatedTickets?: readonly { ticketId: string; relation: string }[] | undefined
+  },
+): ResolutionProblem | undefined => {
+  const ticketIds = resolution.ticketIds ?? []
+  const codeFindingIds = resolution.codeFindingIds ?? []
+  const knownTickets = new Set((context.tickets ?? []).map((ticket) => ticket.id))
+  const knownFindings = new Set((context.codeFindings ?? []).map((finding) => finding.id))
+  if (resolution.statement.trim() === '') return 'empty_statement'
+  if ([...resolution.statement].length > PM_MAX_SHORT_TEXT_LENGTH) return 'text_too_long'
+  if (
+    ticketIds.some((id) => !knownTickets.has(id)) ||
+    codeFindingIds.some((id) => !knownFindings.has(id))
+  ) {
+    return 'unknown_reference'
+  }
+  if (ticketIds.length + codeFindingIds.length === 0) return 'no_reference'
+  if (resolution.kind !== 'no_change_needed' && ticketIds.length === 0) return 'no_ticket'
+  if (resolution.kind === 'duplicate') {
+    const duplicates = new Set(
+      (context.relatedTickets ?? [])
+        .filter((related) => related.relation === 'duplicate')
+        .map((related) => related.ticketId),
+    )
+    const cited = new Set(ticketIds)
+    if (cited.size !== duplicates.size || [...cited].some((id) => !duplicates.has(id))) {
+      return 'duplicate_mismatch'
+    }
+  }
+  return undefined
+}
+
 export const checkDraft = (
   draft: SpecDraft,
   decisions: readonly RequestedSolutionDecision[],
@@ -236,12 +290,14 @@ export const checkDraft = (
     triage: TriageResult
     feedbackText: string
     codeFindings?: readonly CodeFinding[] | undefined
+    tickets?: readonly Ticket[] | undefined
   },
 ): DraftIssue[] => {
   const issues: DraftIssue[] = specLint(draft, {
     phase: 'draft',
     triage: context.triage,
     codeFindings: context.codeFindings ?? [],
+    tickets: context.tickets ?? [],
     feedback: { text: context.feedbackText },
   })
   for (const [text, path] of shortTexts(draft)) {

@@ -18,15 +18,18 @@ import {
   type HumanDecision,
   type HumanDecisionInit,
   HumanGate,
+  type Resolution,
   type RunEvent,
   type RunFailureReason,
   type RunResult,
   type RunSnapshot,
   SCHEMA_VERSION,
   SpecDraft,
+  type Ticket,
+  Tickets,
   type TriageResult,
 } from '../contracts'
-import { KurokoError } from '../errors'
+import { isKurokoError, KurokoError } from '../errors'
 import { codeFindingTexts } from '../lint/spec-lint'
 import { validateSpec } from '../lint/validate'
 import type {
@@ -38,6 +41,7 @@ import type {
   ModelPort,
   Redactor,
   RunStore,
+  TicketSearchPort,
 } from '../ports'
 import { computeInputHash } from '../privacy/hash'
 import {
@@ -49,6 +53,7 @@ import {
   parseDecision,
   parseEditPatch,
   pmDecisions,
+  proposedResolution,
   sameDecision,
 } from './decisions'
 import {
@@ -63,6 +68,9 @@ import {
   isPastDeadline,
   isProvisional,
   isRequesterGate,
+  PROCEED_OPTION_ID,
+  RESOLVE_OPTION_ID,
+  resolutionGate,
   resolveUnknowns,
   reviewGate,
   withTimeout,
@@ -91,6 +99,7 @@ export interface RunnerDeps {
   idGenerator: IdGenerator
   maxHumanGates: number
   gateTimeout?: GateTimeoutConfig
+  ticketSearch?: TicketSearchPort
 }
 
 export type HumanGateOutcome =
@@ -145,9 +154,11 @@ type DraftedPlan = { base: SpecDraft; triage: TriageResult }
 
 type Plan =
   | { type: 'reject'; reason: string }
+  | { type: 'resolve'; resolution: Resolution }
   | { type: 'intake'; feedback: FeedbackInput }
   | ({ type: 'approve' } & DraftedPlan)
   | ({ type: 'edit'; draft: SpecDraft } & DraftedPlan)
+  | ({ type: 'proceed' } & DraftedPlan)
   | ({ type: 'revise' } & DraftedPlan)
 
 const ANSWER_HEADINGS: Record<OutputLanguage, string> = {
@@ -236,6 +247,9 @@ export function createRunner(deps: RunnerDeps) {
   const redactCodeFindings = async (findings: CodeFinding[]): Promise<CodeFinding[]> =>
     deps.redactor ? CodeFindings.parse(await redactStrings(findings)) : findings
 
+  const redactTickets = async (tickets: Ticket[]): Promise<Ticket[]> =>
+    deps.redactor ? Tickets.parse(await redactStrings(tickets)) : tickets
+
   const redactDecision = async (decision: HumanDecision): Promise<HumanDecision> => {
     if (decision.type === 'answer') return { ...decision, text: await redact(decision.text) }
     if (decision.type !== 'choose' || decision.comment === undefined) return decision
@@ -267,6 +281,7 @@ export function createRunner(deps: RunnerDeps) {
         feedbackIds: [run.input.source.id ?? run.id],
       },
       ...(run.codeFindings && { codeFindings: run.codeFindings }),
+      ...(run.tickets && { tickets: run.tickets }),
       ...(decisions.length > 0 && { decisions }),
     }
   }
@@ -299,6 +314,7 @@ export function createRunner(deps: RunnerDeps) {
     const validation = validateSpec(spec, {
       triage: state.triage,
       codeFindings: rec.snapshot.codeFindings ?? [],
+      tickets: rec.snapshot.tickets ?? [],
       feedback: { text: numberSource(rec, ctx) },
     })
     if (!validation.ok) {
@@ -352,6 +368,7 @@ export function createRunner(deps: RunnerDeps) {
     candidate: GateCandidate,
     status: 'needs_input' | 'awaiting_human',
     state?: DraftState,
+    payload: Record<string, unknown> = {},
   ): Promise<RunResult> => {
     ctx.signal?.throwIfAborted()
     const overBudget = isGateBudgetExceeded(gatesOpened(rec.snapshot), deps.maxHumanGates)
@@ -373,6 +390,7 @@ export function createRunner(deps: RunnerDeps) {
       kind: gate.kind,
       blocking: gate.blocking,
       gate,
+      ...payload,
     })
     logger?.info('human gate opened', { runId: gate.runId, gateId: gate.id, kind: gate.kind })
     handedOff.add(rec)
@@ -420,6 +438,7 @@ export function createRunner(deps: RunnerDeps) {
           language: ctx.language,
           inputHash: rec.snapshot.inputHash,
           ...(rec.snapshot.codeFindings && { codeFindings: rec.snapshot.codeFindings }),
+          ...(rec.snapshot.tickets && { tickets: rec.snapshot.tickets }),
           ...(focus && { focusIds: focus }),
         },
         agentDeps(deps.criticModel, ctx.signal),
@@ -512,6 +531,53 @@ export function createRunner(deps: RunnerDeps) {
     return openGate(rec, ctx, candidate, 'awaiting_human', state)
   }
 
+  const resolutionGateSkipReason = (run: RunSnapshot) => {
+    if (!deps.onHumanGate) return 'no_human_gate_handler'
+    if (isGateBudgetExceeded(gatesOpened(run) + 1, deps.maxHumanGates)) return 'gate_budget'
+    return undefined
+  }
+
+  const searchTickets = async (rec: RunRecorder, ctx: RunContext, triage: TriageResult) => {
+    const search = deps.ticketSearch
+    if (!search) return
+    const { source } = rec.snapshot.input
+    await rec.event('stage_started', { stage: 'ticket_search' })
+    let found: Ticket[]
+    try {
+      const parsed = Tickets.safeParse(
+        await search.search({ triage, source, ...(ctx.signal && { signal: ctx.signal }) }),
+      )
+      if (!parsed.success) {
+        logger?.warn('ticket search returned invalid tickets; drafting without them', {
+          runId: rec.snapshot.id,
+          issues: formatIssues(parsed.error.issues),
+        })
+        await rec.event('stage_completed', {
+          stage: 'ticket_search',
+          outcome: 'failed',
+          reason: 'invalid_result',
+        })
+        return
+      }
+      found = parsed.data
+    } catch (error) {
+      ctx.signal?.throwIfAborted()
+      logger?.warn('ticket search failed; drafting without related tickets', {
+        runId: rec.snapshot.id,
+        error: error instanceof Error ? error.message : String(error),
+      })
+      await rec.event('stage_completed', {
+        stage: 'ticket_search',
+        outcome: 'failed',
+        reason: isKurokoError(error) ? error.code : 'error',
+      })
+      return
+    }
+    const tickets = await redactTickets(found.filter((ticket) => ticket.id !== source.id))
+    await rec.update({ tickets })
+    await rec.event('stage_completed', { stage: 'ticket_search', tickets: tickets.length })
+  }
+
   const intakeAndDraft = async (rec: RunRecorder, ctx: RunContext, feedback: FeedbackInput) => {
     const attempts = () => rec.snapshot.attempts
     await rec.event('stage_started', { stage: 'intake' })
@@ -543,6 +609,7 @@ export function createRunner(deps: RunnerDeps) {
       return openGate(rec, ctx, intakeGate(intake.triage.unknowns, ctx.language), 'needs_input')
     }
     const triage = intake.triage
+    await searchTickets(rec, ctx, triage)
 
     await rec.event('stage_started', { stage: 'pm' })
     const version = (rec.snapshot.specDraft?.version ?? 0) + 1
@@ -552,6 +619,17 @@ export function createRunner(deps: RunnerDeps) {
     )
     if (!('kind' in first)) return first
     await rec.update({ specDraft: first.draft })
+    const notAsked = first.resolution && resolutionGateSkipReason(rec.snapshot)
+    if (first.resolution && notAsked) {
+      logger?.warn('resolution was not asked at a gate; building the spec', {
+        runId: rec.snapshot.id,
+        reason: notAsked,
+        resolution: first.resolution,
+      })
+    }
+    const dropped =
+      first.meta.droppedResolution ??
+      (first.resolution && notAsked && { reason: notAsked, resolution: first.resolution })
     await rec.event(
       'stage_completed',
       {
@@ -561,9 +639,21 @@ export function createRunner(deps: RunnerDeps) {
         modelCalls: first.meta.modelCalls,
         warnings: first.issues.map((issue) => issue.code),
         requestedSolutionDecisions: first.output.requestedSolutionDecisions,
+        ...(first.resolution && !notAsked && { resolution: first.resolution.kind }),
+        ...(dropped && { droppedResolution: dropped }),
       },
       { promptVersion: first.meta.promptVersion, modelId: first.meta.modelId },
     )
+    if (first.resolution && !notAsked) {
+      return openGate(
+        rec,
+        ctx,
+        resolutionGate(first.resolution, ctx.language),
+        'awaiting_human',
+        { triage, draft: first.draft, pmModelId: first.meta.modelId },
+        { resolution: first.resolution },
+      )
+    }
     return review(rec, ctx, {
       triage,
       draft: first.draft,
@@ -607,11 +697,18 @@ export function createRunner(deps: RunnerDeps) {
         base,
         triage,
         codeFindings: run.codeFindings,
+        tickets: run.tickets,
       })
       return { type: 'edit', draft, base, triage }
     }
     if (decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID) {
       return { type: 'approve', base, triage }
+    }
+    if (decision.type === 'choose' && decision.optionId === RESOLVE_OPTION_ID) {
+      return { type: 'resolve', resolution: proposedResolution(run, gate.id) }
+    }
+    if (decision.type === 'choose' && decision.optionId === PROCEED_OPTION_ID) {
+      return { type: 'proceed', base, triage }
     }
     return { type: 'revise', base, triage }
   }
@@ -633,12 +730,16 @@ export function createRunner(deps: RunnerDeps) {
     const recordEvent = () => rec.event('gate_decided', record)
     const applied = { runId: run.id, gateId: gate.id, plan: plan.type, auto: record.auto }
 
-    if (plan.type === 'reject') {
-      await rec.update({ decisions, cancelReason: plan.reason }, 'cancelled', { clearGate: true })
+    if (plan.type === 'reject' || plan.type === 'resolve') {
+      const reason = plan.type === 'reject' ? plan.reason : plan.resolution.statement
+      const resolution = plan.type === 'resolve' ? { resolution: plan.resolution } : {}
+      await rec.update({ decisions, cancelReason: reason, ...resolution }, 'cancelled', {
+        clearGate: true,
+      })
       await recordEvent()
       await rec.event(
         'run_cancelled',
-        { reason: plan.reason, gateId: gate.id },
+        { reason, gateId: gate.id, ...resolution },
         {},
         TERMINAL_EVENT_ATTEMPTS,
       )
@@ -677,6 +778,19 @@ export function createRunner(deps: RunnerDeps) {
       await recordEvent()
       logger?.info('human decision applied', applied)
       return completeSpec(rec, ctx, { triage, draft, pmModelId })
+    }
+
+    if (plan.type === 'proceed') {
+      await rec.update({ decisions }, 'drafting', { clearGate: true })
+      await recordEvent()
+      logger?.info('human decision applied', applied)
+      return review(rec, ctx, {
+        triage,
+        draft: base,
+        output: previousOutput(run, await redactDraft(base)),
+        issues: [],
+        pmModelId,
+      })
     }
 
     if (plan.type === 'edit') {

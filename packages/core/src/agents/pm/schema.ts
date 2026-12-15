@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { SpecBase } from '../../contracts'
+import { Resolution, SpecBase } from '../../contracts'
 import { refineSpecReferences } from '../../contracts/spec-refs'
 
 export const RequestedSolutionDecision = z.object({
@@ -18,7 +18,26 @@ export const SpecBody = SpecBase.omit({
 })
 export type SpecBody = z.infer<typeof SpecBody>
 
-export const PmModelOutput = SpecBody.extend({
+const pmOutputShape = SpecBody.extend({
   requestedSolutionDecisions: z.array(RequestedSolutionDecision).default([]),
-}).superRefine(refineSpecReferences)
+})
+
+export const PmModelOutput = pmOutputShape.superRefine(refineSpecReferences)
 export type PmModelOutput = z.infer<typeof PmModelOutput>
+
+const withoutTickets = pmOutputShape.omit({ relatedTickets: true })
+const resolving = { resolution: Resolution.optional() }
+
+const PM_OUTPUT_SCHEMAS = {
+  plain: withoutTickets.superRefine(refineSpecReferences),
+  tickets: PmModelOutput,
+  resolution: withoutTickets.extend(resolving).superRefine(refineSpecReferences),
+  ticketsAndResolution: pmOutputShape.extend(resolving).superRefine(refineSpecReferences),
+}
+
+export const pmOutputSchema = (options: { tickets: boolean; resolution: boolean }) => {
+  if (options.tickets) {
+    return options.resolution ? PM_OUTPUT_SCHEMAS.ticketsAndResolution : PM_OUTPUT_SCHEMAS.tickets
+  }
+  return options.resolution ? PM_OUTPUT_SCHEMAS.resolution : PM_OUTPUT_SCHEMAS.plain
+}

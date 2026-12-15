@@ -6,6 +6,7 @@ import { EvalScore } from './eval'
 import { StoredFeedbackInput } from './feedback'
 import { DecisionRecord, HumanGate } from './gate'
 import { Spec, SpecDraft } from './spec'
+import { Tickets } from './ticket'
 import { TriageResult } from './triage'
 
 export const RunStatus = z.enum([
@@ -62,6 +63,15 @@ export const RunEvent = z.object({
 })
 export type RunEvent = z.infer<typeof RunEvent>
 
+export const Resolution = z.object({
+  /** duplicate: 既存のチケットと同じ依頼。in_progress: 進行中のチケットで片付く。no_change_needed: 今のプロダクトのまま、設定・ヘルプ・運用で片付く */
+  kind: z.enum(['duplicate', 'in_progress', 'no_change_needed']),
+  statement: z.string(),
+  ticketIds: z.array(z.string()).optional(),
+  codeFindingIds: z.array(z.string()).optional(),
+})
+export type Resolution = z.infer<typeof Resolution>
+
 export const RunAttempts = z.object({
   intake: z.number().int().nonnegative(),
   pm: z.number().int().nonnegative(),
@@ -88,6 +98,8 @@ export const RunSnapshotBase = z.object({
   triage: TriageResult.optional(),
   /** 既存コードを調べた事実（Redactor 適用後）。渡されず、調べてもいない run では undefined */
   codeFindings: CodeFindings.optional(),
+  /** 関連チケットを探すポートが返したチケット（Redactor 適用後。依頼そのもののチケットを除く）。探していないか、探すのに失敗した run では undefined */
+  tickets: Tickets.optional(),
   specDraft: SpecDraft.optional(),
   critique: CritiqueReport.optional(),
   gate: HumanGate.optional(),
@@ -99,6 +111,8 @@ export const RunSnapshotBase = z.object({
   score: EvalScore.optional(),
   failure: RunFailure.optional(),
   cancelReason: z.string().optional(),
+  /** 人間のゲートで仕様を作らずに片付けると決めた理由（status は cancelled）。それ以外の run では undefined */
+  resolution: Resolution.optional(),
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 })
@@ -152,6 +166,8 @@ export const RunResult = z.discriminatedUnion('status', [
     status: z.literal('cancelled'),
     runId: z.string(),
     reason: z.string().optional(),
+    /** 仕様を作らずに片付けたときの理由。却下や cancel() で止めたときは undefined */
+    resolution: Resolution.optional(),
   }),
 ])
 export type RunResult = z.infer<typeof RunResult>

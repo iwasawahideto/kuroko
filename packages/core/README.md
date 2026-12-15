@@ -99,12 +99,13 @@ if (run.status === 'awaiting_human') {
 |---|---|
 | 入力 | `FeedbackInput`, `FeedbackSource`, `FeedbackSourceKind`, `FeedbackAttachment`, `StoredFeedbackInput` |
 | Intake / Triage | `TriageResult`, `Fact`, `Evidence`, `Problem`, `Unknown`, `ExpectedOutcome`, `RequestedSolution` |
-| Spec | `Spec`, `SpecDraft`, `AcceptanceCriterion`, `AcceptanceMetric`, `OutOfScope`, `Constraint`, `Prohibition`, `PriorityRule`, `Assumption`, `Goal`, `OpenQuestion`, `Risk`, `TestPlanItem`, `Traceability`, `SpecProvenance`, `DecisionRow`, `DecisionCondition`, `Scenario`, `AssumptionProposal`, `ProposalAlternative` |
+| Spec | `Spec`, `SpecDraft`, `AcceptanceCriterion`, `AcceptanceMetric`, `OutOfScope`, `Constraint`, `Prohibition`, `PriorityRule`, `Assumption`, `Goal`, `OpenQuestion`, `Risk`, `TestPlanItem`, `Traceability`, `SpecProvenance`, `DecisionRow`, `DecisionCondition`, `Scenario`, `AssumptionProposal`, `ProposalAlternative`, `RelatedTicket`, `Handoff` |
 | Spec Critic | `CritiqueReport`, `CritiqueFinding` |
 | 人間ゲート | `HumanGate`, `HumanGateKind`, `HumanGateOption`, `HumanDecision`, `DecisionRecord` |
 | 評価 | `Rubric`, `RubricDimension`, `RubricAnchor`, `RubricAnchorScore`, `EvalScore`, `DimensionScore`, `DeterministicChecks` |
 | コードの事実 | `CodeFinding`, `CodeFindings`, `CodeFindingValue`, `CodeFindingIntent`, `CodeFindingHistory`, `CodeFindingUsage`, `CodeFindingRelevance` |
-| 実行 | `RunResult`, `RunSnapshot`, `RunStatus`, `RunEvent`, `RunEventType`, `RunFailureReason`, `RunFailure`, `RunAttempts` |
+| 関連チケット | `Ticket`, `Tickets` |
+| 実行 | `RunResult`, `RunSnapshot`, `RunStatus`, `RunEvent`, `RunEventType`, `RunFailureReason`, `RunFailure`, `RunAttempts`, `Resolution` |
 
 refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceCriterionBase` / `AssumptionBase` / `DecisionRowBase` / `CodeFindingBase` / `HumanGateBase` / `RubricBase` / `RubricDimensionBase` / `RunSnapshotBase`）も公開しています。Zod 4 は refine 済みのスキーマに `.omit()` を掛けられないため、`omit` / `pick` / `partial` で派生させるときは Base から作ってください。
 
@@ -121,6 +122,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
 | `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すとその場で記録して適用し（`resume()` と同じ）、`undefined` を返すと保留する。`ctx` は `runId`・`draft`（ゲートを開いた時点の草案の複製。Intake 段階のゲートにはない）・`signal` |
+| `TicketSearchPort`, `TicketSearchQuery` | 関連チケット（重複・関連）の検索。任意。`search({ triage, source, signal? })` は Intake の後・PM の前に1回だけ呼ばれ、原文は渡らない（Intake の要約と出典だけ）。返したチケットは検証して `Redactor` を通し、依頼そのもの（`source.id` と同じ ID）を除いて run の `tickets` に保存し、PM と Critic に渡す。投げた・不正な値を返したときは run を失敗させず、警告のログと `stage_completed`（`outcome: 'failed'`）を残して探さなかったものとして進む |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先（Issue 起票など）。`ctx` は `runId` / `source` / `inputHash?` で、原文と `meta` は入らない。**現在のコアは `ReqPmConfig.exporter` を受け付けてメソッドの有無を検査するだけで、自分からは呼ばない**。`completed` の後に利用側が `export()` を呼ぶ |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
@@ -162,6 +164,10 @@ try {
 
 `start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。Critic が出した、見え方は変わるがもっと小さく作れる案（`CritiqueFinding.alternative`）は、このゲートの文面に「ほかの案」として出ます（[docs/adr/0008-lighter-spec.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0008-lighter-spec.md)）。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
 
+`ticketSearch`（`TicketSearchPort`）を渡すと、Intake の後に関連チケットを探し、PM は重複（`duplicate`。依頼と同じことを求める元のチケット）と関連（`related`）を `Spec.relatedTickets` に理由つきで載せます。検索で見つからなかったチケットの ID は `TICKET_UNKNOWN`（error）です。渡さなければ従来と同じ動きです（[docs/adr/0009-intake-triage.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0009-intake-triage.md)）。
+
+関連チケットかコードの事実がある run で、PM が最初の草案と一緒に「仕様を作らなくても片付く」と見立てたとき（`Resolution`。重複 `duplicate`・進行中のチケットで片付く `in_progress`・今のプロダクトのまま設定やヘルプで片付く `no_change_needed`）は、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`）を開きます。選択肢は「仕様を作らずに片付ける」（`resolve`）と「仕様を作って進める」（`proceed`）で、どちらも推奨にしないため、`autoApprove`・回答期限の自動決定・CLI の `--yes-recommended` では選びません。`resolve` を選ぶと run は `cancelled` になり、`RunResult` と `RunSnapshot` の `resolution` に理由が残ります（`reason` は `resolution.statement` で、人ではなく PM の書いた文です）。`proceed` を選ぶと同じ草案を Critic にかけ、いつもどおり進めます。見立てが根拠のチケットかコードの事実を1件も挙げていない（重複と進行中はチケットが要る）・存在しない ID を指す・理由が空白だけか200文字を超える・重複なのに草案の `relatedTickets` で重複としたチケットと一致しないときは、見立てだけを捨てて進めます。`onHumanGate` がないか、見立てのゲートを開くと後のゲートの余地がなくなるとき（`maxHumanGates` が 1 のときなど）は、聞かずに仕様を作って進めます。関連チケットが1件もない run では、PM は `relatedTickets` を書きません。
+
 #### resume()
 
 ```ts
@@ -175,6 +181,8 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 | `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
 | `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision`。起票者への確認のゲートでは、ゲートで聞いた推す案（仮）を起票者の決定にしたうえで（`edit` で足した推測の前提は確認待ちのまま）、直した項目と、それを指す完了条件・見え方だけを Critic に確かめさせる（ID のない項目を直していれば草案全体。何も直していなければ Critic を呼ばずに停止条件へ進む。リスク語があれば `risk` のゲートが開く。SpecLint は草案全体を検査する） |
 | `{ type: 'reject', reason }` | `cancelled` |
+| `{ type: 'choose', optionId: 'resolve' }`（見立てのゲート） | 仕様を作らずに `cancelled`（`resolution` つき）。[docs/architecture.md §4.6](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#46-中断と再開resume--expire5) |
+| `{ type: 'choose', optionId: 'proceed' }`（見立てのゲート） | 同じ草案を Critic にかけて進める（PM は呼ばない）。[docs/architecture.md §4.6](https://github.com/iwasawahideto/kuroko/blob/main/docs/architecture.md#46-中断と再開resume--expire5) |
 
 - `getRun()` の `status` が `needs_input` のとき（Intake の段階のゲートに `answer` を返すとき）は `feedback` が必須です。使うのは `text` だけで、`source` / `attachments` は run に保存されたものを使います
 - **冪等**: 同じ `gateId` に同じ決定（`decidedBy` は比べない）を何度送っても1回だけ適用し、2回目以降は現在の結果を返します。適用済みのゲートに異なる決定を送る・`cancelled` / `failed` の run に送る・別の呼び出しが同じゲートの決定を適用している途中に送ると `KurokoError('version_conflict')` です（`getRun()` で読み直してください。適用していたプロセスが落ちて途中の状態に残った run は `cancel()` で片づけます）

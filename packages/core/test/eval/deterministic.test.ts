@@ -291,6 +291,61 @@ describe('checkSpec', () => {
       expect(codes(report.issues)).toEqual(matched ? [] : ['EXPECTED_QUESTION_MISSING'])
     })
 
+    it('requires the expected related tickets by id and the handoffs outside the acceptance criteria', () => {
+      const expectations = {
+        expectedRelatedTickets: ['TKT-7'],
+        expectedHandoffs: ['ヘルプ記事'],
+      }
+      const handled: Spec = {
+        ...spec(),
+        relatedTickets: [{ ticketId: 'TKT-7', relation: 'duplicate', reason: '同じ報告' }],
+        handoffs: [{ id: 'HO-1', statement: 'ヘルプ記事に文字コードの選び方を書く' }],
+      }
+      expect(checkSpec(handled, { expectations }).issues).toEqual([])
+
+      const [first] = handled.acceptanceCriteria
+      if (!first) throw new Error('fixture')
+      const report = checkSpec(
+        {
+          ...handled,
+          relatedTickets: [{ ticketId: 'TKT-8', relation: 'related', reason: '近い報告' }],
+          handoffs: undefined,
+          acceptanceCriteria: [{ ...first, then: 'ヘルプ 記事に文字コードの選び方が載る' }],
+        },
+        { expectations },
+      )
+      expect(report.issues.map((i) => [i.code, i.severity, i.path])).toEqual([
+        ['EXPECTED_HANDOFF_MISSING', 'warning', ['expectations', 'expectedHandoffs', 0]],
+        ['EXPECTED_RELATED_TICKET_MISSING', 'error', ['expectations', 'expectedRelatedTickets', 0]],
+        ['HANDOFF_IN_ACCEPTANCE_CRITERIA', 'error', ['expectations', 'expectedHandoffs', 0]],
+      ])
+    })
+
+    it('finds work outside the product in goals and scenarios too', () => {
+      const expectations = { expectedHandoffs: ['ヘルプ記事に文字コード'] }
+      const handled: Spec = {
+        ...spec(),
+        handoffs: [{ id: 'HO-1', statement: 'ヘルプ記事に文字コードの選び方を書く' }],
+      }
+      const inGoal: Spec = {
+        ...handled,
+        goals: [{ id: 'G9', statement: 'ヘルプ記事に文字コードの選び方が載る' }],
+      }
+      const inScenario = withDecision(
+        handled,
+        'BOM 付きで書き出す',
+        'ヘルプ 記事に文字コードの選び方が載る',
+      )
+      expect(checkSpec(handled, { expectations }).issues).toEqual([])
+      for (const s of [inGoal, inScenario]) {
+        expect(
+          checkSpec(s, { expectations, codeFindings: codeFindings() })
+            .issues.filter((i) => i.code === 'HANDOFF_IN_ACCEPTANCE_CRITERIA')
+            .map((i) => i.path),
+        ).toEqual([['expectations', 'expectedHandoffs', 0]])
+      }
+    })
+
     it('reports invalid expectations as SCHEMA_INVALID instead of throwing', () => {
       const report = checkSpec(spec(), {
         expectations: { mustAsk: [''] } as never,

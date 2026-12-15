@@ -254,6 +254,40 @@ describe('formatSpecMarkdown', () => {
     )
   })
 
+  it('lists the related tickets right after the problem', () => {
+    const related: Spec = {
+      ...spec(),
+      relatedTickets: [
+        { ticketId: 'TKT-7', relation: 'duplicate', reason: '同じ文字化けの報告' },
+        { ticketId: 'TKT-9', relation: 'related', reason: '同じ画面の書き出し' },
+      ],
+    }
+    expect(formatSpecMarkdown(related)).toMatch(
+      /## 課題\n\n.+\n\n## 関連チケット\n\n- \*\*TKT-7\*\* 同じ文字化けの報告（重複（元のチケット））\n- \*\*TKT-9\*\* 同じ画面の書き出し（関連）\n\n## ゴール/,
+    )
+    expect(formatSpecMarkdown(related, { language: 'en' })).toContain(
+      '- **TKT-7** 同じ文字化けの報告 (duplicate (original ticket))\n',
+    )
+    expect(formatSpecMarkdown(spec())).not.toContain('関連チケット')
+  })
+
+  it('lists the handoffs right after the out of scope items', () => {
+    const handoffs: Spec = {
+      ...spec(),
+      handoffs: [
+        { id: 'HO-1', statement: 'ヘルプ記事に有効期限を書く', owner: 'サポートチーム' },
+        { id: 'HO-2', statement: '告知を出す' },
+      ],
+    }
+    expect(formatSpecMarkdown(handoffs)).toMatch(
+      /## 非対象\n\n(?:- .+\n)+\n## 担当の分かれ\n\n- \*\*HO-1\*\* ヘルプ記事に有効期限を書く（担当: サポートチーム）\n- \*\*HO-2\*\* 告知を出す\n\n## /,
+    )
+    expect(formatSpecMarkdown(handoffs, { language: 'en' })).toContain(
+      '## Handoffs\n\n- **HO-1** ヘルプ記事に有効期限を書く (owner: サポートチーム)\n',
+    )
+    expect(formatSpecMarkdown(spec())).not.toContain('担当の分かれ')
+  })
+
   it('escapes < in the text the model wrote so that it is not read as HTML', () => {
     const markdown = formatSpecMarkdown({
       ...spec(),

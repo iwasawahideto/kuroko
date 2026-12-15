@@ -208,6 +208,16 @@ describe('Spec', () => {
     ])
   })
 
+  it('accepts handoffs with or without an owner, and rejects duplicate ids', () => {
+    const handoff = { id: 'HO-1', statement: 'ヘルプ記事に有効期限を書く', owner: 'サポートチーム' }
+    expect(expectValid(Spec, spec())).not.toHaveProperty('handoffs')
+    expect(
+      expectValid(Spec, { ...spec(), handoffs: [handoff, { id: 'HO-2', statement: '告知を出す' }] })
+        .handoffs,
+    ).toEqual([handoff, { id: 'HO-2', statement: '告知を出す' }])
+    expectInvalid(Spec, { ...spec(), handoffs: [handoff, handoff] }, ['handoffs', 1, 'id'])
+  })
+
   it('requires provenance, which SpecDraft omits', () => {
     const { provenance: _, ...draft } = spec()
     expectInvalid(Spec, draft, ['provenance'])

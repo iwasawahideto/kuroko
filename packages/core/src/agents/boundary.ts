@@ -29,6 +29,7 @@ export const EXPECTATIONS_TAG = 'expectations'
 export const REFERENCE_SPEC_TAG = 'reference_spec'
 export const CODE_FINDINGS_TAG = 'code_findings'
 export const CHANGED_ITEMS_TAG = 'changed_items'
+export const TICKETS_TAG = 'tickets'
 
 export const escapeData = createTagEscaper([
   FEEDBACK_TAG,
@@ -43,6 +44,7 @@ export const escapeData = createTagEscaper([
   REFERENCE_SPEC_TAG,
   CODE_FINDINGS_TAG,
   CHANGED_ITEMS_TAG,
+  TICKETS_TAG,
 ])
 
 export const dataBlock = (tag: string, data: unknown): string =>

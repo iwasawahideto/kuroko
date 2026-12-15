@@ -4,6 +4,7 @@ import type {
   Constraint,
   DecisionCondition,
   DecisionRow,
+  RelatedTicket,
   Spec,
 } from '../contracts'
 import { markdownInline as inline, markdownTable } from './table'
@@ -23,6 +24,8 @@ type Labels = {
   codeFindings: string
   provenance: (p: Spec['provenance']) => string
   problem: string
+  relatedTickets: string
+  relations: Record<RelatedTicket['relation'], string>
   goals: string
   acceptanceCriteria: string
   verification: string
@@ -33,6 +36,7 @@ type Labels = {
   evidence: string
   codeEvidence: string
   outOfScope: string
+  handoffs: string
   reason: string
   constraints: string
   constraintKinds: Record<Constraint['kind'], string>
@@ -79,6 +83,8 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     provenance: (p) =>
       `生成: run \`${p.runId}\` / モデル \`${p.modelId}\` / プロンプト \`${p.promptVersion}\` / Intake ${p.intakeVersion} 回目 / ${p.createdAt}`,
     problem: '課題',
+    relatedTickets: '関連チケット',
+    relations: { duplicate: '重複（元のチケット）', related: '関連' },
     goals: 'ゴール',
     acceptanceCriteria: '完了条件',
     verification: '検証',
@@ -94,6 +100,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     evidence: '根拠',
     codeEvidence: 'コードの事実',
     outOfScope: '非対象',
+    handoffs: '担当の分かれ',
     reason: '理由',
     constraints: '制約',
     constraintKinds: { technical: '技術', business: 'ビジネス', legal: '法務', design: 'デザイン' },
@@ -143,6 +150,8 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     provenance: (p) =>
       `Generated: run \`${p.runId}\` / model \`${p.modelId}\` / prompt \`${p.promptVersion}\` / intake attempt ${p.intakeVersion} / ${p.createdAt}`,
     problem: 'Problem',
+    relatedTickets: 'Related tickets',
+    relations: { duplicate: 'duplicate (original ticket)', related: 'related' },
     goals: 'Goals',
     acceptanceCriteria: 'Acceptance criteria',
     verification: 'Verification',
@@ -158,6 +167,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     evidence: 'Evidence',
     codeEvidence: 'Code findings',
     outOfScope: 'Out of scope',
+    handoffs: 'Handoffs',
     reason: 'reason',
     constraints: 'Constraints',
     constraintKinds: {
@@ -290,6 +300,12 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
     '',
     ...section(l.problem, [inline(spec.problemStatement)]),
     ...section(
+      l.relatedTickets,
+      (spec.relatedTickets ?? []).map(
+        (t) => `- **${inline(t.ticketId)}** ${inline(t.reason)}${paren(l.relations[t.relation])}`,
+      ),
+    ),
+    ...section(
       l.goals,
       spec.goals.map((goal) => `- **${inline(goal.id)}** ${inline(goal.statement)}`),
     ),
@@ -299,6 +315,13 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
       spec.outOfScope.map(
         (oos) =>
           `- **${inline(oos.id)}** ${inline(oos.statement)}${paren(`${l.reason}: ${inline(oos.reason)}`)}`,
+      ),
+    ),
+    ...section(
+      l.handoffs,
+      (spec.handoffs ?? []).map(
+        (h) =>
+          `- **${inline(h.id)}** ${inline(h.statement)}${h.owner ? paren(`${l.owner}: ${inline(h.owner)}`) : ''}`,
       ),
     ),
     ...section(

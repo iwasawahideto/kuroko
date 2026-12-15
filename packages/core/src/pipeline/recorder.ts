@@ -37,6 +37,7 @@ export const resultOf = (run: RunSnapshot): RunResult => {
       ...base,
       status: 'cancelled',
       ...(run.cancelReason !== undefined && { reason: run.cancelReason }),
+      ...(run.resolution && { resolution: run.resolution }),
     }
   }
   if (run.gate && isWaiting(run.status)) {

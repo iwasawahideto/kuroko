@@ -2,7 +2,9 @@ import type {
   CodeFinding,
   CritiqueFinding,
   FeedbackSource,
+  Resolution,
   SpecDraft,
+  Ticket,
   TriageResult,
 } from '../../contracts'
 import { generateStructured, type ModelFailureReason } from '../../pipeline/generate'
@@ -17,13 +19,15 @@ import {
   type PmDecision,
   type PmRevision,
 } from './prompts'
-import { PmModelOutput, type SpecBody } from './schema'
+import { type PmModelOutput, pmOutputSchema, type SpecBody } from './schema'
 import {
   assembleDraft,
   checkDraft,
   type DraftIds,
   type DraftIssue,
   isBlockingDraftIssue,
+  type ResolutionProblem,
+  resolutionProblem,
 } from './verify'
 
 export interface PmDeps {
@@ -41,6 +45,7 @@ export interface PmInput {
   inputHash: string
   ids: DraftIds
   codeFindings?: readonly CodeFinding[]
+  tickets?: readonly Ticket[]
   decisions?: readonly PmDecision[]
   revision?: {
     previous: SpecBody & Partial<Pick<PmModelOutput, 'requestedSolutionDecisions'>>
@@ -60,7 +65,11 @@ export type PmOutcome =
       draft: SpecDraft
       output: PmModelOutput
       issues: DraftIssue[]
-      meta: PmMeta & { modelId: string }
+      resolution?: Resolution
+      meta: PmMeta & {
+        modelId: string
+        droppedResolution?: { reason: ResolutionProblem; resolution: Resolution }
+      }
     }
   | { kind: 'rejected'; issues: DraftIssue[]; meta: PmMeta & { modelId: string } }
   | { kind: 'failed'; reason: ModelFailureReason; detail: string; meta: PmMeta }
@@ -69,11 +78,15 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
   const { model, logger, clock, abortSignal } = deps
   const logFields = { stage: 'pm', inputHash: input.inputHash, promptVersion: PM_PROMPT_VERSION }
   let modelCalls = 0
+  const hasTickets = (input.tickets?.length ?? 0) > 0
+  const allowResolution =
+    input.revision === undefined && (hasTickets || (input.codeFindings?.length ?? 0) > 0)
+  const schema = pmOutputSchema({ tickets: hasTickets, resolution: allowResolution })
 
   const generate = async (revision: PmRevision | undefined) => {
     const generated = await generateStructured({
       model,
-      schema: PmModelOutput,
+      schema,
       system: PM_SYSTEM_PROMPT,
       prompt: buildPmPrompt({
         triage: input.triage,
@@ -81,8 +94,10 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
         language: input.language,
         inputHash: input.inputHash,
         ...(input.codeFindings && { codeFindings: input.codeFindings }),
+        ...(input.tickets && { tickets: input.tickets }),
         ...(input.decisions && { decisions: input.decisions }),
         ...(revision && { revision }),
+        allowResolution,
       }),
       repairPrompt: buildRepairPrompt,
       temperature: PM_TEMPERATURE,
@@ -94,10 +109,12 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
     })
     modelCalls += generated.calls
     if (!generated.ok) return generated
-    const output = generated.object
+    const { resolution, ...output } = generated.object as PmModelOutput & {
+      resolution?: Resolution
+    }
     const draft = assembleDraft(output, input.ids)
     const issues = checkDraft(draft, output.requestedSolutionDecisions, input)
-    return { ...generated, output, draft, issues }
+    return { ...generated, output, draft, issues, resolution }
   }
 
   const first = await generate(input.revision)
@@ -118,7 +135,7 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
       codes: blocking.map((issue) => issue.code),
     })
     const second = await generate({
-      previous: first.output,
+      previous: { ...first.output, ...(first.resolution && { resolution: first.resolution }) },
       ...(input.revision && { findings: input.revision.findings }),
       issues: blocking,
     })
@@ -142,6 +159,20 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
       meta: { ...meta(regenerated), modelId: result.modelId },
     }
   }
+  const dropped =
+    result.resolution &&
+    resolutionProblem(result.resolution, {
+      ...input,
+      relatedTickets: result.draft.relatedTickets,
+    })
+  if (dropped) {
+    logger?.warn('pm resolution dropped', {
+      ...logFields,
+      reason: dropped,
+      resolution: result.resolution,
+    })
+  }
+  const resolution = result.resolution && !dropped ? result.resolution : undefined
   logger?.info('pm drafted a spec', {
     ...logFields,
     modelId: result.modelId,
@@ -155,6 +186,14 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
     draft: result.draft,
     output: result.output,
     issues: result.issues,
-    meta: { ...meta(regenerated), modelId: result.modelId },
+    ...(resolution && { resolution }),
+    meta: {
+      ...meta(regenerated),
+      modelId: result.modelId,
+      ...(dropped &&
+        result.resolution && {
+          droppedResolution: { reason: dropped, resolution: result.resolution },
+        }),
+    },
   }
 }

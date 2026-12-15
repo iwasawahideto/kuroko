@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { KurokoError } from '../../src'
 import { defaultRubric, evaluateGate, type GeneratedSpec, runDataset } from '../../src/eval'
 import { createFakeModel } from '../../src/testing'
-import { feedbackText, triageResult } from '../fixtures'
+import { feedbackText, spec, triageResult } from '../fixtures'
 import { createFakeLogger } from '../helpers'
 import { draftOf, generated, record } from './fixtures'
 import { judgeOutput } from './helpers'
@@ -141,6 +141,31 @@ describe('runDataset', () => {
       belowMin: 1,
     })
     expect(logger.entries.filter((e) => e.msg === 'eval record finished')).toHaveLength(5)
+  })
+
+  it('checks related tickets against the record tickets with a judge model too', async () => {
+    const citing = generated({
+      spec: {
+        ...spec(),
+        relatedTickets: [{ ticketId: 'TKT-7', relation: 'related', reason: '同じ画面の報告' }],
+      },
+    })
+    const model = createFakeModel([{ object: judgeOutput() }, { object: judgeOutput() }])
+    const result = await runDataset({
+      records: [
+        record('t1', 'dev', { tickets: [{ id: 'TKT-7', title: '書き出しの不具合' }] }),
+        record('t2', 'dev', { tickets: [{ id: 'TKT-8', title: '別の不具合' }] }),
+      ],
+      generate: async () => citing,
+      model,
+    })
+    expect(
+      result.records.map((r) => [r.id, r.issues?.some((issue) => issue.code === 'TICKET_UNKNOWN')]),
+    ).toEqual([
+      ['t1', false],
+      ['t2', true],
+    ])
+    expect(model.calls[0]?.prompt).not.toContain('書き出しの不具合')
   })
 
   it('records generation and judge failures as errors without stopping', async () => {
