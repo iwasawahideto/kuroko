@@ -242,7 +242,9 @@ export async function evaluateSpec(
   })
   if (!generated.ok) {
     options.logger?.error('judge failed', { ...logFields, reason: generated.reason })
-    throw new KurokoError(generated.reason, `judge failed: ${generated.detail}`)
+    throw new KurokoError(generated.reason, `judge failed: ${generated.detail}`, {
+      ...(generated.retryable === false && { retryable: false }),
+    })
   }
   const byId = new Map(generated.object.dimensions.map((dimension) => [dimension.id, dimension]))
   const dimensions: DimensionScore[] = rubric.dimensions.map((dimension) => {

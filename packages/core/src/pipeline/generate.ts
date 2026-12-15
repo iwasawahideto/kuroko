@@ -12,7 +12,7 @@ export type ModelFailureReason = 'invalid_model_output' | 'model_unavailable'
 
 export type GenerateStructuredResult<T> =
   | { ok: true; object: T; modelId: string; calls: number }
-  | { ok: false; reason: ModelFailureReason; detail: string; calls: number }
+  | { ok: false; reason: ModelFailureReason; detail: string; calls: number; retryable?: false }
 
 export interface GenerateStructuredOptions<T> {
   model: ModelPort
@@ -67,7 +67,7 @@ const sleepUnlessAborted = (sleep: Sleep, ms: number, signal?: AbortSignal): Pro
 type CallOutcome<T> =
   | { kind: 'ok'; result: GenerateObjectResult<T> }
   | { kind: 'invalid'; problems: string }
-  | { kind: 'unavailable'; detail: string }
+  | { kind: 'unavailable'; detail: string; retryable?: false }
 
 export async function generateStructured<T>(
   options: GenerateStructuredOptions<T>,
@@ -98,9 +98,10 @@ export async function generateStructured<T>(
         if (error.code === 'invalid_model_output')
           return { kind: 'invalid', problems: error.message }
         if (error.code !== 'model_unavailable') throw error
-        if (error.retryable === false || retry >= MAX_TRANSIENT_RETRIES) {
-          return { kind: 'unavailable', detail: error.message }
+        if (error.retryable === false) {
+          return { kind: 'unavailable', detail: error.message, retryable: false }
         }
+        if (retry >= MAX_TRANSIENT_RETRIES) return { kind: 'unavailable', detail: error.message }
         const delayMs = Math.max(BACKOFF_BASE_MS * 2 ** retry, error.retryAfterMs ?? 0)
         if (delayMs > MAX_RETRY_DELAY_MS) {
           return {
@@ -123,7 +124,13 @@ export async function generateStructured<T>(
   for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt++) {
     const outcome = await callWithBackoff(prompt)
     if (outcome.kind === 'unavailable') {
-      return { ok: false, reason: 'model_unavailable', detail: outcome.detail, calls }
+      return {
+        ok: false,
+        reason: 'model_unavailable',
+        detail: outcome.detail,
+        calls,
+        ...(outcome.retryable === false && { retryable: false }),
+      }
     }
     if (outcome.kind === 'ok') {
       const parsed = schema.safeParse(outcome.result.object)

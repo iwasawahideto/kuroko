@@ -145,6 +145,16 @@ describe('scoreSpec', () => {
         clock,
       }),
     ).rejects.toMatchObject({ code: 'model_unavailable' })
+    const rejected = new KurokoError('model_unavailable', 'HTTP 401: invalid key', {
+      retryable: false,
+    })
+    await expect(
+      scoreSpec(spec(), undefined, { model: createFakeModel([{ error: rejected }]) }),
+    ).rejects.toMatchObject({
+      code: 'model_unavailable',
+      retryable: false,
+      message: 'judge failed: HTTP 401: invalid key',
+    })
   })
 
   it('validates the rubric and the feedback', async () => {

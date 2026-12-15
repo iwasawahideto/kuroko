@@ -156,6 +156,7 @@ describe('generateStructured', () => {
       reason: 'model_unavailable',
       detail: 'HTTP 400: bad schema',
       calls: 1,
+      retryable: false,
     })
     expect(clock.sleeps).toEqual([])
     expect(model.remaining).toBe(1)
