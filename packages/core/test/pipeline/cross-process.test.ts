@@ -34,7 +34,7 @@ beforeAll(async () => {
     outDir: join(root, 'bin'),
     format: ['esm'],
     platform: 'node',
-    target: 'node22',
+    target: 'node26',
     outExtension: () => ({ js: '.mjs' }),
     noExternal: [/.*/],
     config: false,

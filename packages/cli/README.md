@@ -12,7 +12,7 @@ npm install -g @kuroko/cli ai @ai-sdk/anthropic
 npx -p @kuroko/cli -p ai -p @ai-sdk/anthropic kuroko --help
 ```
 
-- 対応 Node.js: 22 以上
+- 対応 Node.js: 26 以上
 - 依存は `@kuroko/core` だけです。モデルを呼ぶには任意の peer 依存 `ai`（7 系）と、使うプロバイダのパッケージ（`@ai-sdk/anthropic` 4 系など、ai@7 に対応する版）を一緒に入れてください
 
 ## モデルの指定

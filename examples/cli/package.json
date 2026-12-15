@@ -5,7 +5,7 @@
   "description": "@kuroko/cli: run `kuroko spec` on a feedback file",
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "scripts": {
     "spec": "kuroko spec --in feedback.md --out out/",

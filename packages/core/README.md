@@ -17,7 +17,7 @@ npm install @kuroko/core zod
 npm install ai @ai-sdk/openai
 ```
 
-- 対応 Node.js: 22 以上
+- 対応 Node.js: 26 以上
 - peer: `zod` 4 系（必須）、`ai` 7 系（`@kuroko/core/adapters/ai-sdk` を使う場合のみ。プロバイダも ai@7 に対応する版を入れる。例: `@ai-sdk/anthropic` 4 系）
 - ESM / CommonJS の両方に対応しています（`require('@kuroko/core')` も可）。TypeScript では `moduleResolution` を `bundler` / `node16` / `nodenext` のいずれかにしてください
 
@@ -216,8 +216,6 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 | `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 7 が受け付けるモデル（`specificationVersion` が `'v2'` / `'v3'` / `'v4'`）か、ゲートウェイのモデル ID 文字列 |
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。
-
-- `ai` 7 系は ESM のみで配布されています。このサブパスを CommonJS（`require`）で読む場合は、ESM の `require` に対応した Node.js 22.12 以上が必要です
 
 ### `@kuroko/core/adapters/memory`
 

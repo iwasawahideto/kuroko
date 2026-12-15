@@ -41,6 +41,7 @@ kuroko/                  private（ワークスペースルート）
 - **npm workspaces**（Node 同梱。pnpm は追加ツールが要るため、2〜4パッケージ規模では過剰）
 - ルートは `private: true`。公開するのは `packages/*` のみ
 - 依存の参照は `"@kuroko/core": "^0.0.0"` のように現在のコアのバージョンを含む範囲で書く（範囲を満たすので npm が同一ワークスペースへリンクする）。`changeset version` が fixed グループのバージョンに合わせてこの範囲を更新する（例: `^0.0.0` → `^0.1.0`）。`"*"` は changesets が書き換えず、そのまま公開されると任意のコアを受け入れてしまうため使わない
+- 対応する Node（`engines.node`）は、公開する時点の Active LTS 以上にする（いまは `>=26`）。次の見直しは Node 28 が Active LTS になる頃を目安にし、Node は 27 から年 1 回のリリースになる予定なので、時期はその時点のリリース計画で確かめる
 - ルートのスクリプトは全ワークスペースへ委譲する。publish のスクリプトは置かない（publish は CI だけ。[release.md](release.md)）
 
 ```json
@@ -48,7 +49,7 @@ kuroko/                  private（ワークスペースルート）
   "name": "kuroko-monorepo",
   "private": true,
   "workspaces": ["packages/core", "packages/cli", "packages/adapters/*"],
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=26" },
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
@@ -140,7 +141,7 @@ kuroko/                  private（ワークスペースルート）
   "types": "./dist/index.d.cts",
   "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
   "sideEffects": false,
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=26" },
   "publishConfig": { "access": "public", "provenance": true, "registry": "https://registry.npmjs.org/" },
   "peerDependencies": { "zod": "^4.0.0", "ai": "^7.0.0" },
   "peerDependenciesMeta": { "ai": { "optional": true } }
@@ -173,7 +174,7 @@ kuroko/                  private（ワークスペースルート）
   "type": "module",
   "bin": { "kuroko": "./dist/index.js" },
   "files": ["dist", "README.md", "LICENSE", "CHANGELOG.md"],
-  "engines": { "node": ">=22" },
+  "engines": { "node": ">=26" },
   "publishConfig": { "access": "public", "provenance": true, "registry": "https://registry.npmjs.org/" },
   "dependencies": { "@kuroko/core": "^0.0.0" },
   "peerDependencies": { "ai": "^7.0.0" },
@@ -198,7 +199,7 @@ kuroko/                  private（ワークスペースルート）
 |---|---|
 | ツール | `tsup`（esbuild + `--dts`）。パッケージごとに `tsup.config.ts` |
 | 出力 | core: `dist/` に ESM（`.js`）/ CJS（`.cjs`）/ `.d.ts`（ESM 用）/ `.d.cts`（CJS 用）/ sourcemap。cli: ESM だけ（型定義なし。bin として実行するだけのため） |
-| 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node22`, `sourcemap: true`, `treeshake: true`） |
+| 共通設定 | ルートの `tsup.base.ts` を各パッケージが拡張（`target: node26`, `sourcemap: true`, `treeshake: true`） |
 | 型チェック | `tsc --noEmit`（`tsconfig.base.json` を継承。`strict`, `noUncheckedIndexedAccess`） |
 | 検証 | `npm pack --dry-run` で同梱物を確認（`dist`・README・LICENSE・CHANGELOG・package.json のみ） |
 | サイズ予算 | core（zod 除く）< 30 kB gzip。超えたら依存追加を見直す |
@@ -322,14 +323,14 @@ kuroko validate --spec spec.json
 
 | ジョブ | 内容 | トリガ |
 |---|---|---|
-| `ci` | `npm ci` → `lint` → `build` → `typecheck` → `test` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 24 | PR / main |
-| `boundaries` | `npm run boundaries`: dependency-cruiser による依存方向の検査と、`tests/boundaries.test.ts`（違反フィクスチャで dependency-cruiser と Biome のコア純度ルールが fail すること・誤検知しないこと、core に `bin` がないこと）。Node 24 | PR / main |
-| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物（`dist`・README・LICENSE・CHANGELOG・package.json だけで、`src` / `test` / `docs` / `.env` を含まない。`LICENSE` はルートとバイト単位で一致）、tarball の package.json（install スクリプト（`preinstall` / `install` / `postinstall` / `prepare` など）がない・`license` が MIT・`repository` / `bugs` / `homepage` がある）、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 22 / 24 のマトリクス | PR / main |
-| `examples-smoke` | `ci` の tarball を、一時ディレクトリにコピーした `examples/*` に入れ、モックのモデルで実行する（`scripts/examples-smoke.mjs`。ローカル依存がないこと・型チェック・Spec の出力・CLI の `spec` と `validate`）。Node 22 / 24 のマトリクス | PR / main |
+| `ci` | `npm ci` → `lint` → `build` → `typecheck` → `test` → `attw` → `npm pack --dry-run`（core / cli。結果を artifact `pack-dry-run` に保存）→ tarball を artifact `tarballs` に保存。Node 26 | PR / main |
+| `boundaries` | `npm run boundaries`: dependency-cruiser による依存方向の検査と、`tests/boundaries.test.ts`（違反フィクスチャで dependency-cruiser と Biome のコア純度ルールが fail すること・誤検知しないこと、core に `bin` がないこと）。Node 26 | PR / main |
+| `package-smoke` | `ci` の tarball を新規プロジェクトに入れ、ESM / CJS / サブパスの実行、`node16` / `bundler` の型解決、同梱物（`dist`・README・LICENSE・CHANGELOG・package.json だけで、`src` / `test` / `docs` / `.env` を含まない。`LICENSE` はルートとバイト単位で一致）、tarball の package.json（install スクリプト（`preinstall` / `install` / `postinstall` / `prepare` など）がない・`license` が MIT・`repository` / `bugs` / `homepage` がある）、CLI の `--help` と bin を検査（`scripts/package-smoke.mjs`）。Node 26 | PR / main |
+| `examples-smoke` | `ci` の tarball を、一時ディレクトリにコピーした `examples/*` に入れ、モックのモデルで実行する（`scripts/examples-smoke.mjs`。ローカル依存がないこと・型チェック・Spec の出力・CLI の `spec` と `validate`）。Node 26 | PR / main |
 | `eval` | Golden Dataset で採点し、base ブランチの `baseline.json` との差分を PR コメント（baseline はまだないため回帰は `skipped`）。ゲートが fail なら fail（`.github/workflows/eval.yml`） | PR |
 | `release` | タグ `v*` で build（全検査・pack。tarball の sha256 を記録）→ smoke（tarball で package-smoke / examples-smoke）→ publish（sha256 を照合し、OIDC + provenance で core → cli）→ GitHub Release に tarball を添付。`workflow_dispatch` は別ジョブで publish のドライラン（OIDC なし）（`.github/workflows/release.yml`。[release.md](release.md)） | タグ / 手動 |
 
-開発ツール（dependency-cruiser など）は Node 22 以上を要求するため、`ci` / `boundaries` は Node 24（`mise.toml` と同じ）で回し、利用者側の動作範囲（`engines.node >= 22`）は `package-smoke` のマトリクスで確認する。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
+`ci` / `boundaries` と、利用者側の動作範囲（`engines.node >= 26`）を確かめる `package-smoke` / `examples-smoke` は、どれも Node 26（`mise.toml` と同じ）で回す。ローカルでは `npm run build && npm run smoke` で同じ検査を実行できる。
 
 `package-smoke` は「ビルドは通ったが配布物が壊れている」を防ぐため必須（`exports` の typo、d.ts の欠落、CJS での `require` 失敗、CLI の bin 欠落を検出）。
 

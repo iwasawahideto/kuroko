@@ -107,7 +107,7 @@ git push origin v0.1.0
 | ジョブ | 権限 | いつ | 内容 |
 |---|---|---|---|
 | `build` | `contents: read` | 常に | タグが main 上のコミットかを確認（タグ push のとき）→ タグと core / cli の版・cli の依存範囲の一致を確認 → core / cli の `repository.url` がこのリポジトリかを確認（タグ push では失敗、ドライランでは warning）→ `npm ci` → lint / build / typecheck / test / attw / boundaries → `npm pack --dry-run` → `npm pack` → tarball の sha256 を output に出し、tarball を artifact `release-tarballs` に保存 |
-| `smoke` | `contents: read` | 常に | artifact の tarball で `package-smoke` と `examples-smoke` を実行する（Node 22 / 24）。examples は版を固定していない外部パッケージを入れるので、publish する tarball を作るジョブとは分けている |
+| `smoke` | `contents: read` | 常に | artifact の tarball で `package-smoke` と `examples-smoke` を実行する（Node 26）。examples は版を固定していない外部パッケージを入れるので、publish する tarball を作るジョブとは分けている |
 | `publish-dry-run` | `contents: read` | `workflow_dispatch` | tarball の sha256 を build の output と照合 → npm 11.5.1 以上を確認 → **core → cli の順に** `npm publish <tarball> --dry-run` |
 | `publish` | `contents: read`, `id-token: write`（Environment `npm`） | タグ push | tarball の sha256 を照合 → npm 11.5.1 以上を確認 → **core → cli の順に** `npm publish <tarball>`（OIDC。トークンなし）。公開先・`access`・provenance は各パッケージの `publishConfig` が正本で、ワークフローでは指定しない。すでにその版が公開されていればスキップする（再実行のため） |
 | `github-release` | `contents: write` | タグ push | tarball の sha256 を照合 → タグの GitHub Release を作り、2つの tarball を添付する（あれば添付し直す） |
