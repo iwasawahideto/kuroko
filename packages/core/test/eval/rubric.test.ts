@@ -6,6 +6,7 @@ import { rubricInit } from '../fixtures'
 describe('defaultRubric (default-v1)', () => {
   it('has the seven dimensions and weights of §9.1', () => {
     expect(defaultRubric.id).toBe('default-v1')
+    expect(defaultRubric.version).toBe('2')
     expect(defaultRubric.dimensions.map((d) => [d.id, d.weight])).toEqual([
       ['grounding', 0.2],
       ['testability', 0.2],
@@ -32,6 +33,16 @@ describe('defaultRubric (default-v1)', () => {
         dimension.id,
       ).toBe(true)
       expect(new Set(descriptions).size, dimension.id).toBe(5)
+    }
+  })
+
+  it('counts prohibitions, and negative constraints as prohibitions, in the boundary anchors', () => {
+    const boundary = defaultRubric.dimensions.find((d) => d.id === 'boundary_clarity')
+    expect(boundary?.description).toContain('禁止事項')
+    for (const score of [3, 4]) {
+      const anchor = boundary?.anchors.find((a) => a.score === score)?.description
+      expect(anchor, String(score)).toContain('禁止事項')
+      expect(anchor, String(score)).toContain('constraints')
     }
   })
 

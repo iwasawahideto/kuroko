@@ -16,7 +16,7 @@ Rules:
 `;
 
 exports[`judge prompts > pins the prompt with feedback, expectations and a reference spec 1`] = `
-"Grade the spec below with the rubric default-v1 (version 1).
+"Grade the spec below with the rubric default-v1 (version 2).
 
 Write every rationale in Japanese.
 
@@ -43,8 +43,8 @@ Write every rationale in Japanese.
 - 0: outOfScope が空か、中身のない項目しかない
 - 1: outOfScope はあるが理由がなく、顧客が「不要」と言った範囲も漏れている
 - 2: 主な非対象は書かれているが、理由か影響範囲のどちらかが不足している
-- 3: 非対象に理由があり、制約と影響範囲（affectedAreas）も書かれている
-- 4: 非対象と理由、制約、影響範囲が具体的で、顧客が不要と言った範囲をすべて含む
+- 3: 非対象に理由があり、制約と影響範囲（affectedAreas）も書かれ、原文や人間の決定に根拠のある禁止事項があれば書かれている（constraints に「〜しない」と書いたものも禁止事項として数える）
+- 4: 非対象と理由、制約、禁止事項、影響範囲が具体的で、顧客が不要と言った範囲をすべて含み、禁止事項はどの変更にも当てはまる定型文ではなく根拠のあるものだけ（constraints の「〜しない」も禁止事項として数える）
 
 ### ambiguity_handling: Ambiguity handling（迷いどころ） (weight 0.15)
 迷ったときの優先順位ルールと、未確定事項の扱いが明示されているか

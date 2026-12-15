@@ -18,7 +18,7 @@ const anchors = (descriptions: readonly [string, string, string, string, string]
 /** 既定ルーブリック（docs/architecture.md §9.1）。社内基準に合わせる場合は defineRubric() で差し替える */
 export const defaultRubric: Rubric = defineRubric({
   id: 'default-v1',
-  version: '1',
+  version: '2',
   passThreshold: 0.8,
   minDimensionScore: 2,
   dimensions: [
@@ -58,8 +58,8 @@ export const defaultRubric: Rubric = defineRubric({
         'outOfScope が空か、中身のない項目しかない',
         'outOfScope はあるが理由がなく、顧客が「不要」と言った範囲も漏れている',
         '主な非対象は書かれているが、理由か影響範囲のどちらかが不足している',
-        '非対象に理由があり、制約と影響範囲（affectedAreas）も書かれている',
-        '非対象と理由、制約、影響範囲が具体的で、顧客が不要と言った範囲をすべて含む',
+        '非対象に理由があり、制約と影響範囲（affectedAreas）も書かれ、原文や人間の決定に根拠のある禁止事項があれば書かれている（constraints に「〜しない」と書いたものも禁止事項として数える）',
+        '非対象と理由、制約、禁止事項、影響範囲が具体的で、顧客が不要と言った範囲をすべて含み、禁止事項はどの変更にも当てはまる定型文ではなく根拠のあるものだけ（constraints の「〜しない」も禁止事項として数える）',
       ]),
     },
     {
