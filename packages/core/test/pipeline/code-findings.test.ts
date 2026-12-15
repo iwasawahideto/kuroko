@@ -369,6 +369,33 @@ describe('start(): the redactor and code findings', () => {
     expect(model.calls[1]?.prompt).toContain('"location": "src/export/csv.ts:12"')
   })
 
+  const emptiesValueSource = {
+    redact: (text: string) => (text === '組織の設定 csvEncoding' ? '' : text),
+  }
+
+  it('fails the run when the redactor leaves the researched findings invalid', async () => {
+    const { agent, model } = setup([intakeOf('synthetic-01')], {
+      redactor: emptiesValueSource,
+      codeResearch: { research: researching() },
+    })
+    const result = await agent.start({ feedback: csv().feedback })
+    expect(result).toMatchObject({
+      status: 'failed',
+      reason: 'invalid_model_output',
+      detail: expect.stringContaining('0.valueSource'),
+    })
+    expect(model.calls).toHaveLength(1)
+  })
+
+  it('throws invalid_input when the redactor leaves the passed findings invalid', async () => {
+    const store = inMemoryStore()
+    const { agent } = setup([], { store, redactor: emptiesValueSource })
+    await expect(
+      agent.start({ feedback: csv().feedback, codeFindings: codeFindings() }),
+    ).rejects.toMatchObject({ code: 'invalid_input' })
+    expect(await store.list()).toEqual([])
+  })
+
   it('sends code findings as they are with redactor: false', async () => {
     const { agent, model } = setup(
       [intakeOf('synthetic-01'), pmCiting(['K1'], withPii()), noFindings()],
