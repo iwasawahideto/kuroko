@@ -65,6 +65,7 @@ describe('createReqPmAgent', () => {
         idGenerator: { next: () => 'id' },
         judgeModel: model,
         ticketSearch: { search: async () => [] },
+        codeResearch: { research: async () => [] },
         maxHumanGates: 5,
         gateTimeout: { afterMs: 60_000, defaultOnTimeout: 'recommended' },
       }),
@@ -83,6 +84,7 @@ describe('createReqPmAgent', () => {
     expectConfigError({ model, store, onHumanGate: 'auto' })
     expectConfigError({ model, store, logger: { info: () => {} } })
     expectConfigError({ model, store, ticketSearch: {} })
+    expectConfigError({ model, store, codeResearch: {} })
     expectConfigError({ model, store, maxHumanGates: 0 })
     expectConfigError({ model, store, maxHumanGates: 1.5 })
     expectConfigError({ model, store, gateTimeout: { afterMs: 0 } })

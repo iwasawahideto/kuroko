@@ -108,4 +108,5 @@ kuroko のコアはコードを読みません。ここで書いた事実を `st
 
 - CLI: `kuroko spec --in feedback.md --code-findings findings.json`（`kuroko score` にも同じフラグがある）
 - ライブラリ: `agent.start({ feedback, codeFindings })`。採点は `agent.score(spec, feedback, { codeFindings })`
-- 形が不正なら run を作らずに `invalid_input`（CLI は exit 2）。詳しくは [packages/core/README.md](../packages/core/README.md#reqpmagent)
+- ライブラリ（調べる側をポートで渡す）: `createReqPmAgent({ ..., codeResearch })`。コアが Intake の後に `research({ runId, triage })` を呼ぶので、`triage` の事実からこの手順で調べて返す（[ADR-0011](adr/0011-code-research-port.md)）
+- `start()` で渡した事実の形が不正なら run を作らずに `invalid_input`（CLI は exit 2）。ポートが返した事実が不正なら run は `failed`（`invalid_model_output`）。詳しくは [packages/core/README.md](../packages/core/README.md#reqpmagent)

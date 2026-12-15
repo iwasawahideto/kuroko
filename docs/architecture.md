@@ -53,6 +53,7 @@ kuroko/
     │   │   │   ├── human-gate.ts # HumanGateHandler
     │   │   │   ├── exporter.ts   # SpecExporter
     │   │   │   ├── ticket-search.ts # TicketSearchPort（任意）
+    │   │   │   ├── code-research.ts # CodeResearchPort（任意）
     │   │   │   └── observability.ts  # Logger, Clock, IdGenerator, Redactor
     │   │   ├── lint/             # SpecLint（決定的検証。§8）
     │   │   │   ├── rules.ts      # ルール表・判定語リスト・SpecIssue
@@ -311,7 +312,7 @@ type RunSnapshot = {
   input: StoredFeedbackInput      // { source, text?, attachments }。原文 text は既定で保存しない（§5.1）
   inputHash: string               // 原文のハッシュ。算出はパイプライン（#3）の責務
   triage?: TriageResult
-  codeFindings?: CodeFinding[]    // Redactor 適用後。start() に渡されなければ undefined（ADR-0005）
+  codeFindings?: CodeFinding[]    // Redactor 適用後。start() に渡したか codeResearch が返したもの。どちらもなければ undefined（ADR-0005・ADR-0011）
   tickets?: Ticket[]              // 関連チケットの検索結果。Redactor 適用後。ticketSearch がなければ undefined（ADR-0009）
   specDraft?: SpecDraft
   critique?: CritiqueReport
@@ -337,9 +338,10 @@ Zod 定義は §5.6。
 
 `start()` の流れ:
 
-1. `FeedbackInput` と、渡されていれば `codeFindings`（`CodeFindings`）を検証する（不正なら `KurokoError('invalid_input')` を投げ、run は作らない）。`codeFindings` は Redactor を通してから snapshot に入れ、`run_started` の payload に件数（`codeFindings`）を残す。`runId` は `IdGenerator`、時刻は `Clock` から取る（既定は `crypto.randomUUID()` と `new Date()`）。`status: 'created'` の snapshot を `create` する。保存する入力は `StoredFeedbackInput`（`source` と `attachments`。原文と `meta` は保存しない）と `inputHash`
+1. `FeedbackInput` と、渡されていれば `codeFindings`（Redactor を通した後の形を `CodeFindings` で）を検証する（不正なら `KurokoError('invalid_input')` を投げ、run は作らない）。`codeFindings` は Redactor を通したものを snapshot に入れ、`run_started` の payload に件数（`codeFindings`）を残す。`runId` は `IdGenerator`、時刻は `Clock` から取る（既定は `crypto.randomUUID()` と `new Date()`）。`status: 'created'` の snapshot を `create` する。保存する入力は `StoredFeedbackInput`（`source` と `attachments`。原文と `meta` は保存しない）と `inputHash`
 2. `intaking` で `runIntake` を呼ぶ。`insufficient` なら `missing_info` ゲート（blocking の質問を並べたもの）を開いて `needs_input` で止まる。このとき不完全な Triage は `RunSnapshot.triage`（`TriageResult` 型）に入らないため保存しない
-   - `ticketSearch` があれば、Triage と出所（`source`）で関連チケットを1回探す（原文は渡さない）。返ったチケットは `Tickets` で検証して `Redactor` を通し（ID を除く）、依頼そのもの（`source.id` と同じ ID）を除いて `snapshot.tickets` に入れる（`stage_started` / `stage_completed` の `{ stage: 'ticket_search', tickets }`）。投げた・不正な値を返したときは run を失敗させず、警告のログと `stage_completed`（`outcome: 'failed'`・`reason`）を残して探さなかったものとして進む。中断だけは中断理由を投げる（[ADR-0009](adr/0009-intake-triage.md)）
+   - `codeResearch` があり、`snapshot.codeFindings` がまだなければ（`start()` に `codeFindings` を渡していなければ）、`runId` と Triage で既存コードを1回調べる（原文・`source`・`meta` は渡さない）。返った事実は `Redactor` を通してから（ID を除く）`CodeFindings` で検証し、`snapshot.codeFindings` に入れる（`stage_started` / `stage_completed` の `{ stage: 'code_research', codeFindings }`）。`KurokoError` の `model_unavailable` / `invalid_model_output` を投げるか、Redactor を通した後の事実が不正なら、チケットの検索と PM を呼ばずに `failed`（同じ理由）。それ以外の例外と中断はそのまま投げる。コアはやり直さない（[ADR-0011](adr/0011-code-research-port.md)）
+   - `ticketSearch` があれば、コードの調査の後に、Triage と出所（`source`）で関連チケットを1回探す（原文は渡さない）。返ったチケットは `Redactor` を通してから（ID を除く）`Tickets` で検証し、依頼そのもの（`source.id` と同じ ID）を除いて `snapshot.tickets` に入れる（`stage_started` / `stage_completed` の `{ stage: 'ticket_search', tickets }`）。投げた・不正な値を返した（Redactor を通した後の形で不正になったものを含む）ときは run を失敗させず、警告のログと `stage_completed`（`outcome: 'failed'`・`reason`）を残して探さなかったものとして進む。中断だけは中断理由を投げる（[ADR-0009](adr/0009-intake-triage.md)）
 3. `drafting` で `draftSpec`（§3.2.1。`snapshot.codeFindings` があれば渡す）。最初の草案が再生成の後も検査を通らなければ `failed`（`invalid_model_output`）。`critiquing` で `critiqueSpec`（§3.3.1）。medium か high の指摘があれば PM が指摘を受けて草案を作り直し（`version` を +1、`spec_revised`）、もう一度 Critic にかける。low だけなら作り直さない。Critic は最大2周（`MAX_CRITIC_ROUNDS`）。2周目の後に残った medium / low は確定を止めない（`snapshot.critique` に残る）
    - 最初の草案と一緒に PM の見立て（`resolution`。§3.2.1）が返れば、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`、blocking）を開く。選択肢は `resolve`（仕様を作らずに片付ける）と `proceed`（仕様を作って進める）で、どちらも推奨にしない（`autoApprove`・期限切れの自動決定・CLI の `--yes-recommended` では選ばない）。`contextSummary` は見立ての種類と根拠の ID・理由の文・選んでほしいことの3行、`evidence` は根拠の ID。見立ては `gate_opened` の payload の `resolution` に残す。見立てのゲートは、開いた後もゲートを1つ以上開ける余地があるとき（`gatesOpened + 1 < maxHumanGates`）だけ開く。`onHumanGate` がないか、その余地がないときは開かずに Critic へ進む（警告のログ）。PM の `stage_completed` に見立ての種類（`resolution`）か、捨てた見立て（`droppedResolution`。理由 `reason`（検査の不合格の理由か `no_human_gate_handler` / `gate_budget`）と見立ての全体 `resolution`）を残す（[ADR-0009](adr/0009-intake-triage.md)）
    - 作り直しが `rejected`（再生成の後も検査を通らない）か `failed`（モデルの失敗）なら、run を `failed` にせず、直前の草案（Critic が見たもの）を `specDraft` に残したまま 4 の判定に回す。このとき Critic の medium / high の指摘は未解決としてゲートに載る（下の表）。`stage_completed` に `{ stage: 'pm', round, outcome: 'rejected' | 'failed' }` を残す
@@ -419,6 +421,7 @@ Zod 定義は §5.6。
 | `edit` | `awaiting_human` → `drafting`（草案を差し替え、版 +1） | `spec_revised`（`source: 'human'`）→ Critic ループ → 停止条件。PM は呼ばない（Critic の指摘で改稿するときは呼ぶ）。起票者への確認のゲートでは、ゲートを開いた草案で推す案（仮）だった前提のうち、差し替えた草案でまだ確認待ちのものだけを `stated_by_stakeholder` にする（`spec_revised` の `confirmedAssumptionIds`。`edit` で足した推測の前提は確認待ちのまま残り、Critic の後の停止条件で普通のゲートに回る）。そのうえで、元の草案（同じ変換をしたもの）から変わった項目だけを Critic にかける（§3.3.1。`stage_started` の `focusIds`。`testPlan` は `criterionId` と並び順で比べる）。ID のない項目（`title`・`problemStatement`・`affectedAreas`・`dependencies` など）が変わっていれば、範囲を絞らずに草案全体を Critic にかける。変わった項目がなければ Critic を呼ばずに（`stage_completed` に `{ stage: 'critic', round, outcome: 'skipped' }` を残す）停止条件へ進む（リスク語があれば `risk` のゲート）。SpecLint は網羅が草案全体で決まるので、草案全体を検査する |
 | `choose` の `revise_rows` | `awaiting_human` → `drafting` | 起票者の直し方（`comment`）を PM に渡して改稿する。`revise` と同じ（改稿した草案に推す案が残れば、もう一度起票者への確認のゲートが開く）。直し方の文からは推す案を確定しない（[ADR-0010](adr/0010-revise-rows-confirm.md)） |
 
+- コードの調査（`codeResearch`。§4.5）は Intake の後にだけ呼ぶ。`needs_input` への `answer` で再 Intake した run では、`snapshot.codeFindings` がなければ呼ぶ（アップグレード前に保存した run も同じ）。ほかの決定は Intake をやり直さないので呼ばない。PM がすでに草案を書いた run に後から事実を足さず、同じ run で2回調べない（[ADR-0011](adr/0011-code-research-port.md)）
 - `answer` を `awaiting_human` で PM に渡すのは、ゲートで止まった時点で Triage は確定しており、原文が手元にない（別プロセスでの再開）ことが普通だから。原文を返してもらえる `needs_input` だけ再 Intake にする
 - PM には、ゲートごとの最後の決定のうち `choose`（`approve` を除く）と `answer` を、そのゲートの `question` と選んだ選択肢の `label`（`chosen`）を添えて渡す（`gate_opened` の `payload.gate` から引く）。`answer.text` と `comment` は、モデルに送る前に `Redactor`（既定は `createDefaultRedactor()`。`redactor: false` なら通さない）に通す（記録には元の文面が残る）。`edit` のパッチは渡さない（差し替えた草案そのものが `revision.previous` になる）。Critic と PM に渡す草案（人間が `edit` で差し替えたものを含む）の文字列は、ID を除いて `Redactor` に通す（保存する草案は元のまま）
 - PM の事後検証（`NUMBER_UNSOURCED`）と確定時の `METRIC_UNSOURCED` で数値の出どころとして照合するテキストは、原文（`resume()` で `feedback` を渡さなければ Triage の事実の引用で代用。原文より狭いので検査は厳しくなる）に、決定の文面（`answer.text`・`comment`・選んだ選択肢の `label`）を足したもの。人間が書いた数値は出どころがあるものとして扱う
@@ -1042,8 +1045,8 @@ core は ESM と CJS の両方を配布するため、両方が読み込まれ�
 | `invalid_rubric` | `defineRubric()`。重みの合計が 1.0 ± 0.001 でないなど |
 | `invalid_human_decision` | `onHumanGate` が返した値・`resume()` の `decision` が `HumanDecision` として不正、ゲートにない `optionId`、`edit` のパッチが Spec として不正（run のコードの事実にない `codeFindingIds` を含む）、`needs_input` のゲートへの `answer` / `reject` 以外の決定 |
 | `invalid_input` | `start()` / `resume()` に渡した `feedback` が `FeedbackInput` として不正、`start()` の `codeFindings` が `CodeFindings` として不正（run は作らない）。`resume()` の `feedback` が run の `inputHash` と一致しない、`needs_input` への `answer` で `feedback` がない、run にない `gateId` |
-| `invalid_model_output` | `ModelPort` の実装（アダプタ）が、構造化出力がスキーマを満たさないことを伝える。コアは §11 の修復リトライに使い、利用者へは `RunFailureReason` として返す |
-| `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。プロバイダが再試行までの時間を指定した場合は `retryAfterMs` に入れる（任意）。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す |
+| `invalid_model_output` | `ModelPort` の実装（アダプタ）が、構造化出力がスキーマを満たさないことを伝える。コアは §11 の修復リトライに使い、利用者へは `RunFailureReason` として返す。`CodeResearchPort` の実装が投げると、やり直さずに run を `failed` にする |
+| `model_unavailable` | `ModelPort` の実装が、一時的な失敗（レート制限・タイムアウト・5xx）を伝える。プロバイダが再試行までの時間を指定した場合は `retryAfterMs` に入れる（任意）。コアは §11 のバックオフに使い、利用者へは `RunFailureReason` として返す。`CodeResearchPort` の実装が投げると、やり直さずに run を `failed` にする |
 | `version_conflict` | `RunStore.create()` で同じ `id` がある、`RunStore.save()` で `expectedVersion` が一致しない（アダプタが投げる）。`resume()` で、適用済みのゲートに異なる決定を送った・決まらずに閉じたゲートや終了した run に決定を送った・確定の保存が2回競合した（§5.4・§4.6）。`expire()` でゲートで止まっていない途中の状態の run を渡した |
 | `run_not_found` | `getRun()` / `cancel()` / `resume()` / `expire()` に存在しない `runId` を渡した。`RunStore.appendEvent()` で run がない（`inMemoryStore`） |
 | `not_implemented` | 現在これを投げる API はない（コアにも CLI にもない） |
@@ -1084,6 +1087,10 @@ interface TicketSearchPort {   // 任意。Intake の後・PM の前に1回だ�
   search(query: { triage: TriageResult; source: FeedbackSource; signal?: AbortSignal }): Promise<Ticket[]>
 }
 
+interface CodeResearchPort {   // 任意。Intake の後・チケットの検索と PM の前に1回だけ呼ぶ（§4.5。ADR-0011）
+  research(query: { runId: string; triage: TriageResult; signal?: AbortSignal }): Promise<CodeFindingInit[]>
+}
+
 interface Logger { debug/info/warn/error(msg: string, fields?: Record<string, unknown>): void }
 interface Clock { now(): Date; sleep?(ms: number, signal?: AbortSignal): Promise<void> }   // sleep はリトライ待機。未実装なら setTimeout
 interface IdGenerator { next(): string }              // §4.2 不変条件6。run とゲートの ID（イベントは seq で並べ、ID を持たない）
@@ -1122,6 +1129,7 @@ interface ReqPmConfig {
   maxHumanGates?: number         // §4.2 不変条件5。開くゲート（gate_opened の件数）の上限。既定 3（DEFAULT_MAX_HUMAN_GATES）
   gateTimeout?: GateTimeoutConfig  // §7.2。未指定なら期限なし
   ticketSearch?: TicketSearchPort  // 関連チケットを探す（§6.2）。未指定なら探さない
+  codeResearch?: CodeResearchPort  // 既存コードを調べる（§6.2）。未指定か、start() に codeFindings を渡した run では呼ばない
 }
 
 interface GateTimeoutConfig {
@@ -1528,13 +1536,14 @@ LLM 採点（`prompts.ts`、`JUDGE_PROMPT_VERSION = 'judge-v1'`。内部定数�
 
 ### 10.1 何がどこへ送られるか
 
-コアが外へ出す経路は、注入されたポート（`ModelPort` / `RunStore` / `Logger` / `HumanGateHandler` / `SpecExporter`）だけ。送るフィールドは設定で増減できず、各エージェントのプロンプト組み立てで固定している（`ReqPmConfig.redaction` は未実装）。`Redactor` は**既定で適用する**: `ReqPmConfig.redactor`（と `scoreSpec` / `runDataset` の `redactor`）を指定しなければ `createDefaultRedactor()` を使い、独自の実装を渡せばそれだけを使い（既定の実装と重ねない。重ねる例は §10.2）、`redactor: false` を渡せば適用しない。適用するのはモデルへ送る前（と Intake の引用照合）で、`RunStore` と `Logger` へ出す値には適用しない。保存・ログには伏せた後の文面から作ったもの（facts の引用など）が残るだけで、人間の決定の本文・`source`・`attachments` は既定でも伏せずに保存する。下の表の「`Redactor`」の列は、`false` 以外のときの挙動。
+コアが外へ出す経路は、注入されたポート（`ModelPort` / `RunStore` / `Logger` / `HumanGateHandler` / `SpecExporter` / `TicketSearchPort` / `CodeResearchPort`）だけ。送るフィールドは設定で増減できず、各エージェントのプロンプト組み立てで固定している（`ReqPmConfig.redaction` は未実装）。`Redactor` は**既定で適用する**: `ReqPmConfig.redactor`（と `scoreSpec` / `runDataset` の `redactor`）を指定しなければ `createDefaultRedactor()` を使い、独自の実装を渡せばそれだけを使い（既定の実装と重ねない。重ねる例は §10.2）、`redactor: false` を渡せば適用しない。適用するのはモデルへ送る前（と Intake の引用照合）で、`RunStore` と `Logger` へ出す値には適用しない。保存・ログには伏せた後の文面から作ったもの（facts の引用など）が残るだけで、人間の決定の本文・`source`・`attachments` は既定でも伏せずに保存する。下の表の「`Redactor`」の列は、`false` 以外のときの挙動。
 
 | 宛先 | 送る・保存する情報 | `Redactor`（既定で適用） | 送らない・保存しない情報 |
 |---|---|---|---|
 | モデル: Intake（`model`） | 原文の本文と `source.kind` / `locale` / `segment`。`needs_input` からの再開では、原文に人間の回答（`answer.text`）を足したもの | 本文と回答に適用してから送る | `source.id`・`attachments`・`meta` |
 | モデル: PM（`model`） | Triage の `facts`（`statement` と引用）・`problems`・`expectedOutcomes`・`requestedSolutions`・`outOfScopeHints`・`affectedSegments`・`unknowns` の問いと `blocking`。人間の決定（ゲートの `question`・選んだ選択肢の `label`・`answer.text`・`comment`）。作り直しでは前回の草案と Critic の指摘。コードの事実（あれば） | コードの事実は保存した時点で適用済み（ID を除く文字列）。`answer.text` / `comment` と、人間の編集・再開で差し替えた草案（ID を除く文字列）に適用。facts は Redactor を通した原文から抜き出したもの | 原文（数値の照合にだけ使い、プロンプトに入れない）・Triage の `summary` / `confidence` / `sentiment` / `offset`・`edit` のパッチ |
 | 関連チケットの検索（`TicketSearchPort`） | Triage（Intake の結果。事実の引用を含む）と `source` | 原文は Redactor を通した上で Intake が抜き出したものだけが届く | 原文・`attachments`・`meta` |
+| コードの調査（`CodeResearchPort`） | `runId` と Triage（Intake の結果。事実の引用を含む） | 原文は Redactor を通した上で Intake が抜き出したものだけが届く。返った事実は、保存してモデルへ送る前に適用する（ID を除く） | 原文・`source`・`attachments`・`meta` |
 | モデル: Spec Critic（`judgeModel ?? model`） | 草案（`schemaVersion` / `specId` / `version` を除く）・Triage（PM と同じ形）・コードの事実と関連チケット（あれば）・PM の事後検証の warning / info | 草案の文字列（ID を除く）に適用。コードの事実は保存した時点で適用済み | 原文 |
 | モデル: 採点（`agent.score` / `scoreSpec` / `runDataset`。`judgeModel ?? model`） | Spec・渡された場合は原文・`expectations`・`idealSpec`・`codeFindings` | 原文・`expectations`・`idealSpec`・`codeFindings` に適用。Spec には適用しない（Redactor を通した入力から作られたものとして扱う）。`scoreSpec` / `runDataset` には Spec を作った agent と同じ `redactor` の設定を渡す（違うと引用の照合が `QUOTE_MISMATCH` になる） | — |
 | `RunStore`（`RunSnapshot`） | `input`（`source` と `attachments`）・`inputHash`・`triage`（facts の引用は原文の逐語の断片）・`codeFindings`（Redactor 適用後）・`specDraft`・`critique`・`gate`・`decisions`・`events`・`spec`・`score`・`failure` | facts の引用は Redactor を通した原文から抜き出されるため伏せられた形で残る（`redactor: false` なら、原文の逐語の断片として PII を含みうる）。人間の決定の本文（`answer.text` / `edit.patch` / `reject.reason` / `comment`）と、`edit` で差し替えた草案は、監査のため**通さずに保存する** | 原文（`StoredFeedbackInput.text` は型にあるが、パイプラインは書かない）・`meta`・`resume()` に渡した原文 |
@@ -1588,6 +1597,7 @@ createReqPmAgent({ model, store, redactor })
 | 引用が原文に存在しない・短すぎる | 該当 fact を捨て、`unknowns` に「モデルが原文に根拠なく書いた記述。採用していない」として件数と fact ID だけを記録し、`confidence` を 0.59 以下に下げる。ログにも件数と fact ID だけを出す（§3.1.1） |
 | レート制限・タイムアウト | 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ（初回を含め4回呼ぶ）。それでも失敗したら `failed`（`model_unavailable`）。待つ時間はバックオフと `KurokoError.retryAfterMs`（プロバイダの `Retry-After`）の長い方。待機は `Clock.sleep` 経由で、リトライ回数は1回のモデル呼び出しごとに数える。`generateStructured` に `abortSignal` を渡すと、モデル呼び出しにも待機にも伝え、中断されたら次の呼び出しも待機もせずに中断理由（`signal.reason`）を投げる。`Clock.sleep` が signal を無視する実装でも待機を打ち切る |
 | Store の競合 | `resume()` / `expire()` は、決定を確定する保存が競合したら1回だけ再読込して再適用する。2回目も競合したら `version_conflict` を投げ、run は変えない（自分が確定していない run を `failed` にしない）。確定した後の競合は `start()` と同じ扱い（§4.6）。`start()` の途中の競合は読み直して、終了状態ならその結果を返し、そうでなければ `failed`（`concurrent_update`）。ただし自分がゲートを開いた後の競合（別の `resume()` がそのゲートを適用した）では `failed` にせず、適用中なら `version_conflict`（`onHumanGate` の決定も `resume()` と同じ経路で扱う。§4.5）。`cancel()` は1回だけ読み直して再試行する（§4.5） |
+| コードの調査（`CodeResearchPort`）が `model_unavailable` / `invalid_model_output` を投げる・不正な事実を返す | やり直さずに `failed`（同じ理由）。チケットの検索と PM は呼ばない。それ以外の例外はそのまま投げる（[ADR-0011](adr/0011-code-research-port.md)） |
 | Critic が収束しない | 2周で打ち切り、残った high 指摘をゲートに載せる（人間が判断）。low だけの指摘では作り直さない |
 
 モデル呼び出しのリトライは `pipeline/generate.ts` の `generateStructured()` に集約し、Intake・PM・Critic で共有する。
@@ -1600,7 +1610,7 @@ createReqPmAgent({ model, store, redactor })
 - コード生成・PR 作成
 - Web UI / ホスティング / マルチテナント認証
 - 顧客との直接対話（質問の文面生成まではやるが、送信は利用側）
-- 既存コードベースの自動解析（コアでは行わない。調べた結果は `start()` の `codeFindings` で受け取る。コアが調べる側を呼ぶポートは後続の Issue。[ADR-0005](adr/0005-code-findings.md)）
+- 既存コードベースの自動解析（コアでは行わない。調べた結果は `start()` の `codeFindings` で受け取るか、利用側が注入した `CodeResearchPort` を Intake の後に呼んで受け取る。[ADR-0005](adr/0005-code-findings.md)・[ADR-0011](adr/0011-code-research-port.md)）
 - CLI を製品の主役にすること。CLI は開発・検証用アダプターであり、業務運用は利用側アプリ（Web / Slack bot / バッチ）が担う
 
 ---

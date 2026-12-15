@@ -131,6 +131,20 @@ describe('start(): ticket search', () => {
     expect(model.calls[1]?.prompt).not.toContain('<tickets_')
   })
 
+  it('drafts without related tickets when the redactor leaves the tickets invalid', async () => {
+    const { agent } = setup([intake(), pmWith(), noFindings()], {
+      ticketSearch: { search: searchReturning() },
+      redactor: { redact: (text) => (text === 'CSV を Excel で開くと文字化けする' ? '' : text) },
+    })
+    const result = expectStatus(await agent.start({ feedback: csv().feedback }), 'completed')
+    const run = await agent.getRun(result.runId)
+    expect(run.tickets).toBeUndefined()
+    expect(
+      run.events.find((e) => e.type === 'stage_completed' && e.payload.stage === 'ticket_search')
+        ?.payload,
+    ).toEqual({ stage: 'ticket_search', outcome: 'failed', reason: 'invalid_result' })
+  })
+
   it('stops with the abort reason when aborted during the search', async () => {
     const controller = new AbortController()
     const search = vi.fn<TicketSearchPort['search']>(async ({ signal }) => {

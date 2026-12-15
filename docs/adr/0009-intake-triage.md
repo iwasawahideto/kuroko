@@ -29,7 +29,7 @@ interface Ticket { id: string; title: string; summary?: string; status?: string 
 
 - `ReqPmConfig.ticketSearch` で渡す。渡さなければ探さず、今までと同じ動き
 - 呼ぶのは Intake の後・PM の前の1回だけ。渡すのは Triage と出所（`source`）で、原文は渡さない（Intake が抜き出した事実だけで探せる。外のサービスへ原文を流さない）
-- 返ったチケットは `Tickets`（ID の一意性つき）で検証し、`Redactor` を通し（ID は除く）、依頼そのもの（`source.id` と同じ ID）を除いて `RunSnapshot.tickets` に保存する。PM と Critic には `tickets_` のデータ境界で渡す
+- 返ったチケットは `Redactor` を通してから（ID は除く）`Tickets`（ID の一意性つき）で検証し、依頼そのもの（`source.id` と同じ ID）を除いて `RunSnapshot.tickets` に保存する。PM と Critic には `tickets_` のデータ境界で渡す
 - **検索の失敗で run を失敗させない**。投げた・不正な値を返したときは、警告のログと `stage_completed`（`{ stage: 'ticket_search', outcome: 'failed', reason }`。`reason` は `KurokoError` の `code`・`'error'`・`'invalid_result'`）を残し、探さなかったものとして進む。中断（`signal`）だけは中断理由を投げる。関連チケットは仕様の補助で、なくても仕様は作れるため（`exporter` のような予約ではなく、実際に呼ぶポートの初めての「失敗しても進む」例）
 - 成功したら `stage_started` / `stage_completed`（`tickets`: 件数）を残す
 

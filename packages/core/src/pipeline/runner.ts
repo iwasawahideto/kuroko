@@ -25,7 +25,6 @@ import {
   type RunSnapshot,
   SCHEMA_VERSION,
   SpecDraft,
-  type Ticket,
   Tickets,
   type TriageResult,
 } from '../contracts'
@@ -34,6 +33,7 @@ import { codeFindingTexts } from '../lint/spec-lint'
 import { validateSpec } from '../lint/validate'
 import type {
   Clock,
+  CodeResearchPort,
   HumanGateContext,
   HumanGateHandler,
   IdGenerator,
@@ -101,6 +101,7 @@ export interface RunnerDeps {
   maxHumanGates: number
   gateTimeout?: GateTimeoutConfig
   ticketSearch?: TicketSearchPort
+  codeResearch?: CodeResearchPort
 }
 
 export type HumanGateOutcome =
@@ -245,11 +246,8 @@ export function createRunner(deps: RunnerDeps) {
   const redactDraft = async (draft: SpecDraft): Promise<SpecDraft> =>
     deps.redactor ? SpecDraft.parse(await redactStrings(draft)) : draft
 
-  const redactCodeFindings = async (findings: CodeFinding[]): Promise<CodeFinding[]> =>
-    deps.redactor ? CodeFindings.parse(await redactStrings(findings)) : findings
-
-  const redactTickets = async (tickets: Ticket[]): Promise<Ticket[]> =>
-    deps.redactor ? Tickets.parse(await redactStrings(tickets)) : tickets
+  const redactReturned = async (value: unknown): Promise<unknown> =>
+    deps.redactor ? redactStrings(value) : value
 
   const redactDecision = async (decision: HumanDecision): Promise<HumanDecision> => {
     if (decision.type === 'answer') return { ...decision, text: await redact(decision.text) }
@@ -540,29 +538,58 @@ export function createRunner(deps: RunnerDeps) {
     return undefined
   }
 
+  const researchCode = async (
+    rec: RunRecorder,
+    ctx: RunContext,
+    triage: TriageResult,
+  ): Promise<RunResult | undefined> => {
+    const research = deps.codeResearch
+    if (!research || rec.snapshot.codeFindings !== undefined) return
+    await rec.event('stage_started', { stage: 'code_research' })
+    let returned: unknown
+    try {
+      returned = await research.research({
+        runId: rec.snapshot.id,
+        triage: structuredClone(triage),
+        ...(ctx.signal && { signal: ctx.signal }),
+      })
+    } catch (error) {
+      ctx.signal?.throwIfAborted()
+      if (
+        !isKurokoError(error) ||
+        (error.code !== 'model_unavailable' && error.code !== 'invalid_model_output')
+      ) {
+        throw error
+      }
+      return rec.fail(error.code, `code research failed: ${error.message}`)
+    }
+    const parsed = CodeFindings.safeParse(await redactReturned(returned))
+    if (!parsed.success) {
+      return rec.fail(
+        'invalid_model_output',
+        `code research returned invalid code findings:\n${formatIssues(parsed.error.issues)}`,
+      )
+    }
+    const codeFindings = parsed.data
+    await rec.update({ codeFindings })
+    await rec.event('stage_completed', {
+      stage: 'code_research',
+      codeFindings: codeFindings.length,
+    })
+  }
+
   const searchTickets = async (rec: RunRecorder, ctx: RunContext, triage: TriageResult) => {
     const search = deps.ticketSearch
     if (!search) return
     const { source } = rec.snapshot.input
     await rec.event('stage_started', { stage: 'ticket_search' })
-    let found: Ticket[]
+    let returned: unknown
     try {
-      const parsed = Tickets.safeParse(
-        await search.search({ triage, source, ...(ctx.signal && { signal: ctx.signal }) }),
-      )
-      if (!parsed.success) {
-        logger?.warn('ticket search returned invalid tickets; drafting without them', {
-          runId: rec.snapshot.id,
-          issues: formatIssues(parsed.error.issues),
-        })
-        await rec.event('stage_completed', {
-          stage: 'ticket_search',
-          outcome: 'failed',
-          reason: 'invalid_result',
-        })
-        return
-      }
-      found = parsed.data
+      returned = await search.search({
+        triage: structuredClone(triage),
+        source: structuredClone(source),
+        ...(ctx.signal && { signal: ctx.signal }),
+      })
     } catch (error) {
       ctx.signal?.throwIfAborted()
       logger?.warn('ticket search failed; drafting without related tickets', {
@@ -576,7 +603,20 @@ export function createRunner(deps: RunnerDeps) {
       })
       return
     }
-    const tickets = await redactTickets(found.filter((ticket) => ticket.id !== source.id))
+    const parsed = Tickets.safeParse(await redactReturned(returned))
+    if (!parsed.success) {
+      logger?.warn('ticket search returned invalid tickets; drafting without them', {
+        runId: rec.snapshot.id,
+        issues: formatIssues(parsed.error.issues),
+      })
+      await rec.event('stage_completed', {
+        stage: 'ticket_search',
+        outcome: 'failed',
+        reason: 'invalid_result',
+      })
+      return
+    }
+    const tickets = parsed.data.filter((ticket) => ticket.id !== source.id)
     await rec.update({ tickets })
     await rec.event('stage_completed', { stage: 'ticket_search', tickets: tickets.length })
   }
@@ -612,6 +652,8 @@ export function createRunner(deps: RunnerDeps) {
       return openGate(rec, ctx, intakeGate(intake.triage.unknowns, ctx.language), 'needs_input')
     }
     const triage = intake.triage
+    const failed = await researchCode(rec, ctx, triage)
+    if (failed) return failed
     await searchTickets(rec, ctx, triage)
 
     await rec.event('stage_started', { stage: 'pm' })
@@ -908,7 +950,7 @@ export function createRunner(deps: RunnerDeps) {
     }
   }
 
-  const parseCodeFindings = (init: CodeFindingInit[]): CodeFinding[] => {
+  const parseCodeFindings = (init: unknown): CodeFinding[] => {
     const parsed = CodeFindings.safeParse(init)
     if (!parsed.success) {
       throw new KurokoError(
@@ -1036,7 +1078,7 @@ export function createRunner(deps: RunnerDeps) {
       const codeFindings =
         args.codeFindings === undefined
           ? undefined
-          : await redactCodeFindings(parseCodeFindings(args.codeFindings))
+          : parseCodeFindings(await redactReturned(args.codeFindings))
       const runId = idGenerator.next()
       const inputHash = await computeInputHash(feedback.text)
       const now = clock.now().toISOString()
