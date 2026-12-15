@@ -5,6 +5,7 @@ import type { Clock, GenerateObjectResult, LogFields, Logger, ModelPort } from '
 export const MAX_REPAIR_ATTEMPTS = 1
 export const MAX_TRANSIENT_RETRIES = 3
 export const BACKOFF_BASE_MS = 1_000
+export const MAX_RETRY_DELAY_MS = 60_000
 const MAX_REPORTED_ISSUES = 20
 
 export type ModelFailureReason = 'invalid_model_output' | 'model_unavailable'
@@ -97,8 +98,16 @@ export async function generateStructured<T>(
         if (error.code === 'invalid_model_output')
           return { kind: 'invalid', problems: error.message }
         if (error.code !== 'model_unavailable') throw error
-        if (retry >= MAX_TRANSIENT_RETRIES) return { kind: 'unavailable', detail: error.message }
+        if (error.retryable === false || retry >= MAX_TRANSIENT_RETRIES) {
+          return { kind: 'unavailable', detail: error.message }
+        }
         const delayMs = Math.max(BACKOFF_BASE_MS * 2 ** retry, error.retryAfterMs ?? 0)
+        if (delayMs > MAX_RETRY_DELAY_MS) {
+          return {
+            kind: 'unavailable',
+            detail: `${error.message}\n(the provider asked to wait ${delayMs} ms, longer than the ${MAX_RETRY_DELAY_MS} ms limit)`,
+          }
+        }
         logger?.warn('model call failed transiently; retrying', {
           ...logFields,
           retry: retry + 1,
