@@ -9,8 +9,17 @@ export const SPEC_LINT_RULES = {
   PRIORITY_EMPTY: 'error',
   ASSUMPTION_UNMARKED: 'error',
   OPEN_BLOCKING: 'error',
+  DECISION_COMBINATION_MISSING: 'error',
+  DECISION_CONDITION_UNKNOWN: 'error',
+  FOLDED_WITHOUT_PRECONDITION: 'error',
+  DECISION_ROWS_OVERLAP: 'error',
+  DECISION_AFTER_EMPTY: 'error',
+  DECISION_AC_UNCOVERED: 'error',
+  SCENARIO_UNCOVERED: 'error',
+  SCENARIO_MISMATCH: 'error',
   SCOPE_CREEP: 'warning',
   METRIC_UNSOURCED: 'warning',
+  DECISION_TABLE_MISSING: 'warning',
   TERM_UNDEFINED: 'info',
 } as const satisfies Record<string, SpecIssueSeverity>
 
@@ -62,3 +71,7 @@ export const UNVERIFIABLE_TERMS: readonly string[] = [
 ]
 
 export const SCOPE_CREEP_MIN_COVERAGE = 0.3
+
+export const MAX_MISSING_COMBINATIONS = 20
+
+export const MAX_COVERAGE_STEPS = 10_000

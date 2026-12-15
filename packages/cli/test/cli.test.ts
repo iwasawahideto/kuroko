@@ -13,6 +13,7 @@ import { formatSpecMarkdown, validateSpec } from '@kuroko/core'
 import { describe, expect, it } from 'vitest'
 import {
   completes,
+  completesWithDecisionTable,
   csvFeedback,
   csvIntake,
   judge,
@@ -236,7 +237,7 @@ describe('kuroko spec: input', () => {
       '--store',
       'store-findings',
       '--model',
-      model(),
+      w.model(completesWithDecisionTable()),
     ])
     expect(fromFile.status).toBe(0)
     expect(w.runs('store-findings')[0]?.codeFindings).toEqual([
@@ -256,7 +257,7 @@ describe('kuroko spec: input', () => {
         '--store',
         'store-findings-stdin',
         '--model',
-        model(),
+        w.model(completesWithDecisionTable()),
       ],
       { input: JSON.stringify([finding]) },
     )

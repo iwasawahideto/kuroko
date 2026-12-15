@@ -17,6 +17,8 @@ describe('root exports', () => {
       'OutOfScope',
       'Constraint',
       'Prohibition',
+      'DecisionRow',
+      'Scenario',
       'PriorityRule',
       'CodeFinding',
       'CodeFindings',
@@ -54,6 +56,8 @@ describe('root exports', () => {
     const exported = new Set(Object.keys(core))
     for (const name of [
       'SCOPE_CREEP_MIN_COVERAGE',
+      'MAX_MISSING_COMBINATIONS',
+      'MAX_COVERAGE_STEPS',
       'HUMAN_GATE_MIN_OPTIONS',
       'HUMAN_GATE_MAX_OPTIONS',
       'RUBRIC_WEIGHT_TOLERANCE',

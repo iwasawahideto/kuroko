@@ -26,14 +26,39 @@ const keepAc = (codeFindingIds: string[]) => ({
   verification: 'automated_test',
   factIds: ['F1'],
   codeFindingIds,
+  decisionRowIds: ['DT-1'],
 })
 
-const pmCiting = (codeFindingIds: string[]): FakeModelResponse => {
-  const response = pmResponseFor(csv()) as { acceptanceCriteria: unknown[] }
+const decisionTable = (findings: readonly CodeFindingInit[] = codeFindings()) =>
+  (findings[0]?.values ?? []).map((value, i) => ({
+    id: `DT-${i + 1}`,
+    conditions: [{ codeFindingId: 'K1', value: value.value }],
+    current: `今の結果 ${i + 1}`,
+    changed: false,
+  }))
+
+const scenarios = [
+  {
+    id: 'SC-1',
+    who: '経理担当',
+    situation: 'CSV を書き出す',
+    now: '今と同じ',
+    decisionRowIds: ['DT-1'],
+  },
+]
+
+const pmCiting = (
+  codeFindingIds: string[],
+  findings?: CodeFindingInit[],
+  response = pmResponseFor(csv()),
+): FakeModelResponse => {
+  const { acceptanceCriteria } = response as { acceptanceCriteria: unknown[] }
   return {
     object: {
       ...response,
-      acceptanceCriteria: [...response.acceptanceCriteria, keepAc(codeFindingIds)],
+      decisionTable: decisionTable(findings),
+      scenarios,
+      acceptanceCriteria: [...acceptanceCriteria, keepAc(codeFindingIds)],
     },
   }
 }
@@ -85,7 +110,14 @@ describe('start(): code findings passed in', () => {
     const response = pmResponseFor(csv()) as { acceptanceCriteria: unknown[] }
     const { agent } = setup([
       intakeOf('synthetic-01'),
-      { object: { ...response, acceptanceCriteria: [...response.acceptanceCriteria, ac] } },
+      {
+        object: {
+          ...response,
+          decisionTable: decisionTable(findings),
+          scenarios,
+          acceptanceCriteria: [...response.acceptanceCriteria, ac],
+        },
+      },
       noFindings(),
     ])
     const result = await agent.start({ feedback: csv().feedback, codeFindings: findings })
@@ -123,6 +155,19 @@ describe('start(): code findings passed in', () => {
     expect(model.calls[2]?.prompt).toContain(
       'CODE_FINDING_UNKNOWN at acceptanceCriteria.1.codeFindingIds.0: code finding "K9" does not exist in the code findings',
     )
+  })
+
+  it('regenerates once when the draft has no decision table for the relevant code findings', async () => {
+    const { agent, model } = setup([intakeOf('synthetic-01'), pm(), pmCiting(['K1']), noFindings()])
+    const result = expectStatus(
+      await agent.start({ feedback: csv().feedback, codeFindings: codeFindings() }),
+      'completed',
+    )
+    expect(model.calls[2]?.prompt).toContain(
+      'DECISION_TABLE_MISSING at decisionTable: the code findings K1 are relevant, but the spec has no decision table',
+    )
+    expect(result.spec.decisionTable?.map((row) => row.id)).toEqual(['DT-1', 'DT-2'])
+    expect(result.spec.acceptanceCriteria.at(-1)?.decisionRowIds).toEqual(['DT-1'])
   })
 
   it.each([
@@ -189,9 +234,10 @@ describe('start(): the redactor and code findings', () => {
 
   it('masks code findings before the model and the RunStore', async () => {
     const { recording, writes } = writesOf(inMemoryStore())
-    const { agent, model } = setup([intakeOf('synthetic-01'), pm(), noFindings()], {
-      store: recording,
-    })
+    const { agent, model } = setup(
+      [intakeOf('synthetic-01'), pmCiting(['K1'], withPii()), noFindings()],
+      { store: recording },
+    )
     await agent.start({ feedback: csv().feedback, codeFindings: withPii() })
     const sent = JSON.stringify(model.calls.map((c) => c.prompt))
     for (const text of [sent, JSON.stringify(writes)]) {
@@ -204,25 +250,26 @@ describe('start(): the redactor and code findings', () => {
   })
 
   it('sends code findings as they are with redactor: false', async () => {
-    const { agent, model } = setup([intakeOf('synthetic-01'), pm(), noFindings()], {
-      redactor: false,
-    })
+    const { agent, model } = setup(
+      [intakeOf('synthetic-01'), pmCiting(['K1'], withPii()), noFindings()],
+      { redactor: false },
+    )
     await agent.start({ feedback: csv().feedback, codeFindings: withPii() })
     expect(model.calls[1]?.prompt).toContain(email)
   })
 })
 
 describe('resume(): code findings', () => {
-  const pausedAtGate = async (config: Partial<ReqPmConfig>, more: FakeModelResponse[]) => {
-    const ctx = setup(
-      [
-        intakeOf('synthetic-01'),
-        { object: pmResponseFor(csv(), { inferredAssumption: true }) },
-        noFindings(),
-        ...more,
-      ],
-      { onHumanGate: defer, ...config },
-    )
+  const inferred = () => pmResponseFor(csv(), { inferredAssumption: true })
+  const pausedAtGate = async (
+    config: Partial<ReqPmConfig>,
+    more: FakeModelResponse[],
+    pmResponse: FakeModelResponse = pmCiting(['K1'], undefined, inferred()),
+  ) => {
+    const ctx = setup([intakeOf('synthetic-01'), pmResponse, noFindings(), ...more], {
+      onHumanGate: defer,
+      ...config,
+    })
     return ctx
   }
   const revise = { type: 'choose', optionId: 'revise', comment: 'A1 は不要' } as const
@@ -251,7 +298,7 @@ describe('resume(): code findings', () => {
     if (!draft) throw new Error('no draft')
     const patch = JSON.stringify({
       ...draft,
-      acceptanceCriteria: [...draft.acceptanceCriteria, keepAc(['K7'])],
+      acceptanceCriteria: [...draft.acceptanceCriteria, { ...keepAc(['K7']), id: 'AC-10' }],
     })
     await expect(
       agent.resume({
@@ -265,9 +312,61 @@ describe('resume(): code findings', () => {
     })
   })
 
+  it('rejects a human edit that leaves a combination out of the decision table', async () => {
+    const { agent } = await pausedAtGate({}, [])
+    const started = expectStatus(
+      await agent.start({ feedback: csv().feedback, codeFindings: codeFindings() }),
+      'awaiting_human',
+    )
+    const draft = (await agent.getRun(started.runId)).specDraft
+    if (!draft) throw new Error('no draft')
+    const patch = JSON.stringify({ ...draft, decisionTable: draft.decisionTable?.slice(0, 1) })
+    await expect(
+      agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'edit', patch },
+      }),
+    ).rejects.toMatchObject({
+      code: 'invalid_human_decision',
+      message: expect.stringContaining("no row of the decision table covers K1 = 'utf-8'"),
+    })
+  })
+
+  it('finalizes a run with code findings whose draft was saved before decision tables existed', async () => {
+    const store = inMemoryStore()
+    const { agent } = await pausedAtGate({ store }, [])
+    const started = expectStatus(
+      await agent.start({ feedback: csv().feedback, codeFindings: codeFindings() }),
+      'awaiting_human',
+    )
+    const run = await agent.getRun(started.runId)
+    if (!run.specDraft) throw new Error('no draft')
+    const { decisionTable: _table, scenarios: _scenarios, ...draft } = run.specDraft
+    const old = {
+      ...draft,
+      acceptanceCriteria: draft.acceptanceCriteria.map(({ decisionRowIds: _rows, ...ac }) => ac),
+    }
+    await store.save(
+      { ...run, version: run.version + 1, specDraft: old },
+      { expectedVersion: run.version },
+    )
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'choose', optionId: 'approve' },
+      }),
+      'completed',
+    )
+    expect(result.spec.decisionTable).toBeUndefined()
+    expect(result.spec.scenarios).toBeUndefined()
+    expect(RunSnapshot.safeParse(await agent.getRun(started.runId)).success).toBe(true)
+  })
+
   it('resumes a run saved before code findings existed', async () => {
     const store = inMemoryStore()
-    const before = await pausedAtGate({ store }, [])
+    const before = await pausedAtGate({ store }, [], { object: inferred() })
     const started = expectStatus(
       await before.agent.start({ feedback: csv().feedback }),
       'awaiting_human',

@@ -32,7 +32,7 @@ kuroko のコアはコードを読みません。ここで書いた事実を `st
 |---|---|
 | `id` | `K1`, `K2`, ... の連番。顧客の事実（`F1`）と混ざらないよう `K` で始める |
 | `condition` | 分岐の条件をコードの言葉で（`subscription.planStartDate == null なら「プランを変更」ボタンを描かない`）。式が長ければ要点だけ |
-| `values` | 条件が取りうる値と、それぞれの今の結果を1件ずつ。真偽だけでなく、`null`・読み込み失敗・読み込み中も分かれば並べる |
+| `values` | 条件が取りうる値と、それぞれの今の結果を1件ずつ。真偽だけでなく、`null`・読み込み失敗・読み込み中も分かれば並べる。PM は判定表の条件にこの `value` をそのまま写し、SpecLint はすべての値の組み合わせが判定表にあるかを確かめる（[ADR-0006](adr/0006-decision-table.md)）。重なる値や、同じ意味の値を2つ書かない |
 | `location` | `path:line`（`src/web/contract/PlanSection.tsx:57`）。範囲やシンボル名でもよい |
 | `valueSource` | 条件に使う値の出どころ（「請求 API（GET /billing/subscription）の planStartDate」）。分からなければ省略 |
 | `relevance` / `contextReason` | 依頼に関係する分岐は `relevant`（既定）。調べたが関係しないと判断した分岐は `context` にして、なぜ関係しないかを `contextReason` に書く（必須）。迷ったら `relevant` にする |

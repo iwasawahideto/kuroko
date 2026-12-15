@@ -9,7 +9,7 @@ import {
 } from '../../../src/agents/pm/prompts'
 import { PmModelOutput } from '../../../src/agents/pm/schema'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
-import { triageResult } from '../../fixtures'
+import { codeFindings, triageResult } from '../../fixtures'
 import { createFakeClock, createFakeLogger } from '../../helpers'
 import { pmInput, pmOutput } from './fixtures'
 
@@ -278,6 +278,56 @@ describe('draftSpec: checks after generation', () => {
     ])
     expect(model.calls).toHaveLength(1)
     expect(outcome.kind).toBe('drafted')
+  })
+
+  it('checks the decision table and the scenarios, and traces the code findings they cite', async () => {
+    const tabled = (after: string, who: string): FakeModelResponse =>
+      respond({
+        decisionTable: [
+          {
+            id: 'DT-1',
+            conditions: [{ codeFindingId: 'K1', value: "'shift_jis'" }],
+            current: 'Shift_JIS で書き出す',
+            changed: false,
+          },
+          {
+            id: 'DT-2',
+            conditions: [{ codeFindingId: 'K1', value: "'utf-8'" }],
+            current: 'BOM なしの UTF-8 で書き出す',
+            changed: true,
+            after,
+          },
+        ],
+        scenarios: [
+          {
+            id: 'SC-1',
+            who,
+            situation: 'CSV を Excel で開く',
+            now: '日本語が文字化けする',
+            after: '日本語がそのまま読める',
+            decisionRowIds: ['DT-2'],
+          },
+          {
+            id: 'SC-2',
+            who: '経理担当者',
+            situation: 'CSV を会計ソフトに取り込む',
+            now: 'そのまま取り込める',
+            decisionRowIds: ['DT-1'],
+          },
+        ],
+        acceptanceCriteria: [{ ...ac, decisionRowIds: ['DT-2', 'DT-1'] }],
+      })
+    const input = { ...pmInput(), codeFindings: codeFindings() }
+    const bad = tabled('5秒以内に BOM 付きで書き出す', 'あ'.repeat(PM_MAX_SHORT_TEXT_LENGTH + 1))
+    const rejected = await run([bad, bad], input)
+    if (rejected.outcome.kind !== 'rejected') throw new Error(rejected.outcome.kind)
+    expect(rejected.outcome.issues.map((i) => [i.code, i.path])).toEqual([
+      ['TEXT_TOO_LONG', ['scenarios', 0, 'who']],
+      ['NUMBER_UNSOURCED', ['decisionTable', 1, 'after']],
+    ])
+    const { outcome } = await run([tabled('BOM 付きの UTF-8 で書き出す', '経理担当者')], input)
+    if (outcome.kind !== 'drafted') throw new Error(outcome.kind)
+    expect(outcome.draft.traceability.codeFindingIds).toEqual(['K1'])
   })
 
   it('rejects a draft whose AC references a fact that does not exist', async () => {

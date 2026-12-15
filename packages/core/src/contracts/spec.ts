@@ -21,6 +21,7 @@ export const AcceptanceCriterionBase = z.object({
   factIds: z.array(z.string()).min(1),
   /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
   codeFindingIds: z.array(z.string()).optional(),
+  decisionRowIds: z.array(z.string()).optional(),
 })
 
 export const AcceptanceCriterion = AcceptanceCriterionBase.superRefine((ac, ctx) => {
@@ -33,6 +34,78 @@ export const AcceptanceCriterion = AcceptanceCriterionBase.superRefine((ac, ctx)
   }
 })
 export type AcceptanceCriterion = z.infer<typeof AcceptanceCriterion>
+
+export const DecisionCondition = z.object({
+  codeFindingId: z.string(),
+  /** コードの事実の values[].value をそのまま写す */
+  value: z.string(),
+})
+export type DecisionCondition = z.infer<typeof DecisionCondition>
+
+export const DecisionRowBase = z.object({
+  id: z.string(),
+  /** すべてを満たすときにこの行になる、条件の組み合わせ */
+  conditions: z.array(DecisionCondition).min(1),
+  current: z.string(),
+  changed: z.boolean(),
+  /** 変更後の結果。changed が false なら書かない */
+  after: z.string().optional(),
+  /** 畳んだ行で、値を問わないコードの事実の ID。各事実のすべての値との組み合わせを代表する */
+  covers: z.array(z.string()).optional(),
+  /** 畳んだ行の前提条件となる、conditions にあるコードの事実の ID。その値では covers の事実が結果に効かない */
+  precondition: z.string().optional(),
+  foldedReason: z.string().optional(),
+})
+
+export const DecisionRow = DecisionRowBase.superRefine((row, ctx) => {
+  if (!row.changed && row.after !== undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'after must be omitted when changed is false',
+      path: ['after'],
+    })
+  }
+  const seen = new Set<string>()
+  row.conditions.forEach((condition, i) => {
+    if (seen.has(condition.codeFindingId)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `Duplicate condition on "${condition.codeFindingId}"`,
+        path: ['conditions', i, 'codeFindingId'],
+      })
+    }
+    seen.add(condition.codeFindingId)
+  })
+  if (row.precondition !== undefined && !seen.has(row.precondition)) {
+    ctx.addIssue({
+      code: 'custom',
+      message: `precondition "${row.precondition}" must be one of the conditions`,
+      path: ['precondition'],
+    })
+  }
+  row.covers?.forEach((id, i) => {
+    if (seen.has(id)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `"${id}" is already in conditions or covers`,
+        path: ['covers', i],
+      })
+    }
+    seen.add(id)
+  })
+})
+export type DecisionRow = z.infer<typeof DecisionRow>
+
+export const Scenario = z.object({
+  id: z.string(),
+  who: z.string(),
+  situation: z.string(),
+  now: z.string(),
+  /** 変更後の見え方。変えない場面では書かない */
+  after: z.string().optional(),
+  decisionRowIds: z.array(z.string()).min(1),
+})
+export type Scenario = z.infer<typeof Scenario>
 
 export const OutOfScope = z.object({
   id: z.string(),
@@ -155,6 +228,10 @@ const specShape = {
   title: z.string().max(120),
   problemStatement: z.string().max(400),
   goals: z.array(Goal).min(1),
+  /** 判定表（エンジニア向けの付録）。判定表のない Spec や古いデータでは undefined。読み手は `?? []` で扱う */
+  decisionTable: z.array(DecisionRow).optional(),
+  /** 場面ごとの見え方（起票者向け）。起票者の言葉で書き、コードの言葉を使わない。判定表から作り、食い違えば判定表を正とする。読み手は `?? []` で扱う */
+  scenarios: z.array(Scenario).optional(),
   acceptanceCriteria: z.array(AcceptanceCriterion).min(1),
   outOfScope: z.array(OutOfScope).min(1),
   constraints: z.array(Constraint).default([]),

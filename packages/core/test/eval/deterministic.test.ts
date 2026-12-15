@@ -17,6 +17,31 @@ const withAc = (patch: Partial<Spec['acceptanceCriteria'][number]>): Spec => {
   return { ...s, acceptanceCriteria: [{ ...first, ...patch }] }
 }
 
+const withDecision = (s: Spec, after: string, seen: string): Spec => ({
+  ...s,
+  decisionTable: [
+    {
+      id: 'DT-1',
+      conditions: [{ codeFindingId: 'K1', value: "'manual'" }],
+      current: '1件ずつ確認する',
+      changed: true,
+      after,
+    },
+  ],
+  scenarios: [
+    {
+      id: 'SC-1',
+      who: '申請者',
+      situation: '申請を出す',
+      now: '確認を待つ',
+      after: seen,
+      decisionRowIds: ['DT-1'],
+    },
+  ],
+  acceptanceCriteria: s.acceptanceCriteria.map((ac) => ({ ...ac, decisionRowIds: ['DT-1'] })),
+  traceability: { ...s.traceability, codeFindingIds: ['K1'] },
+})
+
 describe('checkSpec', () => {
   it('passes a clean spec and records the counts', () => {
     const report = checkSpec(spec(), { feedback: { text: feedbackText }, triage: triageResult() })
@@ -322,6 +347,14 @@ describe('checkSpec', () => {
           ],
         }),
       ],
+      [
+        'the result after the change in the decision table',
+        (s: Spec): Spec => withDecision(s, '申請を自動で承認する', 'すぐに結果が分かる'),
+      ],
+      [
+        "a scenario's after",
+        (s: Spec): Spec => withDecision(s, '承認の待ち時間を表示する', '申請が自動で承認される'),
+      ],
     ])('fails on a forbidden claim slipped into %s', (_where, inject) => {
       const report = checkSpec(inject(spec()), { expectations: { mustNotClaim: ['自動で承認'] } })
       expect(report.issues).toEqual([
@@ -332,6 +365,16 @@ describe('checkSpec', () => {
         }),
       ])
       expect(report.passed).toBe(false)
+    })
+
+    it('does not treat the current results of the decision table as claims', () => {
+      const s = withDecision(spec(), '承認の待ち時間を表示する', 'すぐに結果が分かる')
+      const current = s.decisionTable?.map((row) => ({ ...row, current: '申請を自動で承認する' }))
+      const report = checkSpec(
+        { ...s, decisionTable: current },
+        { expectations: { mustNotClaim: ['自動で承認'] } },
+      )
+      expect(report.issues).toEqual([])
     })
 
     it('does not treat prohibitions as claims, while the same sentence in constraints still is one', () => {

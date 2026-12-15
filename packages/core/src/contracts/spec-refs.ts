@@ -3,9 +3,13 @@ import { checkUniqueIds } from './common'
 
 type Identified = { id: string }
 
+type RowReferencing = Identified & { decisionRowIds?: readonly string[] | undefined }
+
 export type SpecReferenceTarget = {
   goals: readonly Identified[]
-  acceptanceCriteria: readonly Identified[]
+  decisionTable?: readonly Identified[] | undefined
+  scenarios?: readonly RowReferencing[] | undefined
+  acceptanceCriteria: readonly RowReferencing[]
   outOfScope: readonly Identified[]
   constraints: readonly Identified[]
   prohibitions?: readonly Identified[] | undefined
@@ -18,6 +22,8 @@ export type SpecReferenceTarget = {
 
 export const refineSpecReferences = (spec: SpecReferenceTarget, ctx: z.RefinementCtx): void => {
   checkUniqueIds(ctx, spec.goals, ['goals'])
+  checkUniqueIds(ctx, spec.decisionTable ?? [], ['decisionTable'])
+  checkUniqueIds(ctx, spec.scenarios ?? [], ['scenarios'])
   checkUniqueIds(ctx, spec.acceptanceCriteria, ['acceptanceCriteria'])
   checkUniqueIds(ctx, spec.outOfScope, ['outOfScope'])
   checkUniqueIds(ctx, spec.constraints, ['constraints'])
@@ -36,11 +42,33 @@ export const refineSpecReferences = (spec: SpecReferenceTarget, ctx: z.Refinemen
       })
     }
   })
+  const rowIds = new Set((spec.decisionTable ?? []).map((row) => row.id))
+  const checkRowIds = (items: readonly RowReferencing[], key: string) => {
+    items.forEach((item, i) => {
+      item.decisionRowIds?.forEach((id, j) => {
+        if (!rowIds.has(id)) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `Unknown decision table row id "${id}"`,
+            path: [key, i, 'decisionRowIds', j],
+          })
+        }
+      })
+    })
+  }
+  checkRowIds(spec.acceptanceCriteria, 'acceptanceCriteria')
+  checkRowIds(spec.scenarios ?? [], 'scenarios')
 }
 
 type CodeReferencing = { codeFindingIds?: readonly string[] | undefined }
 
+type DecisionRowRefs = {
+  conditions: readonly { codeFindingId: string }[]
+  covers?: readonly string[] | undefined
+}
+
 export type CodeFindingRefTarget = {
+  decisionTable?: readonly DecisionRowRefs[] | undefined
   acceptanceCriteria: readonly CodeReferencing[]
   prohibitions?: readonly CodeReferencing[] | undefined
   assumptions: readonly CodeReferencing[]
@@ -50,8 +78,17 @@ export type CodeFindingRefTarget = {
 
 export type CodeFindingRef = { id: string; path: (string | number)[] }
 
-export const codeFindingRefs = (spec: CodeFindingRefTarget): CodeFindingRef[] =>
-  (
+const decisionTableRefs = (rows: readonly DecisionRowRefs[]): CodeFindingRef[] =>
+  rows.flatMap((row, i) => [
+    ...row.conditions.map((condition, j) => ({
+      id: condition.codeFindingId,
+      path: ['decisionTable', i, 'conditions', j, 'codeFindingId'],
+    })),
+    ...(row.covers ?? []).map((id, j) => ({ id, path: ['decisionTable', i, 'covers', j] })),
+  ])
+
+export const codeFindingRefs = (spec: CodeFindingRefTarget): CodeFindingRef[] => [
+  ...(
     [
       ['acceptanceCriteria', spec.acceptanceCriteria],
       ['prohibitions', spec.prohibitions ?? []],
@@ -63,7 +100,9 @@ export const codeFindingRefs = (spec: CodeFindingRefTarget): CodeFindingRef[] =>
     items.flatMap((item, i) =>
       (item.codeFindingIds ?? []).map((id, j) => ({ id, path: [field, i, 'codeFindingIds', j] })),
     ),
-  )
+  ),
+  ...decisionTableRefs(spec.decisionTable ?? []),
+]
 
 export const referencedCodeFindingIds = (spec: CodeFindingRefTarget): string[] => [
   ...new Set(codeFindingRefs(spec).map((ref) => ref.id)),

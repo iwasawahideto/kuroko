@@ -40,6 +40,55 @@ const metricSpec = (): Spec => ({
   ],
 })
 
+const tabledSpec = (): Spec => {
+  const base = spec()
+  return {
+    ...base,
+    decisionTable: [
+      {
+        id: 'DT-1',
+        conditions: [{ codeFindingId: 'K1', value: "'owner' 以外" }],
+        current: '403 画面に移る',
+        changed: false,
+        covers: ['K2', 'K3'],
+        precondition: 'K1',
+        foldedReason: '契約画面に\n来られない',
+      },
+      {
+        id: 'DT-2',
+        conditions: [
+          { codeFindingId: 'K1', value: "'owner'" },
+          { codeFindingId: 'K2', value: 'a | b' },
+        ],
+        current: 'ボタンを出さない',
+        changed: true,
+        after: 'C:\\temp を開く',
+      },
+    ],
+    scenarios: [
+      {
+        id: 'SC-1',
+        who: 'オーナー',
+        situation: 'プランの開始前に契約画面を開く',
+        now: 'ボタンが出ない',
+        after: 'ボタンが | 出る',
+        decisionRowIds: ['DT-2'],
+      },
+      {
+        id: 'SC-2',
+        who: 'オーナー以外',
+        situation: '契約画面を開こうとする',
+        now: '開けない',
+        decisionRowIds: ['DT-1'],
+      },
+    ],
+    acceptanceCriteria: base.acceptanceCriteria.map((ac) => ({
+      ...ac,
+      decisionRowIds: ['DT-2', 'DT-1'],
+    })),
+  }
+}
+
 describe('formatSpecJson', () => {
   it('orders keys by the Spec schema regardless of the input key order', () => {
     const json = formatSpecJson(reversed(spec()) as Spec)
@@ -82,6 +131,28 @@ describe('formatSpecJson', () => {
     expect(json.prohibitions).toEqual(metricSpec().prohibitions)
     expect(Object.keys(json.prohibitions[0])).toEqual(['id', 'statement', 'reason'])
     expect(JSON.parse(formatSpecJson(spec()))).not.toHaveProperty('prohibitions')
+  })
+
+  it('puts the decision table and the scenarios right after goals, only when the spec has them', () => {
+    const json = JSON.parse(formatSpecJson(reversed(tabledSpec()) as Spec))
+    const keys = Object.keys(json)
+    expect(keys.slice(keys.indexOf('goals'), keys.indexOf('goals') + 4)).toEqual([
+      'goals',
+      'decisionTable',
+      'scenarios',
+      'acceptanceCriteria',
+    ])
+    expect(Object.keys(json.decisionTable[0])).toEqual([
+      'id',
+      'conditions',
+      'current',
+      'changed',
+      'covers',
+      'precondition',
+      'foldedReason',
+    ])
+    expect(json.acceptanceCriteria[0].decisionRowIds).toEqual(['DT-2', 'DT-1'])
+    expect(json).toEqual(tabledSpec())
   })
 
   it('keeps nested optional objects in schema order and drops keys outside the schema', () => {
@@ -134,6 +205,39 @@ describe('formatSpecMarkdown', () => {
       '- Source code findings: K1, K2\n',
     )
     expect(formatSpecMarkdown(base)).not.toContain('コードの事実')
+  })
+
+  it('starts with the scenarios table and puts the decision table in an appendix', () => {
+    const ja = formatSpecMarkdown(tabledSpec())
+    expect(
+      ja.startsWith(`# CSV エクスポートの文字化けを解消する
+
+## 場面ごとの見え方
+
+| # | 誰が | どの場面で | 今 | 変更後 |
+|---|---|---|---|---|
+| SC-1 | オーナー | プランの開始前に契約画面を開く | ボタンが出ない | ボタンが \\| 出る |
+| SC-2 | オーナー以外 | 契約画面を開こうとする | 開けない | 変えない |
+
+- Spec ID: \`SPEC-1\``),
+    ).toBe(true)
+    expect(ja).toContain('- 根拠: F1\n- 判定表の行: DT-2, DT-1\n')
+    expect(
+      ja.endsWith(`## 付録: 判定表
+
+| ID | 条件 | 今 | 変更後 | 見え方 |
+|---|---|---|---|---|
+| DT-1 | K1 = 'owner' 以外（K2, K3 は値を問わない。理由: 契約画面に 来られない） | 403 画面に移る | 変えない | SC-2 |
+| DT-2 | K1 = 'owner', K2 = a \\| b | ボタンを出さない | C:\\\\temp を開く | SC-1 |
+`),
+    ).toBe(true)
+    const en = formatSpecMarkdown(tabledSpec(), { language: 'en' })
+    expect(en).toContain('## What each person sees\n\n| # | Who | When | Now | After |')
+    expect(en).toContain('| SC-2 | オーナー以外 | 契約画面を開こうとする | 開けない | No change |')
+    expect(en).toContain(
+      "| DT-1 | K1 = 'owner' 以外 (any value of K2, K3; reason: 契約画面に 来られない) |",
+    )
+    expect(en).toContain('- Decision table rows: DT-2, DT-1\n')
   })
 
   it('escapes < in the text the model wrote so that it is not read as HTML', () => {

@@ -156,7 +156,8 @@ const quoteText = (triage: TriageResult | undefined): string =>
 const draftBody = (draft: SpecDraft): SpecBody => SpecBody.parse(draft)
 
 const isIdentifierKey = (key: string | undefined): boolean =>
-  key !== undefined && (key === 'id' || key === 'schemaVersion' || /Ids?$/.test(key))
+  key !== undefined &&
+  (key === 'id' || key === 'schemaVersion' || key === 'covers' || /Ids?$/.test(key))
 
 const lastPmEvent = (run: RunSnapshot): RunEvent | undefined =>
   run.events.findLast(

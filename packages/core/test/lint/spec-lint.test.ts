@@ -30,8 +30,17 @@ describe('rule table', () => {
       PRIORITY_EMPTY: 'error',
       ASSUMPTION_UNMARKED: 'error',
       OPEN_BLOCKING: 'error',
+      DECISION_COMBINATION_MISSING: 'error',
+      DECISION_CONDITION_UNKNOWN: 'error',
+      FOLDED_WITHOUT_PRECONDITION: 'error',
+      DECISION_ROWS_OVERLAP: 'error',
+      DECISION_AFTER_EMPTY: 'error',
+      DECISION_AC_UNCOVERED: 'error',
+      SCENARIO_UNCOVERED: 'error',
+      SCENARIO_MISMATCH: 'error',
       SCOPE_CREEP: 'warning',
       METRIC_UNSOURCED: 'warning',
+      DECISION_TABLE_MISSING: 'warning',
       TERM_UNDEFINED: 'info',
     })
   })
