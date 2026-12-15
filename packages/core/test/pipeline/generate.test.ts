@@ -6,6 +6,7 @@ import {
   formatIssues,
   type GenerateStructuredOptions,
   generateStructured,
+  MAX_RETRY_DELAY_MS,
 } from '../../src/pipeline/generate'
 import { createFakeModel, type FakeModelResponse } from '../../src/testing'
 import { createFakeClock, createFakeLogger } from '../helpers'
@@ -143,6 +144,54 @@ describe('generateStructured', () => {
     ])
     await expect(run()).resolves.toMatchObject({ ok: true, calls: 3 })
     expect(clock.sleeps).toEqual([5_000, BACKOFF_BASE_MS * 2])
+  })
+
+  it('fails at once when the port marks the failure as not retryable', async () => {
+    const { model, clock, run } = setup([
+      { error: new KurokoError('model_unavailable', 'HTTP 400: bad schema', { retryable: false }) },
+      { object: { answer: 'ok' } },
+    ])
+    await expect(run()).resolves.toEqual({
+      ok: false,
+      reason: 'model_unavailable',
+      detail: 'HTTP 400: bad schema',
+      calls: 1,
+      retryable: false,
+    })
+    expect(clock.sleeps).toEqual([])
+    expect(model.remaining).toBe(1)
+  })
+
+  it('waits as long as the provider asks, up to the limit', async () => {
+    const { clock, run } = setup([
+      {
+        error: new KurokoError('model_unavailable', 'slow down', {
+          retryAfterMs: MAX_RETRY_DELAY_MS,
+        }),
+      },
+      { object: { answer: 'ok' } },
+    ])
+    await expect(run()).resolves.toMatchObject({ ok: true, calls: 2 })
+    expect(clock.sleeps).toEqual([MAX_RETRY_DELAY_MS])
+  })
+
+  it('fails without waiting when the provider asks to wait longer than the limit', async () => {
+    const { model, clock, run } = setup([
+      {
+        error: new KurokoError('model_unavailable', 'quota exhausted', {
+          retryAfterMs: MAX_RETRY_DELAY_MS + 1,
+        }),
+      },
+      { object: { answer: 'ok' } },
+    ])
+    await expect(run()).resolves.toEqual({
+      ok: false,
+      reason: 'model_unavailable',
+      detail: `quota exhausted\n(the provider asked to wait ${MAX_RETRY_DELAY_MS + 1} ms, longer than the ${MAX_RETRY_DELAY_MS} ms limit)`,
+      calls: 1,
+    })
+    expect(clock.sleeps).toEqual([])
+    expect(model.remaining).toBe(1)
   })
 
   it('passes the abort signal to the model and stops before the next call once aborted', async () => {

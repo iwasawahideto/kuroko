@@ -231,10 +231,11 @@ Spec Critic と `score()` は `judgeModel` を指定するとそのモデルで�
 
 `ModelPort.generateObject` は構造化出力だけを返します。失敗は次の `KurokoError` で伝えてください（コアがリトライを判断します）。
 
-- 一時的な失敗（レート制限・タイムアウト・5xx）: `KurokoError('model_unavailable')` — 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ。`Retry-After` などで待ち時間が分かれば `new KurokoError('model_unavailable', message, { retryAfterMs })` とすると、バックオフとの長い方だけ待つ
+- 一時的な失敗（レート制限・タイムアウト・5xx）: `KurokoError('model_unavailable')` — 指数バックオフ（1秒・2秒・4秒）で最大3回リトライ。`Retry-After` などで待ち時間が分かれば `new KurokoError('model_unavailable', message, { retryAfterMs })` とすると、バックオフとの長い方だけ待つ。待つ時間が 60 秒を超えるなら、待たずに run を `failed`（`model_unavailable`）にする
+- やり直しても通らない失敗（要求の誤り・認証のエラーなど）: `new KurokoError('model_unavailable', message, { retryable: false })` — やり直さずに run を `failed`（`model_unavailable`、`detail` は `message`）にする
 - 構造化出力がスキーマを満たさない: `KurokoError('invalid_model_output')`（`message` に問題点を書く）— 内容を添えて1回だけ再生成
 
-それ以外の例外はリトライせずにそのまま伝わります。戻り値の `object` はコア側でも Zod で検証します。
+それ以外の例外はリトライせずにそのまま伝わり、run は途中の状態のまま残ります。戻り値の `object` はコア側でも Zod で検証します。
 
 ## サブパス
 
@@ -249,7 +250,7 @@ const model = createAiSdkModel({ model: anthropic('claude-opus-5-5') })
 
 | シンボル | 説明 |
 |---|---|
-| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 7 系）の `generateText`（`output: Output.object({ schema })`）を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateText` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
+| `createAiSdkModel({ model, temperature?, maxOutputTokens?, providerOptions? })` | Vercel AI SDK（`ai` 7 系）の `generateText`（`output: Output.object({ schema })`）を `ModelPort` に適合させる。リトライはコアが行うため `maxRetries: 0` で呼び、AI SDK のエラーを上記の `KurokoError` に変換する（[ADR-0012](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0012-model-request-errors.md)）。`temperature` / `maxOutputTokens` を指定すると、コアがエージェントごとに渡す値より優先される。`providerOptions` はそのまま `generateText` に渡す（例: `{ anthropic: { thinking: { type: 'disabled' } } }`） |
 | `AiSdkModelOptions`, `AiSdkLanguageModel` | オプションの型。`model` は AI SDK 7 が受け付けるモデル（`specificationVersion` が `'v2'` / `'v3'` / `'v4'`）か、ゲートウェイのモデル ID 文字列 |
 
 `ai` は任意の peer 依存です。このサブパスを使う場合だけ `npm install ai` してください。

@@ -226,7 +226,9 @@ const generator =
       }
     }
     if (result.status === 'failed' && result.reason === 'model_unavailable') {
-      throw new Error(`model unavailable while generating the spec (run ${result.runId})`)
+      throw new Error(
+        `model unavailable while generating the spec (run ${result.runId}): ${result.detail ?? ''}`,
+      )
     }
     return { kind: 'none', reason: `run は ${status} で止まり、草案もない` }
   }

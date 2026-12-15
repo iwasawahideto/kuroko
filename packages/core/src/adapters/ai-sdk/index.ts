@@ -46,9 +46,17 @@ const describeInvalidOutput = (error: Error): string => {
     .join('\n')
 }
 
+const MAX_BODY_EXCERPT_LENGTH = 500
+const DURATION = /^\d{1,12}(?:\.\d{1,9})?s$/
+
 const isTransient = (error: unknown): error is Error =>
   error instanceof Error &&
   (('isRetryable' in error && error.isRetryable === true) || error.name === 'TimeoutError')
+
+type ApiError = Error & { statusCode: number }
+
+const isApiError = (error: unknown): error is ApiError =>
+  error instanceof Error && typeof (error as { statusCode?: unknown }).statusCode === 'number'
 
 const headerOf = (error: Error, name: string): string | undefined => {
   const headers = (error as { responseHeaders?: unknown }).responseHeaders
@@ -57,7 +65,17 @@ const headerOf = (error: Error, name: string): string | undefined => {
   return typeof entry?.[1] === 'string' ? entry[1] : undefined
 }
 
-const retryAfterMsOf = (error: Error): number | undefined => {
+const bodyOf = (error: Error): { text: string; json: unknown } | undefined => {
+  const text = (error as { responseBody?: unknown }).responseBody
+  if (typeof text !== 'string' || text.trim() === '') return undefined
+  try {
+    return { text, json: JSON.parse(text) }
+  } catch {
+    return { text, json: undefined }
+  }
+}
+
+const headerRetryAfterMsOf = (error: Error): number | undefined => {
   const ms = Number(headerOf(error, 'retry-after-ms'))
   if (Number.isFinite(ms) && ms >= 0) return ms
   const value = headerOf(error, 'retry-after')?.trim()
@@ -68,15 +86,45 @@ const retryAfterMsOf = (error: Error): number | undefined => {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now())
 }
 
+const bodyRetryDelayMsOf = (error: Error): number | undefined => {
+  const details = (bodyOf(error)?.json as { error?: { details?: unknown } } | null | undefined)
+    ?.error?.details
+  if (!Array.isArray(details)) return undefined
+  const delay = details
+    .map((detail) => (detail as { retryDelay?: unknown } | null)?.retryDelay)
+    .find((value): value is string => typeof value === 'string' && DURATION.test(value))
+  return delay === undefined ? undefined : Math.ceil(Number(delay.slice(0, -1)) * 1_000)
+}
+
+const describeApiError = (error: ApiError): string => {
+  const status = `HTTP ${error.statusCode}: ${error.message}`
+  const body = bodyOf(error)
+  if (!body) return status
+  const compact = body.json === undefined ? body.text.trim() : JSON.stringify(body.json)
+  const excerpt =
+    compact.length > MAX_BODY_EXCERPT_LENGTH
+      ? `${compact.slice(0, MAX_BODY_EXCERPT_LENGTH)}…`
+      : compact
+  return `${status}\n${excerpt}`
+}
+
 const toKurokoError = (error: unknown): unknown => {
   if (NoObjectGeneratedError.isInstance(error) || NoOutputGeneratedError.isInstance(error)) {
     return new KurokoError('invalid_model_output', describeInvalidOutput(error), { cause: error })
   }
   if (isTransient(error)) {
-    const retryAfterMs = retryAfterMsOf(error)
+    const retryAfterMs = headerRetryAfterMsOf(error) ?? bodyRetryDelayMsOf(error)
     return new KurokoError('model_unavailable', error.message, {
       cause: error,
       ...(retryAfterMs !== undefined && { retryAfterMs }),
+    })
+  }
+  if (isApiError(error)) {
+    if (error.statusCode < 400)
+      return new KurokoError('model_unavailable', error.message, { cause: error })
+    return new KurokoError('model_unavailable', describeApiError(error), {
+      cause: error,
+      retryable: false,
     })
   }
   return error

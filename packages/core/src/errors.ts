@@ -16,16 +16,19 @@ export class KurokoError extends Error {
   readonly code: KurokoErrorCode
   /** model_unavailable のとき、プロバイダが指定した再試行までの待ち時間。コアはバックオフとの長い方だけ待つ */
   declare readonly retryAfterMs?: number
+  /** model_unavailable のとき、false ならコアはやり直さずに失敗にする（要求の誤り・認証のエラーなど） */
+  declare readonly retryable?: boolean
 
   constructor(
     code: KurokoErrorCode,
     message: string,
-    options?: { cause?: unknown; retryAfterMs?: number },
+    options?: { cause?: unknown; retryAfterMs?: number; retryable?: boolean },
   ) {
     super(message, options?.cause === undefined ? undefined : { cause: options.cause })
     this.name = 'KurokoError'
     this.code = code
     if (options?.retryAfterMs !== undefined) this.retryAfterMs = options.retryAfterMs
+    if (options?.retryable !== undefined) this.retryable = options.retryable
   }
 }
 
