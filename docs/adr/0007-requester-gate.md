@@ -52,7 +52,7 @@ const Assumption = z.object({
 ```
 
 - 推す案は前提の `statement` に書き、その根拠のコードの事実を前提の `codeFindingIds` で指す。`proposal` には起票者への問い（`question`）、推す案の作る重さ（`effort`）、ほかの案（`alternatives`。1〜3件。案の文と作る重さ、根拠の事実）を持たせる
-- 「仮」の印は、既存の `source: 'inferred'`・`needsConfirmation: true` をそのまま使う。起票者が OK すると、既存の `approve` と同じく `stated_by_stakeholder`・`needsConfirmation: false` になる。`proposal` は経緯として残す
+- 「仮」の印は、既存の `source: 'inferred'`・`needsConfirmation: true` をそのまま使う（`proposal` があっても `source` が `inferred` でなければ推す案として扱わない）。起票者が OK すると、既存の `approve` と同じく `stated_by_stakeholder`・`needsConfirmation: false` になる。`proposal` は経緯として残す
 - こうすると、確定の不変条件（確認待ちの前提があれば確定しない）、`approve` での変換、`autoApprove` と期限切れの自動決定が `inferred` の確認を代わりにしないこと、SpecLint の `ASSUMPTION_UNMARKED` が、どれも手を入れずにそのまま効く
 - 推す案は**一番小さく作れる案**にする（条件や分岐を足さない・減らす案を、足す案より先に）。PM のプロンプトの規則で求める
 - 作る重さは、ビジネスの言葉で1行。根拠はコードの事実だけで、`alsoUsedAt`（同じ条件を使うほかの場所）があれば「ほかの画面にも効く」と書く。日数や人数は書かない（原文や事実にない単位付きの数値は `NUMBER_UNSOURCED` で落ちる）
@@ -64,7 +64,7 @@ const Assumption = z.object({
 `reviewGate`（§4.5 の表）の、方針の分岐（1）と blocking な未確定事項（2）の後、ほかの条件より先に判定する。次をすべて満たすときだけ、起票者への確認のゲートを開く。
 
 - run にコードの事実がある（`snapshot.codeFindings` が1件以上）
-- 推す案（仮）の前提（`proposal` を持ち `needsConfirmation: true`）が1〜3件（`REQUESTER_MAX_DECISIONS = 3`）
+- 推す案（仮）の前提（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true`）が1〜3件（`REQUESTER_MAX_DECISIONS = 3`）
 - 確認が要る前提がすべて推す案（ほかに確認の要る推測の前提がない）
 - 未解決の Critic の指摘がない
 - Intake の confidence が低くない（0.6 以上）
@@ -74,13 +74,15 @@ const Assumption = z.object({
 | `kind` | リスク語（課金・権限など。§4.5 と同じ検出）があれば `risk`、なければ `decision` |
 | `blocking` | `true` |
 | `title` | 起票者への確認（場面ごとの見え方と決めてほしいこと） |
-| `contextSummary` | 分かれ目の件数と、リスク語・範囲の語があればその理由。ID は書かない |
+| `contextSummary` | 分かれ目の件数と、リスク語・範囲の語・数値の目標値のない目標（件数だけ）があればその理由。ID は書かない |
+| `question` | 起票者の返事はどちらですか？（行の番号は場面ごとの見え方の並び順で、1 は最初の見え方）。行の番号の意味を、「行の番号で直す」の決定と一緒に PM へ渡すため |
 | 選択肢 | `approve`「推す案のまま OK」（推奨）/ `revise_rows`「行の番号で直す」 |
 | `evidence` | 今までどおり `traceability.factIds` |
 
-- 条件を満たさなければ、今までどおりのゲート（推す案の前提も、ほかの確認待ちの前提と同じく `decision` などの `approve` / `revise`）になる。起票者に聞く前に、エンジニアが片づけるべきもの（推測の前提、Critic の指摘、低い確からしさ）を残さないため
+- 条件を満たさなければ、今までどおりのゲート（`decision` などの `approve` / `revise`）になる。起票者に聞く前に、エンジニアが片づけるべきもの（推測の前提、Critic の指摘、低い確からしさ）を残さないため
+- ただし草案に推す案（`proposal` を持つ確認待ちの前提。`source` を問わない）があれば、そのゲートでは `approve` を推奨にしない（未解決の指摘か低い確からしさがあれば `revise`、なければ推奨なし）。`approve` を選ぶと推す案も起票者に聞かずに確定するため。`contextSummary` には操作者向けに「推す案（仮）の前提（ID）は起票者が決める。ほかの前提や指摘を片づけると起票者への確認に進む」を、`approve` の帰結には「推す案（仮）も起票者に聞かずに確定する」を出す
 - ゲートは選択肢の ID（`revise_rows`）で見分ける（`isRequesterGate(gate)`。方針の分岐を `branch:` の接頭辞で見分けるのと同じ）。`HumanGate` の契約は変えず、`audience` も足さない
-- `risk` になったゲートは、今までどおり自動では選ばない。`decision` でも、推す案の前提が `inferred` で確認待ちなので、`autoApprove` と期限切れの自動決定は選ばない（`approveNeedsHuman`）。起票者の返事は必ず人間が送る
+- 起票者への確認のゲートは、`kind` によらず自動では決めない。`autoApprove`（CLI の `--yes-recommended` も使う）と期限切れの自動決定（`withTimeout`）がゲートの種類（`isRequesterGate`）で除き、`checkGateQuality()` も自動の決定を持つ起票者への確認のゲートを実装の誤りとして落とす。推す案の前提が `inferred` で確認待ちであること（`approveNeedsHuman`）に頼らない。起票者の返事は必ず人間が送る
 
 ### 3. 起票者に送る文面（`formatRequesterConfirmation`）
 
@@ -104,7 +106,7 @@ ADR-0006 §10 では「行の ID（`SC-1`）で返してもらえる」として
 | 返事 | 決定 | 扱い |
 |---|---|---|
 | OK | `choose` の `approve` | 既存の `approve` と同じ。推す案を `stated_by_stakeholder` にして確定する。**1回の `resume()` で `completed`**。モデルは呼ばない |
-| 行の番号で直した（草案を直せる） | `edit` | 直した草案に残る推す案（仮）を `stated_by_stakeholder` にする（返事は全部の行を読んだうえでのものなので、直さなかった分かれ目は推す案で決まる）。記録は `spec_revised` の `confirmedAssumptionIds`。そのうえで、直した項目だけを Critic にかけ直す（5） |
+| 行の番号で直した（草案を直せる） | `edit` | ゲートを開いた草案で推す案（仮）だった前提のうち、直した草案でまだ確認待ちのものを `stated_by_stakeholder` にする（返事は全部の行を読んだうえでのものなので、直さなかった分かれ目は推す案で決まる）。`edit` で足した推測の前提は起票者に聞いていないので確認待ちのまま残し、Critic の後の停止条件で普通のゲートに回す。記録は `spec_revised` の `confirmedAssumptionIds`。そのうえで、直した項目だけを Critic にかけ直す（5） |
 | 行の番号で直した（直し方の文だけ） | `choose` の `revise_rows` ＋ `comment` | 既存の `revise` と同じ。直し方を PM に渡して改稿し、Critic にかけ直す |
 | そのほか | `answer` / `reject` | 今までどおり（`answer` は PM の改稿、`reject` は `cancelled`） |
 
@@ -113,9 +115,10 @@ ADR-0006 §10 では「行の ID（`SC-1`）で返してもらえる」として
 
 ### 5. 直した行だけを確かめる
 
-- 比べる元は、ゲートを開いた草案に同じ変換（推す案を `stated_by_stakeholder` にする）をしたもの。項目ごとに（ID のある項目は ID で、`testPlan` は `criterionId` で）中身を比べ、変わった項目の ID を集める。判定表の行や見え方が変われば、それを `decisionRowIds` で指す完了条件と見え方も足す
+- 比べる元は、ゲートを開いた草案に同じ変換（推す案を `stated_by_stakeholder` にする）をしたもの。項目ごとに（ID のある項目は ID で、`testPlan` は `criterionId` と並び順で）中身を比べ、変わった項目の ID を集める。判定表の行や見え方が変われば、それを `decisionRowIds` で指す完了条件と見え方も足す
+- ID のない項目（`title`・`problemStatement`・`affectedAreas`・`dependencies` など、リストの項目と、版・`traceability` のようにパイプラインが決めるものを除いた残り）が変わっていれば、範囲を絞らずに草案全体を Critic にかける。どの項目に効くかを ID で示せないため
 - Critic には `changed_items_` のデータ境界で ID の一覧を渡し、「起票者はこの項目だけを直し、ほかは確かめた。これらと、ほかの部分がこれらに合っているかだけを見る」と指示する。返った指摘は、`targetIds` が空か一覧と重なるものだけを残す（捨てた件数は `meta.outsideFocus` と `critique_recorded` の `outsideFocus`）。`stage_started`（Critic）に `focusIds` を残す
-- 何も変わっていなければ Critic を呼ばず、指摘のない Critique として停止条件に進む（確定するか、リスク語があれば下の `risk` のゲート）
+- 何も変わっていなければ Critic を呼ばず、指摘のない Critique として停止条件に進む（確定するか、リスク語があれば下の `risk` のゲート）。飛ばしたことは `stage_completed`（`{ stage: 'critic', round, outcome: 'skipped' }`）に残す
 - **SpecLint は草案全体を検査する**。判定表の網羅（`DECISION_COMBINATION_MISSING`）や AC と見え方の対応は表全体で決まり、直した行だけを見ても判定できないため。SpecLint は決定的で速く、範囲を絞る利点がない
 - Critic の指摘を受けて PM が改稿したら、次の周も同じ元と比べて範囲を決める（PM の直した項目も範囲に入る）
 
@@ -127,9 +130,10 @@ ADR-0006 §10 では「行の ID（`SC-1`）で返してもらえる」として
 
 ### 7. CLI
 
-- 対話のゲートで、起票者への確認のゲートなら、ゲートの説明のあとに「起票者に送る文面:」として `formatRequesterConfirmation` の出力を出す
+- 対話のゲートで、起票者への確認のゲートなら、ゲートの説明のあとに `formatRequesterConfirmation` の出力を、字下げせず前後に区切り線を入れて出す（区切り線の間をそのまま起票者に貼れる）。その下に、操作者向けに行の番号と見え方の ID の対応（`1 = SC-1、2 = SC-2`）を出す
 - 「行の番号で直す」を選ぶと、続けて「起票者が直した行と直し方」を聞き、`comment` に入れて送る（空なら選び直し）
 - 止まったとき（非対話・保留）も同じ文面を出し、直した草案を `{"type":"edit","patch":"<草案の JSON>"}` で送れば直した行だけを確かめることを添える
+- `--yes-recommended` でも、このゲートは自動では選ばない（2）
 - そのために `isRequesterGate` と `REVISE_ROWS_OPTION_ID` をコアのルートから公開する
 
 ### 8. eval
@@ -163,7 +167,7 @@ ADR-0006 §10 では「行の ID（`SC-1`）で返してもらえる」として
 
 悪い面・既知の限界:
 
-- 「行の番号で直す」を直し方の文だけで選ぶと、PM が草案全体を作り直し、Critic も全体を見る。直した草案に推す案が残れば、もう一度起票者への確認のゲートが開き、起票者との往復が2回になりうる（ゲートの予算 `maxHumanGates` で上限はある）。1往復で終えるには、ゲートの操作者が草案を直して `edit` で送る
+- 「行の番号で直す」を直し方の文だけで選ぶと、PM が草案全体を作り直し、Critic も全体を見る。直した草案に推す案が残れば、もう一度起票者への確認のゲートが開き、起票者との往復が2回になりうる（ゲートの予算 `maxHumanGates` で上限はある）。1往復で終えるには、ゲートの操作者が草案を直して `edit` で送る。直し方の文だけでも1往復で終える方法は、後続の Issue で扱う
 - `risk` の起票者への確認のゲートに `edit` を送ると、範囲を絞った Critic の後に、リスク語のために操作者向けの普通の `risk` のゲートがもう一度開く。起票者への往復は1回のままだが、ゲートの数は1つ増える
 - 文面のうちモデルが書いた部分（見え方・問い・案・作る重さ）にコードの言葉が混ざらないことは、プロンプトと Critic に頼る。機械で落とす検査（SpecLint のルール）は足していない。整形関数が足す文言だけをテストで固定している
 - 作る重さの正しさは、事実の ID の実在・単位付きの数値・Critic でしか確かめられない
