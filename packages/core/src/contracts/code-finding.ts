@@ -25,15 +25,14 @@ export const CodeFindingHistory = z.object({
 })
 export type CodeFindingHistory = z.infer<typeof CodeFindingHistory>
 
-export const CodeFindingLocation = z.object({
-  /** 'path:line' */
+export const CodeFindingUsage = z.object({
+  /** `path:line` など。範囲・シンボル名も可 */
   location: z.string().min(1),
-  /** その箇所の画面・機能 */
   area: z.string().min(1).optional(),
   /** その箇所も調べた分岐なら、その ID */
   findingId: z.string().optional(),
 })
-export type CodeFindingLocation = z.infer<typeof CodeFindingLocation>
+export type CodeFindingUsage = z.infer<typeof CodeFindingUsage>
 
 export const CodeFindingRelevance = z.enum(['relevant', 'context'])
 export type CodeFindingRelevance = z.infer<typeof CodeFindingRelevance>
@@ -45,7 +44,7 @@ export const CodeFindingBase = z.object({
   condition: z.string().min(1),
   /** 条件が取りうる値と、それぞれの今の結果 */
   values: z.array(CodeFindingValue).min(1),
-  /** 分岐の場所。'path:line' */
+  /** `path:line` など。範囲・シンボル名も可 */
   location: z.string().min(1),
   /** 条件に使う値の出どころ（API・テーブル・設定など） */
   valueSource: z.string().min(1).optional(),
@@ -54,8 +53,7 @@ export const CodeFindingBase = z.object({
   /** relevance が 'context' のときは必須 */
   contextReason: z.string().min(1).optional(),
   /** 同じ条件を使っている、ほかの画面・箇所 */
-  alsoUsedAt: z.array(CodeFindingLocation).default([]),
-  /** 条件が入った経緯 */
+  alsoUsedAt: z.array(CodeFindingUsage).default([]),
   history: CodeFindingHistory,
 })
 
