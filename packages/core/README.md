@@ -178,6 +178,7 @@ const result = await agent.resume({ runId, gateId: gate.id, decision })
 |---|---|
 | `{ type: 'choose', optionId: 'approve' }` | 推測の前提を「関係者が確認した」ものとして Spec を確定し、`completed` |
 | `{ type: 'choose', optionId }`（`revise`・方針の選択肢など） | 決定（選択肢の `label` と `comment`）を PM に渡して草案を作り直し、Critic にかけ直す。また止まれば `awaiting_human` |
+| `{ type: 'choose', optionId: REVISE_ROWS_OPTION_ID, comment }`（起票者への確認のゲート） | `comment` の行の番号で触れていない推す案（仮）を起票者の決定にしてから、PM に渡して草案を作り直す。決めた前提は作り直しで変えさせない。番号のない `comment` など、触れたかどうかを見分けられない推す案は決めない（[docs/adr/0010-revise-rows-confirm.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0010-revise-rows-confirm.md)） |
 | `{ type: 'answer', text }` | `missing_info` のゲートへの回答。草案がある段階なら PM に追加情報として渡して作り直す。Intake の段階（草案がまだない）なら原文に回答を足して Intake からやり直すため、**`feedback` に元のフィードバックを渡す**（原文は保存していないため。ハッシュが一致しなければ `invalid_input`） |
 | `{ type: 'edit', patch }` | 人間が草案を直接直す。`patch` は**草案全体の JSON**（`getRun()` の `specDraft` を書き換えて `JSON.stringify` したもの）。版を +1 して Critic にかける（Critic / PM に送る前に `redactor` を通す）。Spec として不正なら `invalid_human_decision`。起票者への確認のゲートでは、ゲートで聞いた推す案（仮）を起票者の決定にしたうえで（`edit` で足した推測の前提は確認待ちのまま）、直した項目と、それを指す完了条件・見え方だけを Critic に確かめさせる（ID のない項目を直していれば草案全体。何も直していなければ Critic を呼ばずに停止条件へ進む。リスク語があれば `risk` のゲートが開く。SpecLint は草案全体を検査する） |
 | `{ type: 'reject', reason }` | `cancelled` |
