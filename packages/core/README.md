@@ -123,7 +123,7 @@ refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceC
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
 | `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すとその場で記録して適用し（`resume()` と同じ）、`undefined` を返すと保留する。`ctx` は `runId`・`draft`（ゲートを開いた時点の草案の複製。Intake 段階のゲートにはない）・`signal` |
 | `TicketSearchPort`, `TicketSearchQuery` | 関連チケット（重複・関連）の検索。任意。`search({ triage, source, signal? })` は Intake の後・PM の前に1回だけ呼ばれ、原文は渡らない（Intake の要約と出典だけ）。返したチケットは検証して `Redactor` を通し、依頼そのもの（`source.id` と同じ ID）を除いて run の `tickets` に保存し、PM と Critic に渡す。投げた・不正な値を返したときは run を失敗させず、警告のログと `stage_completed`（`outcome: 'failed'`）を残して探さなかったものとして進む |
-| `CodeResearchPort`, `CodeResearchQuery` | 既存コードを調べる（ツールを持つエージェントなど）。任意。`research({ runId, triage, signal? })` は Intake の後・関連チケットの検索と PM の前に1回だけ呼ばれ、原文・`source`・`meta` は渡らない。`start()` に `codeFindings` を渡した run では呼ばない。返した事実（`CodeFindingInit[]`）は検証して `Redactor` を通し、run の `codeFindings` に保存する。`KurokoError('model_unavailable' \| 'invalid_model_output')` を投げるか不正な事実を返すと run は `failed`、それ以外の例外はそのまま伝わる。調べずに進めるなら `[]` を返す |
+| `CodeResearchPort`, `CodeResearchQuery` | 既存コードの調査（ツールを持つエージェントなど）。任意。`research({ runId, triage, signal? })` は Intake の後・関連チケットの検索と PM の前に1回だけ呼ばれ、原文・`source`・`meta` は渡らない。返した事実は検証して run の `codeFindings` に保存する。呼ばれる条件と失敗の扱いは下の「ReqPmAgent」 |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先（Issue 起票など）。`ctx` は `runId` / `source` / `inputHash?` で、原文と `meta` は入らない。**現在のコアは `ReqPmConfig.exporter` を受け付けてメソッドの有無を検査するだけで、自分からは呼ばない**。`completed` の後に利用側が `export()` を呼ぶ |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
@@ -151,7 +151,7 @@ try {
 
 | メソッド | 説明 |
 |---|---|
-| `start({ feedback, codeFindings?, signal? })` | Intake → PM（Spec 草案）→ SpecLint → Spec Critic（最大2周）→ 停止条件の判定 → 確定、の順に実行し、`completed` / `awaiting_human` / `failed` / `cancelled` のいずれかを返す。内部で人間を待ち続けることはない。`feedback` か `codeFindings` が不正なら `KurokoError('invalid_input')`。`codeFindings`（既存コードを調べた事実。ID は `K1`, `K2`, ...）を渡すと、`Redactor` を通して run に保存し、PM と Critic に渡す。Spec の受け入れ基準・禁止事項・前提・未確定事項・リスクは `codeFindingIds` でそれを根拠にでき、存在しない ID は `CODE_FINDING_UNKNOWN`（error）になる。渡さなければ従来と同じ動き（[docs/adr/0005-code-findings.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0005-code-findings.md)）。`signal` で中断すると中断理由を投げ、run は最後のチェックポイントのまま残る |
+| `start({ feedback, codeFindings?, signal? })` | Intake → PM（Spec 草案）→ SpecLint → Spec Critic（最大2周）→ 停止条件の判定 → 確定、の順に実行し、`completed` / `awaiting_human` / `failed` / `cancelled` のいずれかを返す。内部で人間を待ち続けることはない。`feedback` か `codeFindings` が不正なら `KurokoError('invalid_input')`。`codeFindings`（既存コードを調べた事実。ID は `K1`, `K2`, ...）を渡すと、`Redactor` を通して run に保存し、PM と Critic に渡す。Spec の受け入れ基準・禁止事項・前提・未確定事項・リスクは `codeFindingIds` でそれを根拠にでき、存在しない ID は `CODE_FINDING_UNKNOWN`（error）になる。渡さなければ従来と同じ動き（[docs/adr/0005-code-findings.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0005-code-findings.md)）。`codeFindings` を渡さず `codeResearch` を設定していれば、Intake の後にそれで調べる（下記）。`signal` で中断すると中断理由を投げ、run は最後のチェックポイントのまま残る |
 | `cancel({ runId, reason? })` | 終了していない run を `cancelled` にする。終了済みならその結果を返す |
 | `getRun(runId)` | 保存されている `RunSnapshot`（イベント列を含む）を返す |
 | `validate(spec)` | `validateSpec(spec)` と同じ |
@@ -166,6 +166,26 @@ try {
 `start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。Critic が出した、見え方は変わるがもっと小さく作れる案（`CritiqueFinding.alternative`）は、このゲートの文面に「ほかの案」として出ます（[docs/adr/0008-lighter-spec.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0008-lighter-spec.md)）。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
 
 `ticketSearch`（`TicketSearchPort`）を渡すと、Intake の後に関連チケットを探し、PM は重複（`duplicate`。依頼と同じことを求める元のチケット）と関連（`related`）を `Spec.relatedTickets` に理由つきで載せます。検索で見つからなかったチケットの ID は `TICKET_UNKNOWN`（error）です。渡さなければ従来と同じ動きです（[docs/adr/0009-intake-triage.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0009-intake-triage.md)）。
+
+`codeResearch`（`CodeResearchPort`）を渡すと、Intake が事実を抜き出した後、関連チケットの検索と PM の前に1回だけ `research({ runId, triage, signal? })` を呼び、返ったコードの事実を `start()` の `codeFindings` と同じく検証・`Redactor` を通して run に保存します。原文・`source`・`meta` は渡りません。`start()` に `codeFindings`（`[]` を含む）を渡した run では呼びません。`needs_input` のゲートに回答して Intake をやり直した run では、そのあとに呼びます（ポートを渡す前に保存した run も同じ）。Intake の後まで進んだ run を `resume()` しても呼びません。`KurokoError('model_unavailable' | 'invalid_model_output')` を投げるか不正な事実を返すと、コアはやり直さずに run を `failed`（同じ理由）にし、それ以外の例外はそのまま投げます。調べられなくても仕様を作りたいときは、ポートの中で例外を捕まえて `[]` を返します（事実のない run と同じプロンプトで進みます）。
+
+```ts
+const agent = createReqPmAgent({
+  model,
+  store,
+  codeResearch: {
+    async research(query) {
+      try {
+        return await researchWithAgent(query)
+      } catch {
+        return []
+      }
+    },
+  },
+})
+```
+
+詳しくは [docs/adr/0011-code-research-port.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0011-code-research-port.md) を参照してください。
 
 関連チケットかコードの事実がある run で、PM が最初の草案と一緒に「仕様を作らなくても片付く」と見立てたとき（`Resolution`。重複 `duplicate`・進行中のチケットで片付く `in_progress`・今のプロダクトのまま設定やヘルプで片付く `no_change_needed`）は、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`）を開きます。選択肢は「仕様を作らずに片付ける」（`resolve`）と「仕様を作って進める」（`proceed`）で、どちらも推奨にしないため、`autoApprove`・回答期限の自動決定・CLI の `--yes-recommended` では選びません。`resolve` を選ぶと run は `cancelled` になり、`RunResult` と `RunSnapshot` の `resolution` に理由が残ります（`reason` は `resolution.statement` で、人ではなく PM の書いた文です）。`proceed` を選ぶと同じ草案を Critic にかけ、いつもどおり進めます。見立てが根拠のチケットかコードの事実を1件も挙げていない（重複と進行中はチケットが要る）・存在しない ID を指す・理由が空白だけか200文字を超える・重複なのに草案の `relatedTickets` で重複としたチケットと一致しないときは、見立てだけを捨てて進めます。`onHumanGate` がないか、見立てのゲートを開くと後のゲートの余地がなくなるとき（`maxHumanGates` が 1 のときなど）は、聞かずに仕様を作って進めます。関連チケットが1件もない run では、PM は `relatedTickets` を書きません。
 

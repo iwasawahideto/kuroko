@@ -1,8 +1,8 @@
 # ADR-0005: 既存コードを調べた事実（CodeFinding）を受け取り、Spec の根拠にする
 
-- 状態: 採用（#40 で実装）
+- 状態: 採用（#40 で実装。第二段階のポートは #56 で実装し、[ADR-0011](0011-code-research-port.md) に記録）
 - 日付: 2026-12-15
-- 関連: [architecture.md §5.3](../architecture.md#53-spec), [architecture.md §5.3.2](../architecture.md#532-prd--design-doc--ai-spec-の責務), [architecture.md §6.1](../architecture.md#61-ファサード), [architecture.md §8](../architecture.md#8-speclint3境界の強制), [architecture.md §10.1](../architecture.md#101-何がどこへ送られるか), [ADR-0001](0001-framework-agnostic-core-with-di.md), [ADR-0003](0003-schema-version-compatibility.md), [ADR-0004](0004-prohibitions.md), [docs/code-research.md](../code-research.md), Issue [#40](https://github.com/iwasawahideto/kuroko/issues/40), [#41](https://github.com/iwasawahideto/kuroko/issues/41), [#42](https://github.com/iwasawahideto/kuroko/issues/42)
+- 関連: [architecture.md §5.3](../architecture.md#53-spec), [architecture.md §5.3.2](../architecture.md#532-prd--design-doc--ai-spec-の責務), [architecture.md §6.1](../architecture.md#61-ファサード), [architecture.md §8](../architecture.md#8-speclint3境界の強制), [architecture.md §10.1](../architecture.md#101-何がどこへ送られるか), [ADR-0001](0001-framework-agnostic-core-with-di.md), [ADR-0003](0003-schema-version-compatibility.md), [ADR-0004](0004-prohibitions.md), [ADR-0011](0011-code-research-port.md), [docs/code-research.md](../code-research.md), Issue [#40](https://github.com/iwasawahideto/kuroko/issues/40), [#41](https://github.com/iwasawahideto/kuroko/issues/41), [#42](https://github.com/iwasawahideto/kuroko/issues/42)
 
 ## 文脈
 
@@ -61,14 +61,15 @@ const CodeFindings = z.array(CodeFinding) // ID の一意性と alsoUsedAt.findi
 - **参照を許す枠**: PM へのルール（§4）で「変えない動き」は AC、依頼との矛盾は未確定事項か推測の前提に送るので、AC・前提・未確定事項に加え、禁止事項（コードの事実から「〜を変えない」と書く）とリスクに持たせた。`constraints` / `outOfScope` は `factIds` も持たないのでそろえた
 - **存在しない参照は error**: SpecLint に `CODE_FINDING_UNKNOWN`（error）を足した。照合先は `specLint` の `codeFindings` オプション（run の事実）、なければ Spec 自身の `traceability.codeFindingIds`。PM の検証では `AC_NO_TRACE` と同じく再生成を1回促し、直らなければ `invalid_model_output`。人間の編集（`edit`）で存在しない K を書けば `invalid_human_decision`。確定時（`assertCanFinalize`）には、参照が run の事実にあること・`traceability` と一致することも確かめる
 
-### 3. 第一段階は `start()` の入力で受け取る。ポートは後続の Issue（[#56](https://github.com/iwasawahideto/kuroko/issues/56)）で足す
+### 3. 第一段階は `start()` の入力で受け取る。ポートは第二段階（[#56](https://github.com/iwasawahideto/kuroko/issues/56)）で足した
 
 ```ts
 interface StartInput { feedback: FeedbackInputInit; codeFindings?: CodeFindingInit[]; signal?: AbortSignal }
 ```
 
 - **`start({ codeFindings })`**: 人か、ツールを持つ別のエージェントが先に調べた結果を渡す。CLI の `--code-findings <file|->` もこれを使う。不正なら run を作る前に `KurokoError('invalid_input')`。`run_started` の payload は、渡したときだけ件数（`codeFindings`）を持つ
-- **ポート（コアが調べる側を呼ぶ口）は今回は入れない**: Issue #40 のコメントで「まず `start()` の `codeFindings`、ポートはあと」と段階を分けることに合意した。ポートを足すときは、同じ `CodeFinding` の契約と `RunSnapshot.codeFindings` をそのまま使い回し、呼ぶ時機（`missing_info` のゲートの後か）・渡すもの（原文を渡さず `triage` だけか）・失敗の扱い（`RunFailureReason` を足さずに済むか）をその Issue で決める
+- **ポート（コアが調べる側を呼ぶ口）は第一段階では入れなかった**: Issue #40 のコメントで「まず `start()` の `codeFindings`、ポートはあと」と段階を分けることに合意した
+- **第二段階の `CodeResearchPort`**（`ReqPmConfig.codeResearch`）: 同じ `CodeFinding` の契約と `RunSnapshot.codeFindings` をそのまま使い回す。Intake が `triaged` になった後、関連チケットの検索と PM の前に1回だけ、`runId`・`triage`・`signal` を渡して呼ぶ（原文は渡さない）。`start()` に `codeFindings`（`[]` を含む）を渡した run では呼ばない。調べ損ねたら、`RunFailureReason` を足さずに run を `failed`（`model_unavailable` / `invalid_model_output`）にする。呼ぶ時機・順番・失敗の扱い・アップグレード前の run の `resume()` は [ADR-0011](0011-code-research-port.md)
 - **採点にも同じ事実を渡せる**: `agent.score(spec, input?, { codeFindings? })` と `scoreSpec` の `codeFindings`。CLI は、確定した run の採点では run に保存した事実を渡し、`kuroko score --code-findings <file|->` でも渡せる
 
 ### 4. PM と Critic への指示
