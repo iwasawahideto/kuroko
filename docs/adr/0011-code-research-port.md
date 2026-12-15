@@ -27,7 +27,7 @@ interface CodeResearchPort { research(query: CodeResearchQuery): Promise<CodeFin
 
 - `ReqPmConfig.codeResearch` で渡す。渡さなければ呼ばず、今までと同じ動き
 - 戻り値は `start()` の `codeFindings` と同じ `CodeFindingInit[]`。契約（`CodeFinding`）と保存先（`RunSnapshot.codeFindings`）は ADR-0005 のまま使い回す
-- 渡すのは `runId`・`triage`・`signal` だけ。原文・`source`・`meta` は渡さない（`SpecExporter` と同じ考え方）。`triage` は Redactor を通した原文から Intake が抜き出した事実（引用を含む）で、調べる範囲を決めるのに足りる。`runId` は、調べる側のログ・作業場所・キャッシュを run に結びつけるのに使う。`source` は `TicketSearchPort` には渡す（依頼そのもののチケットを除くため）が、コードを調べるのには使わない
+- 渡すのは `runId`・`triage`（複製。書き換えても run には影響しない）・`signal` だけ。原文・`source`・`meta` は渡さない（`SpecExporter` と同じ考え方）。`triage` は Redactor を通した原文から Intake が抜き出した事実（引用を含む）で、調べる範囲を決めるのに足りる。`runId` は、調べる側のログ・作業場所・キャッシュを run に結びつけるのに使う。`source` は `TicketSearchPort` には渡す（依頼そのもののチケットを除くため）が、コードを調べるのには使わない
 
 ### 2. 呼ぶ時機と、呼ばない条件
 
@@ -48,7 +48,7 @@ interface CodeResearchPort { research(query: CodeResearchQuery): Promise<CodeFin
 |---|---|
 | `KurokoError('model_unavailable')` を投げた | `failed`（`model_unavailable`）。`detail` は `code research failed: <message>` |
 | `KurokoError('invalid_model_output')` を投げた | `failed`（`invalid_model_output`）。`detail` は同上 |
-| 返した値が `CodeFindings` として不正（ID の重複・`alsoUsedAt.findingId` の参照先がないなどを含む） | `failed`（`invalid_model_output`）。`detail` に Zod の issue |
+| 返した値が、`Redactor` を通した後の形で `CodeFindings` として不正（ID の重複・`alsoUsedAt.findingId` の参照先がない・伏せ字で必須の文字列が空になったなどを含む） | `failed`（`invalid_model_output`）。`detail` に Zod の issue |
 | それ以外の例外（ほかの `code` の `KurokoError` を含む） | そのまま投げる。run は `drafting` のまま残る（`ModelPort` の認証エラーなどと同じ） |
 | 中断（`signal`） | 中断理由を投げる。run は `drafting` のまま残る |
 
@@ -62,7 +62,7 @@ interface CodeResearchPort { research(query: CodeResearchQuery): Promise<CodeFin
 
 ### 5. 検証と保存
 
-`start()` の `codeFindings` と同じ扱いにする。`CodeFindings` で検証し、`Redactor` を通して（ID は伏せない）`RunSnapshot.codeFindings` に保存し、PM と Critic に渡す。件数は `stage_completed` の `codeFindings` に残す。`run_started` の `codeFindings`（件数）は、`start()` に渡したときだけ持つ。
+`start()` の `codeFindings` と同じ扱いにする。`Redactor` を通してから（ID は伏せない）`CodeFindings` で1回だけ検証し、`RunSnapshot.codeFindings` に保存し、PM と Critic に渡す。件数は `stage_completed` の `codeFindings` に残す。`run_started` の `codeFindings`（件数）は、`start()` に渡したときだけ持つ。
 
 ### 6. アップグレード前の run と `resume()`
 

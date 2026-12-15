@@ -167,7 +167,7 @@ try {
 
 `ticketSearch`（`TicketSearchPort`）を渡すと、Intake の後に関連チケットを探し、PM は重複（`duplicate`。依頼と同じことを求める元のチケット）と関連（`related`）を `Spec.relatedTickets` に理由つきで載せます。検索で見つからなかったチケットの ID は `TICKET_UNKNOWN`（error）です。渡さなければ従来と同じ動きです（[docs/adr/0009-intake-triage.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0009-intake-triage.md)）。
 
-`codeResearch`（`CodeResearchPort`）を渡すと、Intake が事実を抜き出した後、関連チケットの検索と PM の前に1回だけ `research({ runId, triage, signal? })` を呼び、返ったコードの事実を `start()` の `codeFindings` と同じく検証・`Redactor` を通して run に保存します。原文・`source`・`meta` は渡りません。`start()` に `codeFindings`（`[]` を含む）を渡した run では呼びません。`needs_input` のゲートに回答して Intake をやり直した run では、そのあとに呼びます（ポートを渡す前に保存した run も同じ）。Intake の後まで進んだ run を `resume()` しても呼びません。`KurokoError('model_unavailable' | 'invalid_model_output')` を投げるか不正な事実を返すと、コアはやり直さずに run を `failed`（同じ理由）にし、それ以外の例外はそのまま投げます。調べられなくても仕様を作りたいときは、ポートの中で例外を捕まえて `[]` を返します（事実のない run と同じプロンプトで進みます）。
+`codeResearch`（`CodeResearchPort`）を渡すと、Intake の後・関連チケットの検索と PM の前に1回だけ `research({ runId, triage, signal? })` を呼び、返ったコードの事実を `start()` の `codeFindings` と同じく run に保存します（`start()` に `codeFindings` を渡した run では呼びません）。調べられなくても仕様を作りたいときは、ポートの中で例外を捕まえて `[]` を返します（事実のない run と同じプロンプトで進みます）。
 
 ```ts
 const agent = createReqPmAgent({
@@ -178,6 +178,7 @@ const agent = createReqPmAgent({
       try {
         return await researchWithAgent(query)
       } catch {
+        if (query.signal?.aborted) throw query.signal.reason
         return []
       }
     },
@@ -185,7 +186,7 @@ const agent = createReqPmAgent({
 })
 ```
 
-詳しくは [docs/adr/0011-code-research-port.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0011-code-research-port.md) を参照してください。
+呼ばれる条件・失敗の扱い・`resume()` での呼ばれ方は [docs/adr/0011-code-research-port.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0011-code-research-port.md) を参照してください。
 
 関連チケットかコードの事実がある run で、PM が最初の草案と一緒に「仕様を作らなくても片付く」と見立てたとき（`Resolution`。重複 `duplicate`・進行中のチケットで片付く `in_progress`・今のプロダクトのまま設定やヘルプで片付く `no_change_needed`）は、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`）を開きます。選択肢は「仕様を作らずに片付ける」（`resolve`）と「仕様を作って進める」（`proceed`）で、どちらも推奨にしないため、`autoApprove`・回答期限の自動決定・CLI の `--yes-recommended` では選びません。`resolve` を選ぶと run は `cancelled` になり、`RunResult` と `RunSnapshot` の `resolution` に理由が残ります（`reason` は `resolution.statement` で、人ではなく PM の書いた文です）。`proceed` を選ぶと同じ草案を Critic にかけ、いつもどおり進めます。見立てが根拠のチケットかコードの事実を1件も挙げていない（重複と進行中はチケットが要る）・存在しない ID を指す・理由が空白だけか200文字を超える・重複なのに草案の `relatedTickets` で重複としたチケットと一致しないときは、見立てだけを捨てて進めます。`onHumanGate` がないか、見立てのゲートを開くと後のゲートの余地がなくなるとき（`maxHumanGates` が 1 のときなど）は、聞かずに仕様を作って進めます。関連チケットが1件もない run では、PM は `relatedTickets` を書きません。
 

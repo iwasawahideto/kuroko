@@ -69,7 +69,7 @@ interface StartInput { feedback: FeedbackInputInit; codeFindings?: CodeFindingIn
 
 - **`start({ codeFindings })`**: 人か、ツールを持つ別のエージェントが先に調べた結果を渡す。CLI の `--code-findings <file|->` もこれを使う。不正なら run を作る前に `KurokoError('invalid_input')`。`run_started` の payload は、渡したときだけ件数（`codeFindings`）を持つ
 - **ポート（コアが調べる側を呼ぶ口）は第一段階では入れなかった**: Issue #40 のコメントで「まず `start()` の `codeFindings`、ポートはあと」と段階を分けることに合意した
-- **第二段階の `CodeResearchPort`**（`ReqPmConfig.codeResearch`）: 同じ `CodeFinding` の契約と `RunSnapshot.codeFindings` をそのまま使い回す。Intake が `triaged` になった後、関連チケットの検索と PM の前に1回だけ、`runId`・`triage`・`signal` を渡して呼ぶ（原文は渡さない）。`start()` に `codeFindings`（`[]` を含む）を渡した run では呼ばない。調べ損ねたら、`RunFailureReason` を足さずに run を `failed`（`model_unavailable` / `invalid_model_output`）にする。呼ぶ時機・順番・失敗の扱い・アップグレード前の run の `resume()` は [ADR-0011](0011-code-research-port.md)
+- **第二段階**: 調べる側をコアから呼ぶ `CodeResearchPort` は [ADR-0011](0011-code-research-port.md)
 - **採点にも同じ事実を渡せる**: `agent.score(spec, input?, { codeFindings? })` と `scoreSpec` の `codeFindings`。CLI は、確定した run の採点では run に保存した事実を渡し、`kuroko score --code-findings <file|->` でも渡せる
 
 ### 4. PM と Critic への指示

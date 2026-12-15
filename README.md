@@ -203,7 +203,7 @@ if (run.status === 'awaiting_human') {
 
 `onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
 
-コアはコードを読まない。既存コードを調べた事実（`CodeFinding`。分岐の条件・値ごとの今の結果・場所・経緯）は、`start({ feedback, codeFindings })` で渡す（調べるのはエンジニアか、ツールを持つ別のエージェント）。PM は今の動きをその事実からだけ書き、依頼と食い違う点を未確定事項にする（[ADR-0005](docs/adr/0005-code-findings.md)、調べ方は [docs/code-research.md](docs/code-research.md)）。ツールを持つエージェントを任意のポート（`CodeResearchPort`）として渡すと、コアが Intake の後・PM の前に1回だけ呼んで事実を埋める（原文は渡さない）。調べ損ねたら run は `failed` になる。調べられなくても進めたいときは、ポートが `[]` を返す（[ADR-0011](docs/adr/0011-code-research-port.md)）。
+コアはコードを読まない。既存コードを調べた事実（`CodeFinding`。分岐の条件・値ごとの今の結果・場所・経緯）は、`start({ feedback, codeFindings })` で渡す（調べるのはエンジニアか、ツールを持つ別のエージェント）。PM は今の動きをその事実からだけ書き、依頼と食い違う点を未確定事項にする（[ADR-0005](docs/adr/0005-code-findings.md)、調べ方は [docs/code-research.md](docs/code-research.md)）。ツールを持つエージェントを任意のポート（`CodeResearchPort`）として渡すと、コアが Intake の後・PM の前に1回だけ呼んで事実を埋める（[ADR-0011](docs/adr/0011-code-research-port.md)）。
 
 コードの事実を渡した run では、PM は判定表（事実の値の組み合わせごとに「今 → 変更後」。変えない行も「変えない」と残す）と、そこから作る場面ごとの見え方（誰が・どの場面で・今・変更後。起票者の言葉で）も書く。前提で効かなくなる組み合わせは、前提条件と理由を付けて1行に畳める。SpecLint は、組み合わせの抜け・変更後の空き・根拠のない畳み込み・AC と見え方の漏れを error にする。`formatSpecMarkdown` は見え方の表を先頭に、判定表を付録として最後に出す（[ADR-0006](docs/adr/0006-decision-table.md)）。
 
