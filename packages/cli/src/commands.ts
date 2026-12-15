@@ -14,8 +14,8 @@ import {
   type SpecIssue,
   Spec as SpecSchema,
   validateSpec,
-} from '@kuroko/core'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
+} from '@wasao/kuroko'
+import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
 import type { CommandValues, OutputFormat } from './args'
 import {
   createGateHandler,

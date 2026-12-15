@@ -1,6 +1,6 @@
-import { createReqPmAgent, Spec, validateSpec } from '@kuroko/core'
-import { inMemoryStore } from '@kuroko/core/adapters/memory'
-import { createFakeModel } from '@kuroko/core/testing'
+import { createReqPmAgent, Spec, validateSpec } from '@wasao/kuroko'
+import { inMemoryStore } from '@wasao/kuroko/adapters/memory'
+import { createFakeModel } from '@wasao/kuroko/testing'
 import { describe, expect, it } from 'vitest'
 import { createStdoutExporter } from '../src'
 

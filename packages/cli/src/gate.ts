@@ -8,8 +8,8 @@ import {
   isRequesterGate,
   REVISE_ROWS_OPTION_ID,
   type RunSnapshot,
-} from '@kuroko/core'
-import { autoApprove } from '@kuroko/core/testing'
+} from '@wasao/kuroko'
+import { autoApprove } from '@wasao/kuroko/testing'
 import { CliError, type Io } from './io'
 import type { Ui } from './output'
 

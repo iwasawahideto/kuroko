@@ -10,12 +10,18 @@ module.exports = {
       comment: 'packages/core must not import other workspaces (cli, adapters).',
       severity: 'error',
       from: { path: '^packages/core/' },
-      to: { path: ['^packages/(?!core/)', '(^|/)node_modules/@kuroko/', '^@kuroko/'] },
+      to: {
+        path: [
+          '^packages/(?!core/)',
+          '(^|/)node_modules/@wasao/kuroko(-|/)',
+          '^@wasao/kuroko(-|/|$)',
+        ],
+      },
     },
     {
       name: 'consumer-no-core-relative-path',
       comment:
-        'cli and adapters must import @kuroko/core by package name, not by a path into packages/core.',
+        'cli and adapters must import @wasao/kuroko by package name, not by a path into packages/core.',
       severity: 'error',
       from: { path: '^packages/(cli|adapters)/' },
       to: { path: '^packages/core/' },
@@ -23,14 +29,14 @@ module.exports = {
     {
       name: 'consumer-only-core-exports',
       comment:
-        'cli and adapters may only import the subpaths listed in the exports of @kuroko/core.',
+        'cli and adapters may only import the subpaths listed in the exports of @wasao/kuroko.',
       severity: 'error',
       from: { path: '^packages/(cli|adapters)/' },
       to: {
-        path: ['^@kuroko/core/', '(^|/)node_modules/@kuroko/core/'],
+        path: ['^@wasao/kuroko/', '(^|/)node_modules/@wasao/kuroko/'],
         pathNot: [
-          `^@kuroko/core/(${corePublicSubpaths.join('|')})$`,
-          '(^|/)node_modules/@kuroko/core/(dist/|package\\.json$)',
+          `^@wasao/kuroko/(${corePublicSubpaths.join('|')})$`,
+          '(^|/)node_modules/@wasao/kuroko/(dist/|package\\.json$)',
         ],
       },
     },

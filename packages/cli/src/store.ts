@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { KurokoError, type RunListFilter, type RunSnapshot, type RunStore } from '@kuroko/core'
+import { KurokoError, type RunListFilter, type RunSnapshot, type RunStore } from '@wasao/kuroko'
 import { CliError } from './io'
 
 const LOCK_RETRY_MS = 20

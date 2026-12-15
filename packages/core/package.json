@@ -1,5 +1,5 @@
 {
-  "name": "@kuroko/core",
+  "name": "@wasao/kuroko",
   "version": "0.1.0",
   "description": "Turns customer feedback into executable, agent-ready specs: Intake/Triage → PM spec with boundaries → human gate → rubric-based evals",
   "keywords": [

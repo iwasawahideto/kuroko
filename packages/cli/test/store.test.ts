@@ -10,7 +10,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createRunSnapshot, describeRunStoreContract } from '@kuroko/core/testing'
+import { createRunSnapshot, describeRunStoreContract } from '@wasao/kuroko/testing'
 import { afterAll, describe, expect, it } from 'vitest'
 import { fileRunStore } from '../src/store'
 

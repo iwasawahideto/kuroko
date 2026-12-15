@@ -1,6 +1,6 @@
 ---
-'@kuroko/core': minor
-'@kuroko/cli': minor
+'@wasao/kuroko': minor
+'@wasao/kuroko-cli': minor
 ---
 
 既存コードを調べた事実（コードの事実。`CodeFinding`）を受け取り、Spec の根拠にできるようにした（ADR-0005）。コードの事実は1件が1つの分岐で、条件・値ごとの今の結果・場所（`path:line` など）・値の出どころ・同じ条件を使うほかの箇所（`alsoUsedAt`）・経緯（`history.intent` は引用元つき、見つからなければ `null` = 意図不明）を持つ。ID は `K1`, `K2`, ...。依頼と関係しないと判断した分岐は `relevance: 'context'` と理由（`contextReason`。必須）を付けて渡す。

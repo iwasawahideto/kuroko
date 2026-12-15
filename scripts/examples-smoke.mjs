@@ -43,7 +43,9 @@ function run(command, args, { cwd, env, input, allowFailure = false } = {}) {
 }
 
 function findTarball(dir, prefix) {
-  const name = readdirSync(dir).find((file) => file.startsWith(prefix) && file.endsWith('.tgz'))
+  const name = readdirSync(dir).find(
+    (file) => file.startsWith(prefix) && /^\d+\.\d+\.\d+.*\.tgz$/.test(file.slice(prefix.length)),
+  )
   if (!name) throw new Error(`no ${prefix}*.tgz in ${dir}`)
   return join(dir, name)
 }
@@ -57,7 +59,7 @@ function tarballVersion(path) {
 function checkKurokoRanges(name, pkg, versions) {
   for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
     for (const [dependency, spec] of Object.entries(pkg[field] ?? {})) {
-      if (!dependency.startsWith('@kuroko/')) continue
+      if (!dependency.startsWith('@wasao/kuroko')) continue
       assert.ok(versions[dependency], `examples/${name}: no tarball for ${dependency}`)
       assert.equal(
         spec,
@@ -152,8 +154,8 @@ try {
     )
   }
   const tarballs = {
-    '@kuroko/core': findTarball(tarballDir, 'kuroko-core-'),
-    '@kuroko/cli': findTarball(tarballDir, 'kuroko-cli-'),
+    '@wasao/kuroko': findTarball(tarballDir, 'wasao-kuroko-'),
+    '@wasao/kuroko-cli': findTarball(tarballDir, 'wasao-kuroko-cli-'),
   }
 
   const versions = Object.fromEntries(
@@ -178,19 +180,21 @@ try {
       filter: (source) => !/[\\/](node_modules|out)$/.test(source),
     })
     const kuroko = Object.keys({ ...pkg.dependencies })
-      .filter((dependency) => dependency.startsWith('@kuroko/'))
+      .filter((dependency) => dependency.startsWith('@wasao/kuroko'))
       .map((dependency) => {
         assert.ok(tarballs[dependency], `no tarball for ${dependency}`)
         return dependency
       })
-    const install = new Set(['@kuroko/core', ...kuroko].map((dependency) => tarballs[dependency]))
+    const install = new Set(['@wasao/kuroko', ...kuroko].map((dependency) => tarballs[dependency]))
     run('npm', ['install', '--no-audit', '--no-fund', '--no-package-lock', ...install], {
       cwd,
       env: { npm_config_allow_file: 'root' },
     })
     process.stdout.write(
-      run('npm', ['ls', '@kuroko/core', '@kuroko/cli', 'ai', 'zod'], { cwd, allowFailure: true })
-        .stdout,
+      run('npm', ['ls', '@wasao/kuroko', '@wasao/kuroko-cli', 'ai', 'zod'], {
+        cwd,
+        allowFailure: true,
+      }).stdout,
     )
     checks[name](cwd)
   }

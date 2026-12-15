@@ -1,5 +1,5 @@
-import type { ModelPort } from '@kuroko/core'
-import { createFakeModel, type FakeModelResponse } from '@kuroko/core/testing'
+import type { ModelPort } from '@wasao/kuroko'
+import { createFakeModel, type FakeModelResponse } from '@wasao/kuroko/testing'
 import { readJson } from './input'
 import { CliError, type Io } from './io'
 
@@ -40,9 +40,9 @@ async function fakeModel(path: string, io: Io): Promise<ModelPort> {
 }
 
 async function aiSdkModel(provider: string, modelId: string): Promise<ModelPort> {
-  let adapter: typeof import('@kuroko/core/adapters/ai-sdk')
+  let adapter: typeof import('@wasao/kuroko/adapters/ai-sdk')
   try {
-    adapter = await import('@kuroko/core/adapters/ai-sdk')
+    adapter = await import('@wasao/kuroko/adapters/ai-sdk')
   } catch (error) {
     if (isModuleNotFound(error, 'ai')) {
       throw new CliError(

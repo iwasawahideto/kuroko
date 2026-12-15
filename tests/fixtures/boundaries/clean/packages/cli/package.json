@@ -1,1 +1,1 @@
-{ "name": "@kuroko/cli", "private": true, "type": "module", "bin": { "kuroko": "./dist/index.js" } }
+{ "name": "@wasao/kuroko-cli", "private": true, "type": "module", "bin": { "kuroko": "./dist/index.js" } }

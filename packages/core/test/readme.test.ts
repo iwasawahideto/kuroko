@@ -10,7 +10,7 @@ const entryPoints = Object.keys(packageJson.exports)
   .filter((key) => key !== './package.json')
   .map((key) => key.replace(/^\.\/?/, ''))
   .map((subpath) => ({
-    specifier: subpath ? `@kuroko/core/${subpath}` : '@kuroko/core',
+    specifier: subpath ? `@wasao/kuroko/${subpath}` : '@wasao/kuroko',
     file: fileURLToPath(new URL(`../src/${subpath ? `${subpath}/` : ''}index.ts`, import.meta.url)),
   }))
 
@@ -37,7 +37,7 @@ const indexOfHeading = (heading: string, from = 0): number => {
 }
 
 const sectionOf = (specifier: string): string => {
-  if (specifier === '@kuroko/core') {
+  if (specifier === '@wasao/kuroko') {
     return readme.slice(indexOfHeading('\n## 公開 API'), indexOfHeading('\n## サブパス'))
   }
   const start = indexOfHeading(`\n### \`${specifier}\``)

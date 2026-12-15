@@ -4,7 +4,7 @@ import {
   type Spec,
   type SpecExportContext,
   type SpecExporter,
-} from '@kuroko/core'
+} from '@wasao/kuroko'
 
 export interface StdoutExporterOptions {
   format?: 'markdown' | 'json'

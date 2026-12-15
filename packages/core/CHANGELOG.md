@@ -1,4 +1,4 @@
-# @kuroko/core
+# @wasao/kuroko
 
 ## 0.1.0
 

@@ -36,10 +36,10 @@ describe('import boundaries (dependency-cruiser)', () => {
     expect(status).not.toBe(0)
     for (const violation of [
       'core-imports-no-other-workspace: packages/core/src/index.ts → packages/cli/src/index.ts',
-      'core-imports-no-other-workspace: packages/core/src/index.ts → @kuroko/cli',
+      'core-imports-no-other-workspace: packages/core/src/index.ts → @wasao/kuroko-cli',
       'consumer-no-core-relative-path: packages/cli/src/index.ts → packages/core/src/index.ts',
-      'consumer-only-core-exports: packages/cli/src/index.ts → @kuroko/core/src/index',
-      'consumer-only-core-exports: packages/cli/src/index.ts → @kuroko/core/dist/index.js',
+      'consumer-only-core-exports: packages/cli/src/index.ts → @wasao/kuroko/src/index',
+      'consumer-only-core-exports: packages/cli/src/index.ts → @wasao/kuroko/dist/index.js',
     ]) {
       expect(output).toContain(violation)
     }

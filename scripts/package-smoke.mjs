@@ -23,7 +23,7 @@ const coreExports = JSON.parse(
 const specifiers = Object.keys(coreExports)
   .filter((key) => key !== './package.json')
   .map((key) => key.replace(/^\.\/?/, ''))
-  .map((subpath) => (subpath ? `@kuroko/core/${subpath}` : '@kuroko/core'))
+  .map((subpath) => (subpath ? `@wasao/kuroko/${subpath}` : '@wasao/kuroko'))
 const allowedInTarball = /^(dist\/.+|README\.md|LICENSE|CHANGELOG\.md|package\.json)$/
 const forbiddenInTarball = /(^|\/)(src|test|tests|docs)(\/|$)|(^|\/)\.env/
 const installScripts = [
@@ -75,7 +75,9 @@ function packTarballs(destination) {
 }
 
 function findTarball(dir, prefix) {
-  const name = readdirSync(dir).find((file) => file.startsWith(prefix) && file.endsWith('.tgz'))
+  const name = readdirSync(dir).find(
+    (file) => file.startsWith(prefix) && /^\d+\.\d+\.\d+.*\.tgz$/.test(file.slice(prefix.length)),
+  )
   if (!name) throw new Error(`no ${prefix}*.tgz in ${dir}`)
   return join(dir, name)
 }
@@ -123,12 +125,12 @@ function typescriptVersion() {
 
 const agentConfig = (load) => `{
   model: { async generateObject() { return { object: {}, modelId: 'smoke' } } },
-  store: (${load('@kuroko/core/adapters/memory')}).inMemoryStore(),
+  store: (${load('@wasao/kuroko/adapters/memory')}).inMemoryStore(),
 }`
 
 const runtimeCheck = (load) => `
 const isInvalidInput = (error) => error instanceof Error && error.code === 'invalid_input'
-const core = ${load('@kuroko/core')}
+const core = ${load('@wasao/kuroko')}
 assert.equal(typeof core.KurokoError, 'function')
 const agent = core.createReqPmAgent(${agentConfig(load)})
 const result = await agent.start({ feedback: { source: { kind: 'chat' }, text: 'smoke' } })
@@ -139,17 +141,17 @@ await assert.rejects(
   async () => agent.resume({ runId: result.runId, gateId: 'g', decision: { type: 'reject', reason: 'r' } }),
   isInvalidInput,
 )
-assert.equal(${load('@kuroko/core/package.json')}.name, '@kuroko/core')
+assert.equal(${load('@wasao/kuroko/package.json')}.name, '@wasao/kuroko')
 const names = {}
 for (const specifier of ${JSON.stringify(specifiers)}) {
   names[specifier] = Object.keys(${load('specifier')}).sort()
   assert.ok(names[specifier].length > 0, \`\${specifier} has no exports\`)
 }
-const evalNames = names['@kuroko/core/eval']
+const evalNames = names['@wasao/kuroko/eval']
 for (const name of ['scoreSpec', 'checkSpec', 'runDataset', 'parseGoldenDataset', 'defaultRubric']) {
-  assert.ok(evalNames.includes(name), \`@kuroko/core/eval must export \${name}\`)
+  assert.ok(evalNames.includes(name), \`@wasao/kuroko/eval must export \${name}\`)
 }
-assert.ok(!evalNames.includes('defineRubric'), 'defineRubric must be exported only from @kuroko/core')
+assert.ok(!evalNames.includes('defineRubric'), 'defineRubric must be exported only from @wasao/kuroko')
 process.stdout.write(JSON.stringify(names))
 `
 
@@ -179,10 +181,10 @@ ${bindings.map((binding) => `  ExpectFalse<IsAny<typeof ${binding}>>,`).join('\n
 `
 
 const esmTypes = `
-import { createReqPmAgent, type ReqPmAgent, type ReqPmConfig } from '@kuroko/core'
+import { createReqPmAgent, type ReqPmAgent, type ReqPmConfig } from '@wasao/kuroko'
 ${specifiers.map((specifier, i) => `import * as entry${i} from '${specifier}'`).join('\n')}
 // @ts-expect-error deep imports outside of exports must not resolve
-import * as deepImport from '@kuroko/core/dist/index.js'
+import * as deepImport from '@wasao/kuroko/dist/index.js'
 
 export { deepImport }
 export const factory: (config: ReqPmConfig) => ReqPmAgent = createReqPmAgent
@@ -222,8 +224,8 @@ try {
     mkdirSync(tarballDir)
     packTarballs(tarballDir)
   }
-  const coreTarball = findTarball(tarballDir, 'kuroko-core-')
-  const cliTarball = findTarball(tarballDir, 'kuroko-cli-')
+  const coreTarball = findTarball(tarballDir, 'wasao-kuroko-')
+  const cliTarball = findTarball(tarballDir, 'wasao-kuroko-cli-')
 
   step(`tarball contents: ${coreTarball}`)
   checkTarballContents(coreTarball)
@@ -256,7 +258,7 @@ try {
     { cwd: project, env: { npm_config_allow_file: 'root' } },
   )
   process.stdout.write(
-    run('npm', ['ls', '--all', '@kuroko/core', 'zod', 'ai'], { cwd: project }).stdout,
+    run('npm', ['ls', '--all', '@wasao/kuroko', 'zod', 'ai'], { cwd: project }).stdout,
   )
 
   step('runtime: ESM import and CJS require')
@@ -287,7 +289,7 @@ try {
   }
 
   step('cli: node dist/index.js --help and bin "kuroko"')
-  const cliDir = join(project, 'node_modules/@kuroko/cli')
+  const cliDir = join(project, 'node_modules/@wasao/kuroko-cli')
   const cliPackage = JSON.parse(readFileSync(join(cliDir, 'package.json'), 'utf8'))
   assert.deepEqual(cliPackage.bin, { kuroko: './dist/index.js' })
   const help = run(process.execPath, ['dist/index.js', '--help'], { cwd: cliDir })

@@ -9,7 +9,7 @@ import {
   statSync,
 } from 'node:fs'
 import { join } from 'node:path'
-import { formatSpecMarkdown, validateSpec } from '@kuroko/core'
+import { formatSpecMarkdown, validateSpec } from '@wasao/kuroko'
 import { describe, expect, it } from 'vitest'
 import {
   completes,

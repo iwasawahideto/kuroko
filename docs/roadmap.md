@@ -32,10 +32,10 @@ flowchart LR
 | Phase | Issue | 状態 |
 |---|---|---|
 | 0 | #1 モノレポ基盤 / #2 公開契約と DI ポート | 完了（PR #10 / #11） |
-| 0・3 | #9 ライセンス・セキュリティ・サプライチェーン | リポジトリ内の作業は済み（`LICENSE`・`SECURITY.md`・Dependabot・CodeQL・gitleaks・dependency-review・`repository` などのメタデータ・同梱物と install スクリプトの CI 検査・攻撃ケースの Golden Dataset・送信先の表）。Redactor の既定適用（3 経路への既定での適用）は後続の Issue で扱う。残りは所有者の作業（GitHub の Private vulnerability reporting / Secret scanning / Push protection の有効化、npm の Organization と Trusted Publisher。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)） |
+| 0・3 | #9 ライセンス・セキュリティ・サプライチェーン | リポジトリ内の作業は済み（`LICENSE`・`SECURITY.md`・Dependabot・CodeQL・gitleaks・dependency-review・`repository` などのメタデータ・同梱物と install スクリプトの CI 検査・攻撃ケースの Golden Dataset・送信先の表）。Redactor の既定適用（3 経路への既定での適用）は後続の Issue で扱う。残りは所有者の作業（GitHub の Private vulnerability reporting / Secret scanning / Push protection の有効化、npm 上のパッケージの作成と Trusted Publisher の登録。[release.md §1](release.md#1-前提所有者の作業済むまで-publish-できない)） |
 | 1 | #3 Intake / Triage / #4 PM と Spec Critic | 完了（PR #12 / #13）。ただし完了条件の「実際の顧客要望 10 件」は、実データでは未確認（合成データとフェイクモデルで確認） |
 | 2 | #5 Human Gate / #6 Eval / #7 CLI | 完了（PR #15 / #14 / #16）。holdout の実モデル採点と `baseline.json` は未作成 |
-| 3 | #8 配布整備 | 進行中（examples・リリースのワークフローと手順書・CHANGELOG・アダプタ追加ガイド。npm への公開は `@kuroko` スコープの取得待ち） |
+| 3 | #8 配布整備 | 進行中（examples・リリースのワークフローと手順書・CHANGELOG・アダプタ追加ガイド。npm への公開は npm 上のパッケージの作成と Trusted Publisher の登録待ち） |
 
 **Phase 0 の契約確定がすべての前提**。`contracts/` の Zod スキーマと `ports/` の型が変わると、以降の Issue の完了条件も変わる。Phase 0 のレビューは特に丁寧に行う。
 
@@ -59,12 +59,12 @@ flowchart LR
 
 1. リポジトリ直下で `npm ci && npm run build && npm run test && npm run typecheck` が通る。`packages/core` と `packages/cli` が workspaces でリンクされている（`npm ls -ws` で確認）
 2. `npm pack --workspace=packages/core` した tarball を**リポジトリ外の新規プロジェクト**に入れ、次が通る
-   - ESM: `import { createReqPmAgent } from '@kuroko/core'` が型付きで解決し、`createReqPmAgent({ model, store })` の `start()` が `not_implemented` で reject する（Phase 0 時点の条件。`start()` は Phase 1 で実装済みで、現在の `package-smoke` は `start()` が不正なモデル出力で `failed` になることを確かめる）
-   - CJS: `require('@kuroko/core')` が同じシンボルを返す
-   - サブパス: `@kuroko/core/adapters/memory` と `/eval` が解決する
+   - ESM: `import { createReqPmAgent } from '@wasao/kuroko'` が型付きで解決し、`createReqPmAgent({ model, store })` の `start()` が `not_implemented` で reject する（Phase 0 時点の条件。`start()` は Phase 1 で実装済みで、現在の `package-smoke` は `start()` が不正なモデル出力で `failed` になることを確かめる）
+   - CJS: `require('@wasao/kuroko')` が同じシンボルを返す
+   - サブパス: `@wasao/kuroko/adapters/memory` と `/eval` が解決する
 3. `npm pack --workspace=packages/cli` の tarball で、`node dist/index.js --help` が動く（中身は「未実装」でよい）。`bin` 名 `kuroko` が入っている
 4. `exports` に載っている全パスが `node16` と `bundler` の両方の `moduleResolution` で解決する（型解決のスモークテスト）
-5. **境界検査**が CI で動く: `packages/core` が他パッケージを import していない／`packages/cli` が `@kuroko/core` の `exports` 外（`/dist/*`, `/src/*`）を import していない／コアに `bin` がない
+5. **境界検査**が CI で動く: `packages/core` が他パッケージを import していない／`packages/cli` が `@wasao/kuroko` の `exports` 外（`/dist/*`, `/src/*`）を import していない／コアに `bin` がない
 6. `contracts/` の全スキーマに「正常系1件・異常系1件」の単体テストがある（境界値: AC 0件、outOfScope 0件、traceability 欠落）
 7. `specLint` の error ルールが表（[architecture.md §8](architecture.md#8-speclint3境界の強制)）どおりに実装され、テストがある
 8. `package.json` の `peerDependencies` が実機で検証されている（`zod@4` / `ai@5` 系を実際に入れて確認、範囲を確定）
@@ -82,7 +82,7 @@ flowchart LR
 
 | リスク | 兆候 | 対応 |
 |---|---|---|
-| npm workspaces のリンクが効かない | `npm ls -ws` で cli の依存が `missing` | `"@kuroko/core": "^<コアの現在のバージョン>"` とルート `workspaces` の指定を確認。`packages/adapters/*` の glob が空でも壊れないこと |
+| npm workspaces のリンクが効かない | `npm ls -ws` で cli の依存が `missing` | `"@wasao/kuroko": "^<コアの現在のバージョン>"` とルート `workspaces` の指定を確認。`packages/adapters/*` の glob が空でも壊れないこと |
 | `ai` のバージョン差で `generateObject` の型が合わない | アダプタの型エラー | Phase 0 で対応範囲を確定。合わなければ最小の `ModelPort` 実装を先に作り、アダプタは Phase 1 へ |
 | d.ts が CJS 側で解決しない | `require` 側だけ any になる | `types` 条件の順序と `main`/`types` の併記を smoke で固定 |
 | workspaces のビルド順が崩れる | cli のビルドが core より先に走る | `packages` の並びを core, cli に固定し、cli の build は core の dist を参照する形にする（`prepublishOnly` でも順序を明示） |
@@ -111,7 +111,7 @@ flowchart LR
 4. **引用一致**: `facts[].evidence.quote` が原文の部分文字列であることが自動検証され、不一致は `unknowns` に回る
 5. Spec Critic が high 指摘を出した場合、2周目で解消するか、解消できなければゲート行きになる（無限ループしない）
 6. 「解決策を顧客が指定した」ケースで、その手段が要件として無条件に採用されない（`requestedSolutions` に残り、採否理由が `priorityRules` か `outOfScope` に現れる）
-7. 単体テスト: フェイクモデル（`@kuroko/core/testing`）で決定的に回る。実モデルは統合テスト（`npm run test:integration`、任意）に分離
+7. 単体テスト: フェイクモデル（`@wasao/kuroko/testing`）で決定的に回る。実モデルは統合テスト（`npm run test:integration`、任意）に分離
 8. `packages/core` の公開 API に、Phase 2 のゲートを受け取れる形（`RunResult` の `awaiting_human`）が既に存在し、仮の `autoApprove` ハンドラで通る
 
 ### やらないこと
@@ -215,7 +215,7 @@ flowchart LR
 |---|---|---|
 | サンプルがリポジトリ内のソースを参照してしまい「入れるだけ」で動かない | `file:..` 依存 | tarball を一時ディレクトリに入れて動かす CI を先に作る |
 | core と cli のバージョンがずれる | cli だけ新しい | changesets の fixed グループで固定。リリース手順書に順序を明記 |
-| npm 公開の判断が下りない | — | 判断は「公開する」で確定（2026-12-13）。`@kuroko` スコープが取れるまでは tarball（GitHub Release に添付）で配る |
+| npm 公開の判断が下りない | — | 判断は「公開する」で確定（2026-12-13）。npm に公開するまでは tarball（GitHub Release に添付）で配る |
 
 ---
 

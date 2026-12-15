@@ -1,4 +1,4 @@
 import { run } from '../../cli/src/index'
-import '@kuroko/cli'
+import '@wasao/kuroko-cli'
 
 export { run }

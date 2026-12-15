@@ -1,20 +1,20 @@
 # packages/adapters — 拡張アダプターの置き場
 
-コア（`@kuroko/core`）の**公開ポートを実装するだけ**で足せる外部連携を、1サービス1パッケージで置きます。コア本体はここを import しません。アダプタを足すときにコアを変更する必要はありません（参照実装 [`stdout/`](stdout/) で確認済み）。
+コア（`@wasao/kuroko`）の**公開ポートを実装するだけ**で足せる外部連携を、1サービス1パッケージで置きます。コア本体はここを import しません。アダプタを足すときにコアを変更する必要はありません（参照実装 [`stdout/`](stdout/) で確認済み）。
 
 ```
 packages/adapters/
-├── stdout/             → @kuroko/adapter-stdout       （参照実装。SpecExporter を標準出力に。非公開）
-├── slack/              → @kuroko/adapter-slack        （予定: 人間ゲートを Slack で）
-├── github/             → @kuroko/adapter-github       （予定: Spec を Issue に起票）
-└── store-redis/        → @kuroko/adapter-store-redis  （予定: RunStore の永続化）
+├── stdout/             → @wasao/kuroko-adapter-stdout       （参照実装。SpecExporter を標準出力に。非公開）
+├── slack/              → @wasao/kuroko-adapter-slack        （予定: 人間ゲートを Slack で）
+├── github/             → @wasao/kuroko-adapter-github       （予定: Spec を Issue に起票）
+└── store-redis/        → @wasao/kuroko-adapter-store-redis  （予定: RunStore の永続化）
 ```
 
 ## コアに入れるか、ここに置くか
 
 | 条件 | 置き場所 |
 |---|---|
-| テスト・ローカル実行に必要で、外部 SDK も認証も要らない（memory, ai-sdk） | コア同梱（`@kuroko/core/adapters/*`） |
+| テスト・ローカル実行に必要で、外部 SDK も認証も要らない（memory, ai-sdk） | コア同梱（`@wasao/kuroko/adapters/*`） |
 | 外部サービスの SDK・認証・ネットワークが要る（Slack, GitHub, Redis, Postgres） | `packages/adapters/*` |
 | 特定ベンダーのモデル API に強く依存する | `packages/adapters/*` |
 
@@ -22,7 +22,7 @@ packages/adapters/
 
 ## 実装できるポート
 
-すべて `@kuroko/core` のルートから型として import できます。
+すべて `@wasao/kuroko` のルートから型として import できます。
 
 | ポート | 形 | 渡し方 | コアが呼ぶタイミング |
 |---|---|---|---|
@@ -46,20 +46,20 @@ if (run.status === 'completed') {
 }
 ```
 
-各ポートの契約（失敗の伝え方・楽観的ロック・冪等など）は `@kuroko/core` の README と [docs/architecture.md §6.2](../../docs/architecture.md#62-ポート定義) にあります。`RunStore` を実装するなら契約テストを通してください（下の「テストの方針」）。
+各ポートの契約（失敗の伝え方・楽観的ロック・冪等など）は `@wasao/kuroko` の README と [docs/architecture.md §6.2](../../docs/architecture.md#62-ポート定義) にあります。`RunStore` を実装するなら契約テストを通してください（下の「テストの方針」）。
 
 ## 追加手順
 
 [`stdout/`](stdout/) をコピーして始めるのが早道です。
 
 1. `packages/adapters/<name>/` を作り、`package.json` を用意する
-   - 名前: `@kuroko/adapter-<name>`
-   - `peerDependencies` に `@kuroko/core` と、使う外部 SDK を入れる。コアの範囲は `"^<コアの現在のバージョン>"`（ワークスペースにリンクされる。`"*"` は公開時に任意のコアを受け入れてしまうため使わない）
+   - 名前: `@wasao/kuroko-adapter-<name>`
+   - `peerDependencies` に `@wasao/kuroko` と、使う外部 SDK を入れる。コアの範囲は `"^<コアの現在のバージョン>"`（ワークスペースにリンクされる。`"*"` は公開時に任意のコアを受け入れてしまうため使わない）
    - `dependencies` は最小限
    - `exports` は ESM / CJS それぞれに `types` → `default`（コアと同じ形式。[package.md §3](../../docs/package.md#3-corekurokocore)）。ビルドは `tsup`（`format: ['esm', 'cjs']`, `dts: true`）
    - まだ公開しないものは `"private": true` にする
 2. コアの**公開ポート**（上の表）を実装する
-   - import してよいのは `@kuroko/core` の `exports` に載ったパス（`@kuroko/core`・`/adapters/ai-sdk`・`/adapters/memory`・`/eval`・`/testing`）だけ。`packages/core/src/**` や `@kuroko/core/dist/**` は `npm run boundaries`（dependency-cruiser）が拒否する
+   - import してよいのは `@wasao/kuroko` の `exports` に載ったパス（`@wasao/kuroko`・`/adapters/ai-sdk`・`/adapters/memory`・`/eval`・`/testing`）だけ。`packages/core/src/**` や `@wasao/kuroko/dist/**` は `npm run boundaries`（dependency-cruiser）が拒否する
    - コアに足りないものがあれば、アダプタ側で回避せず Issue を立てて相談する（コアの変更は ADR が要る）
 3. テストを書く（下の「テストの方針」）
 4. README を書く（設定例・必要な環境変数・権限・失敗時の挙動）
@@ -70,9 +70,9 @@ if (run.status === 'completed') {
 
 - 外部サービスはモックし、アダプタの変換ロジック（Spec → Issue 本文、ゲート → Slack のメッセージ、ボタンの値 → `HumanDecisionInit` など）を検証する
 - 認証情報がなくても走る単体テストを必須にする。実サービスを叩く統合テストは別のスクリプトに分け、CI の既定では回さない
-- パイプラインと繋いだ確認は、`@kuroko/core/testing` の `createFakeModel()` と `@kuroko/core/adapters/memory` の `inMemoryStore()` で run を進めて行う（`stdout/test/stdout-exporter.test.ts` が例）
+- パイプラインと繋いだ確認は、`@wasao/kuroko/testing` の `createFakeModel()` と `@wasao/kuroko/adapters/memory` の `inMemoryStore()` で run を進めて行う（`stdout/test/stdout-exporter.test.ts` が例）
 - コアの内部（`src`）は import しない。テストも利用者と同じ公開 API だけを使う
-- `RunStore` を実装したら、`@kuroko/core/testing` の契約テストを通す。使い方は [`@kuroko/core` の README「RunStore の契約テスト」](../core/README.md#runstore-の契約テスト)。`createStore` はテストごとに呼ばれるので、実サービスを使う場合は毎回キーの接頭辞（Redis）やスキーマ（Postgres）を分け、前のテストのデータを持ち越さない
+- `RunStore` を実装したら、`@wasao/kuroko/testing` の契約テストを通す。使い方は [`@wasao/kuroko` の README「RunStore の契約テスト」](../core/README.md#runstore-の契約テスト)。`createStore` はテストごとに呼ばれるので、実サービスを使う場合は毎回キーの接頭辞（Redis）やスキーマ（Postgres）を分け、前のテストのデータを持ち越さない
 
 ## 守ること
 
@@ -85,7 +85,7 @@ if (run.status === 'completed') {
 
 いずれも実装はまだです。作るときは上の追加手順に沿って、次のポートを実装します。
 
-### `@kuroko/adapter-slack`（人間ゲートを Slack で）
+### `@wasao/kuroko-adapter-slack`（人間ゲートを Slack で）
 
 - 実装するポート: `HumanGateHandler`
 - 流れ: ハンドラはゲートを Slack に投稿して `undefined`（保留）を返し、run は `awaiting_human` で止まる。人間がボタンを押したら、Slack のイベントを受けたサーバが `agent.resume({ runId, gateId, decision })` を呼ぶ（ハンドラの中で人間を待ち続けない）
@@ -95,7 +95,7 @@ if (run.status === 'completed') {
 - 再開に永続化する `RunStore` が要る（`store-redis` などと組み合わせる）
 - 必要な権限: `chat:write`、Interactivity の Request URL。署名（signing secret）を検証してから `resume()` を呼ぶ
 
-### `@kuroko/adapter-github`（Spec を Issue に起票）
+### `@wasao/kuroko-adapter-github`（Spec を Issue に起票）
 
 - 実装するポート: `SpecExporter`
 - 本文は `formatSpecMarkdown(spec)` を使い、`provenance`（runId・モデル・プロンプト版）を添える。原文は載せない
@@ -103,9 +103,9 @@ if (run.status === 'completed') {
 - 呼ぶのは利用側（`completed` の後、人間が確定を承認してから）
 - 必要な権限: 対象リポジトリの Issues への書き込み（fine-grained token か GitHub App）
 
-### `@kuroko/adapter-store-redis` / `@kuroko/adapter-store-postgres`（RunStore の永続化）
+### `@wasao/kuroko-adapter-store-redis` / `@wasao/kuroko-adapter-store-postgres`（RunStore の永続化）
 
 - 実装するポート: `RunStore`
 - `save` の版の比較と置き換え、`appendEvent` の `seq` の検査を不可分にする（Redis なら Lua / `WATCH`、Postgres なら行ロックか `UPDATE ... WHERE version = $expected`）
 - `save` は `snapshot.events` を無視し、イベント列は `appendEvent` の結果を正とする
-- 契約テスト（`@kuroko/core/testing` の `describeRunStoreContract()`。上の「テストの方針」）を通す
+- 契約テスト（`@wasao/kuroko/testing` の `describeRunStoreContract()`。上の「テストの方針」）を通す
