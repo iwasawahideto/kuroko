@@ -76,7 +76,7 @@ describe('reviewGate', () => {
           consequences: '推測の前提（A1）を関係者が確認したものとして確定する',
           recommended: true,
         },
-        expect.objectContaining({ id: 'revise', recommended: false }),
+        expect.objectContaining({ id: 'revise', recommended: false, input: 'optional' }),
       ],
     })
   })
@@ -633,6 +633,7 @@ describe('reviewGate: the requester gate', () => {
           consequences:
             '直した草案を送ると、直した行だけをもう一度確かめ、ほかは推す案で決まる。直し方を添えて選ぶと、草案を作り直してもう一度確かめる',
           recommended: false,
+          input: 'required',
         },
       ],
       evidence: ['F1', 'F2'],

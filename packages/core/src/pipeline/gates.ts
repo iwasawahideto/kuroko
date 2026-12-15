@@ -505,6 +505,7 @@ const approveRevise = (
     label: m.revise,
     consequences: revise.consequences,
     recommended: recommend === 'revise',
+    input: 'optional',
   },
 ]
 
@@ -646,6 +647,7 @@ export const reviewGate = ({
           label: m.requesterRevise,
           consequences: m.requesterReviseConsequences,
           recommended: false,
+          input: 'required',
         },
       ],
       evidence,

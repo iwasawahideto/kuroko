@@ -11,6 +11,8 @@ export const HumanGateOption = z.object({
   consequences: z.string(),
   /** 推奨なら true。ゲート内で最大1件 */
   recommended: z.boolean(),
+  /** 選ぶときに添える comment の要否。'required' なら comment のない choose は invalid_human_decision。未指定なら入力欄は要らない */
+  input: z.enum(['required', 'optional']).optional(),
 })
 export type HumanGateOption = z.infer<typeof HumanGateOption>
 
