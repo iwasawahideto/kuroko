@@ -100,22 +100,25 @@ if (run.status === 'awaiting_human') {
 | Spec Critic | `CritiqueReport`, `CritiqueFinding` |
 | 人間ゲート | `HumanGate`, `HumanGateKind`, `HumanGateOption`, `HumanDecision`, `DecisionRecord` |
 | 評価 | `Rubric`, `RubricDimension`, `RubricAnchor`, `RubricAnchorScore`, `EvalScore`, `DimensionScore`, `DeterministicChecks` |
+| コードの事実 | `CodeFinding`, `CodeFindings`, `CodeFindingValue`, `CodeFindingIntent`, `CodeFindingHistory`, `CodeFindingLocation`, `CodeFindingRelevance` |
 | 実行 | `RunResult`, `RunSnapshot`, `RunStatus`, `RunEvent`, `RunEventType`, `RunFailureReason`, `RunFailure`, `RunAttempts` |
 
-refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceCriterionBase` / `AssumptionBase` / `HumanGateBase` / `RubricBase` / `RubricDimensionBase` / `RunSnapshotBase`）も公開しています。Zod 4 は refine 済みのスキーマに `.omit()` を掛けられないため、`omit` / `pick` / `partial` で派生させるときは Base から作ってください。
+refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceCriterionBase` / `AssumptionBase` / `CodeFindingBase` / `HumanGateBase` / `RubricBase` / `RubricDimensionBase` / `RunSnapshotBase`）も公開しています。Zod 4 は refine 済みのスキーマに `.omit()` を掛けられないため、`omit` / `pick` / `partial` で派生させるときは Base から作ってください。
 
-`schemaVersion` を省略できる入力用の型として `FeedbackInputInit` / `HumanDecisionInit` / `RubricInit`（`z.input<...>`）も公開しています。
+`schemaVersion` を省略できる入力用の型として `FeedbackInputInit` / `HumanDecisionInit` / `RubricInit`（`z.input<...>`）も公開しています。既定値のある項目（`relevance` / `alsoUsedAt`）を省略できるコードの事実の入力型は `CodeFindingInit` です。
 
 ### 型（DI ポートほか）
 
 | シンボル | 説明 |
 |---|---|
 | `ReqPmConfig` / `ReqPmAgent` | `createReqPmAgent` の設定とエージェント |
+| `StartInput` | `start()` の入力（`feedback` / `codeFindings?` / `signal?`） |
 | `ResumeInput` | `resume()` の入力（`runId` / `gateId` / `decision` / `feedback?` / `signal?`） |
 | `GateTimeoutConfig` | `ReqPmConfig.gateTimeout` の型（`afterMs` / `defaultOnTimeout?: 'recommended'`） |
 | `ModelPort`, `GenerateObjectArgs`, `GenerateObjectResult` | モデル（構造化出力のみ） |
 | `RunStore`, `RunListFilter` | run の保存（楽観的ロック） |
 | `HumanGateHandler`, `HumanGateContext` | 人間ゲートのハンドラ。決定（`HumanDecisionInit`）を返すとその場で記録して適用し（`resume()` と同じ）、`undefined` を返すと保留する。`ctx` は `runId`・`draft`（ゲートを開いた時点の草案の複製。Intake 段階のゲートにはない）・`signal` |
+| `CodeResearchPort`, `CodeResearchContext` | 既存コードを調べてコードの事実（`CodeFindingInit[]`）を返す（`ReqPmConfig.codeResearch`。任意）。`start()` に `codeFindings` がないときだけ、Intake が要約を作った後・PM の前に1 run 1回呼ぶ。`ctx` は `runId` / `triage` / `signal?` で、原文と `meta` は入らない。返した事実は検証と `Redactor` を通してから run に保存する。`KurokoError('model_unavailable' \| 'invalid_model_output')` を投げると run は `failed`、それ以外の例外はそのまま投げる |
 | `SpecExporter`, `SpecExportContext` | 確定した Spec の出力先（Issue 起票など）。`ctx` は `runId` / `source` / `inputHash?` で、原文と `meta` は入らない。**現在のコアは `ReqPmConfig.exporter` を受け付けてメソッドの有無を検査するだけで、自分からは呼ばない**。`completed` の後に利用側が `export()` を呼ぶ |
 | `Logger`, `LogFields`, `Clock`, `IdGenerator`, `Redactor` | 観測・時刻（`Clock.sleep(ms, signal?)` はリトライ待機。任意）・ID・PII 除去 |
 | `SpecIssue`, `SpecIssueCode`, `SpecIssueSeverity`, `SpecLintRuleId`, `SpecLintOptions`, `ValidateSpecOptions`, `SpecValidationResult` | SpecLint の入出力 |
@@ -143,7 +146,7 @@ try {
 
 | メソッド | 説明 |
 |---|---|
-| `start({ feedback, signal? })` | Intake → PM（Spec 草案）→ SpecLint → Spec Critic（最大2周）→ 停止条件の判定 → 確定、の順に実行し、`completed` / `awaiting_human` / `failed` / `cancelled` のいずれかを返す。内部で人間を待ち続けることはない。`feedback` が不正なら `KurokoError('invalid_input')`。`signal` で中断すると中断理由を投げ、run は最後のチェックポイントのまま残る |
+| `start({ feedback, codeFindings?, signal? })` | Intake →（コードの事実の調査）→ PM（Spec 草案）→ SpecLint → Spec Critic（最大2周）→ 停止条件の判定 → 確定、の順に実行し、`completed` / `awaiting_human` / `failed` / `cancelled` のいずれかを返す。内部で人間を待ち続けることはない。`feedback` か `codeFindings` が不正なら `KurokoError('invalid_input')`。`codeFindings`（既存コードを調べた事実。ID は `K1`, `K2`, ...）を渡すと、`Redactor` を通して run に保存し、PM と Critic に渡す。Spec の受け入れ基準・禁止事項・前提・未確定事項・リスクは `codeFindingIds` でそれを根拠にでき、存在しない ID は `CODE_FINDING_UNKNOWN`（error）になる。渡さなければ従来と同じ動き（[docs/adr/0005-code-findings.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0005-code-findings.md)）。`signal` で中断すると中断理由を投げ、run は最後のチェックポイントのまま残る |
 | `cancel({ runId, reason? })` | 終了していない run を `cancelled` にする。終了済みならその結果を返す |
 | `getRun(runId)` | 保存されている `RunSnapshot`（イベント列を含む）を返す |
 | `validate(spec)` | `validateSpec(spec)` と同じ |
@@ -255,7 +258,7 @@ const result = await runDataset({ records, model: judgeModel, generate: async (r
 | `formatEvalReport(result, gate, options?)` | Markdown レポート（全体・軸別・失敗した Spec と理由・前回との差分（ケース単位の表と、転落したケースの理由を含む）・各バージョン）。repeats が 2 以上なら `pass@k` / `pass^k`・`passRate`・不安定なケースも出す |
 | `createEvalBaseline(result)` / `EvalBaseline` | 回帰ゲートの基準の作成とスキーマ。holdout のケースごとの結果（`cases`: `{ id, split: 'holdout', status: 'scored' \| 'no_spec' \| 'error', passed, weightedScore?, passRate? }`。ID は一意。`no_spec` / `error` は `passed: false`）と、repeats が 2 以上なら `repeats` を持つ。どれも任意で、ない baseline も読める（`schemaVersion` は `'1'` のまま） |
 | `GoldenRecord` | Golden Dataset の1行のスキーマ（Zod） |
-| `ScoreSpecOptions` | `scoreSpec` の第3引数（`model` 必須。`rubric` / `idealSpec` / `triage` / `glossary` / `expectations` / `redactor` / `logger` / `clock` / `abortSignal`） |
+| `ScoreSpecOptions` | `scoreSpec` の第3引数（`model` 必須。`rubric` / `idealSpec` / `triage` / `codeFindings` / `glossary` / `expectations` / `redactor` / `logger` / `clock` / `abortSignal`）。`codeFindings` を渡すと `CODE_FINDING_UNKNOWN` の照合と採点に使う |
 | `CheckSpecOptions`, `DeterministicReport`, `EvalIssue`, `EvalIssueCode` | `checkSpec` の入出力。`EvalIssue` は `SpecIssue` と同じ形で、`code` に `TRACEABILITY_INCOMPLETE` / `QUOTE_MISMATCH` / `CLAIM_FORBIDDEN` / `EXPECTED_*_MISSING` を足したもの |
 | `GoldenRecordInit`, `GoldenExpectationsInit` | Golden Dataset の1行と `expectations` の入力型（`z.input`。省略できる配列は省略可） |
 | `GoldenSource`, `GoldenParseResult`, `GoldenParseError` | `parseGoldenDataset` の入力（`{ name, text, split? }`）と出力（`{ records, errors }`。エラーはファイル名と1始まりの行番号つき） |
