@@ -11,7 +11,7 @@ import { untouchedProvisionalIds } from '../../src/pipeline/decisions'
 import type { FakeModelResponse } from '../../src/testing'
 import { sample } from '../agents/intake/load-fixtures'
 import { codeFindings, provisionalAnswer, requesterSpec } from '../fixtures'
-import { findings, noFindings, pmResponseFor, setup } from './helpers'
+import { finding, findings, noFindings, pmResponseFor, setup } from './helpers'
 
 const csv = () => sample('synthetic-01')
 const intake = (): FakeModelResponse => ({ object: sample('synthetic-01').modelResponse })
@@ -296,6 +296,29 @@ describe('the requester gate', () => {
     expect(run.events.findLast((e) => e.type === 'spec_revised')?.payload).toMatchObject({
       confirmedAssumptionIds: ['A2'],
     })
+  })
+
+  it('keeps the answers settled by an edit when the PM revises for the critic', async () => {
+    const kept = settled(provisionalAnswer())
+    const { agent, model, started, draft } = await pausedAtRequester([
+      findings(finding('high', 'missing', [])),
+      pmWith([{ ...kept, statement: '文字コードを指定済みの組織も Excel で開ける形に変える' }]),
+      pmWith([kept]),
+      noFindings(),
+    ])
+    expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: {
+          type: 'edit',
+          patch: JSON.stringify({ ...draft, title: '書き出しの文字化けを直す' }),
+        },
+      }),
+      'completed',
+    )
+    expect(dataIn(model.calls[4]?.prompt, 'settled_assumptions')).toMatchObject([{ id: 'A2' }])
+    expect(model.calls[5]?.prompt).toContain('SETTLED_ASSUMPTION_CHANGED')
   })
 
   it('sends the whole draft to the critic when the requester changed a field without an id', async () => {
