@@ -4,6 +4,7 @@ export const SPEC_LINT_RULES = {
   AC_EMPTY: 'error',
   AC_UNVERIFIABLE: 'error',
   AC_NO_TRACE: 'error',
+  CODE_FINDING_UNKNOWN: 'error',
   OOS_EMPTY: 'error',
   PRIORITY_EMPTY: 'error',
   ASSUMPTION_UNMARKED: 'error',

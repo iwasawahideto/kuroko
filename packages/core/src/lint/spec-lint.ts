@@ -1,4 +1,5 @@
-import type { Spec, SpecDraft, TriageResult } from '../contracts'
+import type { CodeFinding, Spec, SpecDraft, TriageResult } from '../contracts'
+import { codeFindingRefs } from '../contracts/spec-refs'
 import {
   SCOPE_CREEP_MIN_COVERAGE,
   SPEC_LINT_RULES,
@@ -12,6 +13,8 @@ export interface SpecLintOptions {
   phase?: 'draft' | 'finalize'
   /** 指定すると SCOPE_CREEP を検査し、AC_NO_TRACE の照合先を traceability.factIds から triage の facts に替える */
   triage?: TriageResult
+  /** CODE_FINDING_UNKNOWN の照合先。未指定なら traceability.codeFindingIds と照合する */
+  codeFindings?: readonly Pick<CodeFinding, 'id'>[]
   /** 指定すると原文と照合して METRIC_UNSOURCED を検査する */
   feedback?: { text: string }
   /** 指定すると辞書にない略語を TERM_UNDEFINED として報告する */
@@ -138,6 +141,24 @@ export function specLint(spec: Spec | SpecDraft, options: SpecLintOptions = {}):
       }
     })
   })
+
+  const knownCodeFindingIds = new Set(
+    options.codeFindings
+      ? options.codeFindings.map((finding) => finding.id)
+      : (spec.traceability.codeFindingIds ?? []),
+  )
+  const codeFindingSource = options.codeFindings
+    ? 'the code findings'
+    : 'traceability.codeFindingIds'
+  for (const ref of codeFindingRefs(spec)) {
+    if (!knownCodeFindingIds.has(ref.id)) {
+      report(
+        'CODE_FINDING_UNKNOWN',
+        `code finding "${ref.id}" does not exist in ${codeFindingSource}`,
+        ref.path,
+      )
+    }
+  }
 
   if (spec.outOfScope.length === 0) {
     report('OOS_EMPTY', 'outOfScope must not be empty', ['outOfScope'])

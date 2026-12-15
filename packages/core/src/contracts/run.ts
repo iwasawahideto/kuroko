@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CodeFindings } from './code-finding'
 import { isoDateTime, schemaVersion } from './common'
 import { CritiqueReport } from './critique'
 import { EvalScore } from './eval'
@@ -85,6 +86,8 @@ export const RunSnapshotBase = z.object({
   /** 原文のハッシュ。算出はパイプラインが行う */
   inputHash: z.string(),
   triage: TriageResult.optional(),
+  /** 既存コードを調べた事実（Redactor 適用後）。渡されず、調べてもいない run では undefined */
+  codeFindings: CodeFindings.optional(),
   specDraft: SpecDraft.optional(),
   critique: CritiqueReport.optional(),
   gate: HumanGate.optional(),

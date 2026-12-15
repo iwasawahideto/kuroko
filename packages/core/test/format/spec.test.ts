@@ -106,6 +106,36 @@ describe('formatSpecMarkdown', () => {
     expect(formatSpecMarkdown(metricSpec(), { language: 'en' })).toMatchSnapshot()
   })
 
+  it('lists the code findings each item rests on, only where there are some', () => {
+    const base = metricSpec()
+    const citing: Spec = {
+      ...base,
+      acceptanceCriteria: base.acceptanceCriteria.map((ac, i) =>
+        i === 0 ? { ...ac, codeFindingIds: ['K1', 'K2'] } : ac,
+      ),
+      prohibitions: (base.prohibitions ?? []).map((p) => ({ ...p, codeFindingIds: ['K1'] })),
+      assumptions: base.assumptions.map((a) => ({ ...a, codeFindingIds: ['K2'] })),
+      openQuestions: base.openQuestions.map((q) => ({ ...q, codeFindingIds: [] })),
+      risks: base.risks.map((r) => ({ ...r, codeFindingIds: ['K1'] })),
+      traceability: { ...base.traceability, codeFindingIds: ['K1', 'K2'] },
+    }
+    const ja = formatSpecMarkdown(citing)
+    expect(ja).toContain('- 根拠の事実: F1, F2\n- 根拠のコードの事実: K1, K2\n')
+    expect(ja).toContain('- 根拠: F1\n- コードの事実: K1, K2\n\n### AC-2')
+    expect(ja).toContain('- 根拠: F2\n\n## 非対象')
+    expect(ja).toContain(
+      '- **PH-1** 既存の CSV の列名を 変えない（理由: 取り込み側の マクロが列名に依存する / コードの事実: K1）',
+    )
+    expect(ja).toContain('- **PH-2** 新しい依存を足さない（コードの事実: K1）')
+    expect(ja).toContain('（推測 / 外れた場合のリスク: 中 / 要確認 / コードの事実: K2）')
+    expect(ja).toContain('- **Q1** Mac 版 Excel も対象か（非ブロッキング / 担当: PM）')
+    expect(ja).toContain('/ 対策: 主要ツールで読み込みを確認する / コードの事実: K1）')
+    expect(formatSpecMarkdown(citing, { language: 'en' })).toContain(
+      '- Source code findings: K1, K2\n',
+    )
+    expect(formatSpecMarkdown(base)).not.toContain('コードの事実')
+  })
+
   it('escapes < in the text the model wrote so that it is not read as HTML', () => {
     const markdown = formatSpecMarkdown({
       ...spec(),

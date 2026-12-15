@@ -12,6 +12,7 @@ type Labels = {
   version: string
   feedback: string
   facts: string
+  codeFindings: string
   provenance: (p: Spec['provenance']) => string
   problem: string
   goals: string
@@ -22,6 +23,7 @@ type Labels = {
   target: string
   window: string
   evidence: string
+  codeEvidence: string
   outOfScope: string
   reason: string
   constraints: string
@@ -55,6 +57,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     version: '版',
     feedback: '根拠のフィードバック',
     facts: '根拠の事実',
+    codeFindings: '根拠のコードの事実',
     provenance: (p) =>
       `生成: run \`${p.runId}\` / モデル \`${p.modelId}\` / プロンプト \`${p.promptVersion}\` / Intake ${p.intakeVersion} 回目 / ${p.createdAt}`,
     problem: '課題',
@@ -71,6 +74,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     target: '目標',
     window: '期間',
     evidence: '根拠',
+    codeEvidence: 'コードの事実',
     outOfScope: '非対象',
     reason: '理由',
     constraints: '制約',
@@ -107,6 +111,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     version: 'Version',
     feedback: 'Source feedback',
     facts: 'Source facts',
+    codeFindings: 'Source code findings',
     provenance: (p) =>
       `Generated: run \`${p.runId}\` / model \`${p.modelId}\` / prompt \`${p.promptVersion}\` / intake attempt ${p.intakeVersion} / ${p.createdAt}`,
     problem: 'Problem',
@@ -123,6 +128,7 @@ const LABELS: Record<'ja' | 'en', Labels> = {
     target: 'target',
     window: 'window',
     evidence: 'Evidence',
+    codeEvidence: 'Code findings',
     outOfScope: 'Out of scope',
     reason: 'reason',
     constraints: 'Constraints',
@@ -177,6 +183,8 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
   const l = LABELS[options.language ?? 'ja']
   const join = (parts: readonly string[]) => parts.join(l.separator)
   const { paren } = l
+  const codeRefs = (ids: readonly string[] | undefined): string[] =>
+    ids && ids.length > 0 ? [`${l.codeEvidence}: ${idList(ids)}`] : []
 
   const criteria = spec.acceptanceCriteria.flatMap((ac) => [
     `### ${inline(ac.id)}`,
@@ -193,6 +201,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
         ]
       : []),
     `- ${l.evidence}: ${idList(ac.factIds)}`,
+    ...codeRefs(ac.codeFindingIds).map((line) => `- ${line}`),
     '',
   ])
 
@@ -202,6 +211,9 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
     `- ${l.specId}: \`${spec.specId}\`${l.separator}${l.version}: ${spec.version}`,
     `- ${l.feedback}: ${idList(spec.traceability.feedbackIds)}`,
     `- ${l.facts}: ${idList(spec.traceability.factIds)}`,
+    ...(spec.traceability.codeFindingIds && spec.traceability.codeFindingIds.length > 0
+      ? [`- ${l.codeFindings}: ${idList(spec.traceability.codeFindingIds)}`]
+      : []),
     `- ${l.provenance(spec.provenance)}`,
     '',
     ...section(l.problem, [inline(spec.problemStatement)]),
@@ -225,12 +237,13 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
     ),
     ...section(
       l.prohibitions,
-      (spec.prohibitions ?? []).map(
-        (p) =>
-          `- **${inline(p.id)}** ${inline(p.statement)}${
-            p.reason ? paren(`${l.reason}: ${inline(p.reason)}`) : ''
-          }`,
-      ),
+      (spec.prohibitions ?? []).map((p) => {
+        const notes = [
+          ...(p.reason ? [`${l.reason}: ${inline(p.reason)}`] : []),
+          ...codeRefs(p.codeFindingIds),
+        ]
+        return `- **${inline(p.id)}** ${inline(p.statement)}${notes.length > 0 ? paren(join(notes)) : ''}`
+      }),
     ),
     ...section(
       l.affectedAreas,
@@ -252,6 +265,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
               l.sources[a.source],
               `${l.riskIfWrong}: ${l.levels[a.riskIfWrong]}`,
               ...(a.needsConfirmation ? [l.needsConfirmation] : []),
+              ...codeRefs(a.codeFindingIds),
             ]),
           )}`,
       ),
@@ -264,6 +278,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
             join([
               q.blocking ? l.blocking : l.nonBlocking,
               ...(q.owner ? [`${l.owner}: ${inline(q.owner)}`] : []),
+              ...codeRefs(q.codeFindingIds),
             ]),
           )}`,
       ),
@@ -277,6 +292,7 @@ export function formatSpecMarkdown(spec: Spec, options: FormatSpecMarkdownOption
               `${l.likelihood}: ${l.levels[r.likelihood]}`,
               `${l.impact}: ${l.levels[r.impact]}`,
               ...(r.mitigation ? [`${l.mitigation}: ${inline(r.mitigation)}`] : []),
+              ...codeRefs(r.codeFindingIds),
             ]),
           )}`,
       ),

@@ -19,6 +19,8 @@ export const AcceptanceCriterionBase = z.object({
   /** verification が 'metric' のときは必須 */
   metric: AcceptanceMetric.optional(),
   factIds: z.array(z.string()).min(1),
+  /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
+  codeFindingIds: z.array(z.string()).optional(),
 })
 
 export const AcceptanceCriterion = AcceptanceCriterionBase.superRefine((ac, ctx) => {
@@ -53,6 +55,8 @@ export const Prohibition = z.object({
   statement: z.string(),
   /** なぜ禁止か。自明なら省略する */
   reason: z.string().optional(),
+  /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
+  codeFindingIds: z.array(z.string()).optional(),
 })
 export type Prohibition = z.infer<typeof Prohibition>
 
@@ -71,6 +75,8 @@ export const AssumptionBase = z.object({
   riskIfWrong: z.enum(['high', 'medium', 'low']),
   /** 人間の確認が必要か。'inferred' かつ riskIfWrong 'high' なら true 必須 */
   needsConfirmation: z.boolean(),
+  /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
+  codeFindingIds: z.array(z.string()).optional(),
 })
 
 export const Assumption = AssumptionBase.superRefine((assumption, ctx) => {
@@ -100,6 +106,8 @@ export const OpenQuestion = z.object({
   /** これが決まらないと確定できないなら true */
   blocking: z.boolean(),
   owner: z.string().optional(),
+  /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
+  codeFindingIds: z.array(z.string()).optional(),
 })
 export type OpenQuestion = z.infer<typeof OpenQuestion>
 
@@ -109,6 +117,8 @@ export const Risk = z.object({
   likelihood: z.enum(['high', 'medium', 'low']),
   impact: z.enum(['high', 'medium', 'low']),
   mitigation: z.string().optional(),
+  /** 根拠となるコードの事実（CodeFinding）の ID。factIds とは混ぜない */
+  codeFindingIds: z.array(z.string()).optional(),
 })
 export type Risk = z.infer<typeof Risk>
 
@@ -123,6 +133,8 @@ export const Traceability = z.object({
   feedbackIds: z.array(z.string()).min(1),
   /** AC などが参照する factIds の和集合 */
   factIds: z.array(z.string()).min(1),
+  /** Spec の各項目が参照する codeFindingIds の和集合。参照がなければ省略する */
+  codeFindingIds: z.array(z.string()).optional(),
 })
 export type Traceability = z.infer<typeof Traceability>
 

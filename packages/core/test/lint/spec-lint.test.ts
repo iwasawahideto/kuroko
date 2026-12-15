@@ -25,6 +25,7 @@ describe('rule table', () => {
       AC_EMPTY: 'error',
       AC_UNVERIFIABLE: 'error',
       AC_NO_TRACE: 'error',
+      CODE_FINDING_UNKNOWN: 'error',
       OOS_EMPTY: 'error',
       PRIORITY_EMPTY: 'error',
       ASSUMPTION_UNMARKED: 'error',
@@ -174,6 +175,50 @@ describe('specLint', () => {
     it('allows facts that no AC references', () => {
       expect(spec().traceability.factIds).toContain('F2')
       expect(codes(specLint(spec(), { triage: triageResult() }))).not.toContain('AC_NO_TRACE')
+    })
+  })
+
+  describe('CODE_FINDING_UNKNOWN', () => {
+    const citing = (): Spec => {
+      const target = withAc({ codeFindingIds: ['K1'] })
+      target.assumptions = target.assumptions.map((a) => ({ ...a, codeFindingIds: ['K2'] }))
+      target.traceability.codeFindingIds = ['K1', 'K2']
+      return target
+    }
+
+    it('checks every reference against the code findings when given', () => {
+      expect(specLint(citing(), { codeFindings: [{ id: 'K1' }, { id: 'K2' }] })).toEqual([])
+      expect(specLint(citing(), { codeFindings: [{ id: 'K1' }] })).toEqual([
+        {
+          code: 'CODE_FINDING_UNKNOWN',
+          severity: 'error',
+          message: 'code finding "K2" does not exist in the code findings',
+          path: ['assumptions', 0, 'codeFindingIds', 0],
+        },
+      ])
+      expect(codes(specLint(citing(), { codeFindings: [] }))).toEqual([
+        'CODE_FINDING_UNKNOWN',
+        'CODE_FINDING_UNKNOWN',
+      ])
+    })
+
+    it('falls back to traceability.codeFindingIds without code findings', () => {
+      expect(specLint(citing())).toEqual([])
+      const target = citing()
+      target.traceability.codeFindingIds = ['K1']
+      expect(specLint(target)).toEqual([
+        expect.objectContaining({
+          code: 'CODE_FINDING_UNKNOWN',
+          message: 'code finding "K2" does not exist in traceability.codeFindingIds',
+        }),
+      ])
+    })
+
+    it('keeps code findings out of factIds', () => {
+      const target = withAc({ factIds: ['K1'] })
+      expect(
+        codes(specLint(target, { triage: triageResult(), codeFindings: [{ id: 'K1' }] })),
+      ).toEqual(['AC_NO_TRACE'])
     })
   })
 

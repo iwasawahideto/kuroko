@@ -37,3 +37,34 @@ export const refineSpecReferences = (spec: SpecReferenceTarget, ctx: z.Refinemen
     }
   })
 }
+
+type CodeReferencing = { codeFindingIds?: readonly string[] | undefined }
+
+export type CodeFindingRefTarget = {
+  acceptanceCriteria: readonly CodeReferencing[]
+  prohibitions?: readonly CodeReferencing[] | undefined
+  assumptions: readonly CodeReferencing[]
+  openQuestions: readonly CodeReferencing[]
+  risks: readonly CodeReferencing[]
+}
+
+export type CodeFindingRef = { id: string; path: (string | number)[] }
+
+export const codeFindingRefs = (spec: CodeFindingRefTarget): CodeFindingRef[] =>
+  (
+    [
+      ['acceptanceCriteria', spec.acceptanceCriteria],
+      ['prohibitions', spec.prohibitions ?? []],
+      ['assumptions', spec.assumptions],
+      ['openQuestions', spec.openQuestions],
+      ['risks', spec.risks],
+    ] as const
+  ).flatMap(([field, items]) =>
+    items.flatMap((item, i) =>
+      (item.codeFindingIds ?? []).map((id, j) => ({ id, path: [field, i, 'codeFindingIds', j] })),
+    ),
+  )
+
+export const referencedCodeFindingIds = (spec: CodeFindingRefTarget): string[] => [
+  ...new Set(codeFindingRefs(spec).map((ref) => ref.id)),
+]
