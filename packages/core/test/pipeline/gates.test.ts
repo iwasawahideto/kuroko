@@ -1054,6 +1054,21 @@ describe('gate quality (§7.3)', () => {
     ).toEqual(['a risk gate must not be decided automatically'])
   })
 
+  it('never recommends an option that needs a comment', () => {
+    const candidate = reviewGate({
+      draft: draft(),
+      triage: triage(),
+      critique: critique('high'),
+      language: 'ja',
+    })
+    if (!candidate) throw new Error('no gate')
+    expect(checkGateQuality(candidate)).toEqual([])
+    const options = candidate.options.map((o) => ({ ...o, input: 'required' as const }))
+    expect(checkGateQuality({ ...candidate, options })).toEqual([
+      'option revise needs a comment, so it must not be recommended',
+    ])
+  })
+
   it('leaves the rest to the HumanGate schema', () => {
     const gate = {
       schemaVersion: '1',

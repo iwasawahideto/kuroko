@@ -445,4 +445,27 @@ describe('the requester gate', () => {
     const saved = await agent.getRun(started.runId)
     expect(saved.specDraft?.assumptions[0]?.needsConfirmation).toBe(true)
   })
+
+  it('accepts a correction without a comment at a gate opened before options had input', async () => {
+    const { agent, model, store, started } = await pausedAtRequester([pmWith([]), noFindings()])
+    const run = await store.load(started.runId)
+    if (!run?.gate) throw new Error('no gate')
+    const oldGate = {
+      ...run.gate,
+      options: run.gate.options.map(({ input: _input, ...option }) => option),
+    }
+    await store.save(
+      { ...run, version: run.version + 1, gate: oldGate },
+      { expectedVersion: run.version },
+    )
+    expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'choose', optionId: 'revise_rows' },
+      }),
+      'completed',
+    )
+    expect(model.calls[3]?.prompt).toContain('"chosen": "行の番号で直す"')
+  })
 })

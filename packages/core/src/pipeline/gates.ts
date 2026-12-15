@@ -795,6 +795,9 @@ export const checkGateQuality = (gate: GateCandidate): string[] => {
     if (option.consequences.trim() === '') {
       problems.push(`option ${option.id} has no consequences`)
     }
+    if (option.recommended && option.input === 'required') {
+      problems.push(`option ${option.id} needs a comment, so it must not be recommended`)
+    }
   }
   if (gate.kind === 'risk' && gate.defaultOnTimeout) {
     problems.push('a risk gate must not be decided automatically')
