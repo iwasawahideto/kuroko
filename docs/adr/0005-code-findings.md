@@ -2,7 +2,7 @@
 
 - 状態: 採用（#40 で実装）
 - 日付: 2026-12-15
-- 関連: [architecture.md §5.3](../architecture.md#53-spec), [architecture.md §5.3.2](../architecture.md#532-prd--design-doc--ai-spec-の責務), [architecture.md §6.2](../architecture.md#62-ポート定義), [architecture.md §8](../architecture.md#8-speclint3境界の強制), [architecture.md §10.1](../architecture.md#101-何がどこへ送られるか), [ADR-0001](0001-framework-agnostic-core-with-di.md), [ADR-0003](0003-schema-version-compatibility.md), [ADR-0004](0004-prohibitions.md), [docs/code-research.md](../code-research.md), Issue [#40](https://github.com/iwasawahideto/kuroko/issues/40), [#41](https://github.com/iwasawahideto/kuroko/issues/41), [#42](https://github.com/iwasawahideto/kuroko/issues/42)
+- 関連: [architecture.md §5.3](../architecture.md#53-spec), [architecture.md §5.3.2](../architecture.md#532-prd--design-doc--ai-spec-の責務), [architecture.md §6.1](../architecture.md#61-ファサード), [architecture.md §8](../architecture.md#8-speclint3境界の強制), [architecture.md §10.1](../architecture.md#101-何がどこへ送られるか), [ADR-0001](0001-framework-agnostic-core-with-di.md), [ADR-0003](0003-schema-version-compatibility.md), [ADR-0004](0004-prohibitions.md), [docs/code-research.md](../code-research.md), Issue [#40](https://github.com/iwasawahideto/kuroko/issues/40), [#41](https://github.com/iwasawahideto/kuroko/issues/41), [#42](https://github.com/iwasawahideto/kuroko/issues/42)
 
 ## 文脈
 
@@ -20,7 +20,7 @@ Issue #40 の例: 「請求管理の権限を持つ人に『プランを変更�
 
 - 事実の形（#41 の決定表が使える粒度で、意図不明を表せること）
 - Spec からの参照の仕方と、存在しない参照の扱い
-- 受け取り方（`start()` の入力か、ポートか）と、呼ぶ時機
+- 受け取り方（`start()` の入力か、ポートか）
 - 後方互換（渡さなければ今と同じ）と、保存・伏せ字
 
 ## 決定
@@ -61,24 +61,15 @@ const CodeFindings = z.array(CodeFinding) // ID の一意性と alsoUsedAt.findi
 - **参照を許す枠**: PM へのルール（§4）で「変えない動き」は AC、依頼との矛盾は未確定事項か推測の前提に送るので、AC・前提・未確定事項に加え、禁止事項（コードの事実から「〜を変えない」と書く）とリスクに持たせた。`constraints` / `outOfScope` は `factIds` も持たないのでそろえた
 - **存在しない参照は error**: SpecLint に `CODE_FINDING_UNKNOWN`（error）を足した。照合先は `specLint` の `codeFindings` オプション（run の事実）、なければ Spec 自身の `traceability.codeFindingIds`。PM の検証では `AC_NO_TRACE` と同じく再生成を1回促し、直らなければ `invalid_model_output`。人間の編集（`edit`）で存在しない K を書けば `invalid_human_decision`。確定時（`assertCanFinalize`）には、参照が run の事実にあること・`traceability` と一致することも確かめる
 
-### 3. 受け取り方は「`start()` の入力」と「任意のポート」の両方
+### 3. 第一段階は `start()` の入力で受け取る。ポートは後続の Issue で足す
 
 ```ts
 interface StartInput { feedback: FeedbackInputInit; codeFindings?: CodeFindingInit[]; signal?: AbortSignal }
-
-interface CodeResearchPort {
-  research(ctx: { runId: string; triage: TriageResult; signal?: AbortSignal }): Promise<CodeFindingInit[]>
-}
-
-interface ReqPmConfig { /* 既存の設定 */ codeResearch?: CodeResearchPort }
 ```
 
-- **`start({ codeFindings })`**: 人か別のエージェントが先に調べた結果を渡す。CLI の `--code-findings <file|->` もこれを使う。不正なら run を作る前に `KurokoError('invalid_input')`
-- **`codeResearch` ポート**: ツールを持つエージェントを利用側が実装して注入する。コアはツールを持たない
-- **呼ぶのは1 run 1回、Intake が要約を作った後・PM の前**: 調べる範囲を決めるには依頼の要約（`triage`）が要る。`missing_info` のゲート（依頼が曖昧で聞き返す）の前に呼ぶと、聞き返しの答えで範囲が変わり、調べ直しになる（#42 の依頼者への確認もゲートの後に置く）。`snapshot.codeFindings` が決まっていれば（渡された・調べ済み。`[]` を含む）呼ばない
-- **ポートに渡すのは `triage` だけ**: 原文と `meta` は渡さない（`SpecExporter` と同じ）。`triage` は Redactor を通した原文から作られている
-- **失敗の扱い**: ポートが `KurokoError('model_unavailable' | 'invalid_model_output')` を投げれば run は `failed`（同じ理由）。不正な形を返せば `invalid_model_output`。それ以外の例外は投げ直す（run は `drafting` のまま残り、`codeFindings` は空のまま）。`RunFailureReason` に値を足すと列挙値の追加になり、ADR-0003 で版を上げる変更になるため足さない
-- **イベント**: `stage_started` / `stage_completed` に `stage: 'code_research'`（`findings` は件数）。`run_started` の payload は `codeFindings` を渡したときだけ件数を持つ
+- **`start({ codeFindings })`**: 人か、ツールを持つ別のエージェントが先に調べた結果を渡す。CLI の `--code-findings <file|->` もこれを使う。不正なら run を作る前に `KurokoError('invalid_input')`。`run_started` の payload は、渡したときだけ件数（`codeFindings`）を持つ
+- **ポート（コアが調べる側を呼ぶ口）は今回は入れない**: Issue #40 のコメントで「まず `start()` の `codeFindings`、ポートはあと」と段階を分けることに合意した。ポートを足すときは、同じ `CodeFinding` の契約と `RunSnapshot.codeFindings` をそのまま使い回し、呼ぶ時機（`missing_info` のゲートの後か）・渡すもの（原文を渡さず `triage` だけか）・失敗の扱い（`RunFailureReason` を足さずに済むか）をその Issue で決める
+- **採点にも同じ事実を渡せる**: `agent.score(spec, input?, { codeFindings? })` と `scoreSpec` の `codeFindings`。CLI は、確定した run の採点では run に保存した事実を渡し、`kuroko score --code-findings <file|->` でも渡せる
 
 ### 4. PM と Critic への指示
 
@@ -90,9 +81,9 @@ interface ReqPmConfig { /* 既存の設定 */ codeResearch?: CodeResearchPort }
 4. `codeFindingIds` には上の K の ID だけを書き、`factIds` には入れない
 5. `relevance: 'context'` の理由がこの依頼に当てはまらなければ、関係する分岐として扱う
 
-Critic にも、事実がある run でだけ「存在しない K の参照・コードの事実にない今の動きの記述は `unsupported`」「`contextReason` が依頼の場面に当てはまらない `context` の事実は `missing`（`targetIds` に K）」を足す。採点プロンプト（judge）にも、`scoreSpec` に `codeFindings` を渡したときだけ同じデータを渡す。
+Critic にも、事実がある run でだけ「コードの事実が示していない今の動きの記述は `unsupported`」「`contextReason` が依頼の場面に当てはまらない `context` の事実は `missing`（`targetIds` に K）」を足す。存在しない K の参照は PM の事後検証と `edit` の検査で弾かれ、Critic には届かないので Critic には見させない。採点プロンプト（judge）にも、`codeFindings` を渡したときだけ同じデータを渡す。
 
-コードの事実の文は、`NUMBER_UNSOURCED` の照合元（数値の出どころ）にも足す。コードにある閾値を「変えない動き」の AC に書いても落ちない。
+コードの事実の文（`condition` / `values` / `valueSource`）は、PM の事後検証の `NUMBER_UNSOURCED` と、SpecLint・決定論チェックの `METRIC_UNSOURCED` の照合元（数値の出どころ）にも足す。コードにある閾値を「変えない動き」の AC に書いても落ちない。
 
 ### 5. 後方互換
 
@@ -100,17 +91,19 @@ Critic にも、事実がある run でだけ「存在しない K の参照・�
 
 | 場面 | 結果 |
 |---|---|
-| `codeFindings` も `codeResearch` も渡さない | PM / Critic / judge のプロンプトはバイト単位で同じ（既存のスナップショットが変わらない）。run・イベント・Spec も同じ。`codeFindings: []` を渡しても PM / Critic のプロンプトは同じ |
-| プロンプトの版 | 事実がないときの静的な文を変えていないので、`pm-v2` / `critic-v2` / `judge-v1` のまま。ルーブリックも変えていない |
-| アップグレード前の run を `resume()` | `RunStore.load()` は解析し直さないので `snapshot.codeFindings` は `undefined`。ポートがあっても呼ばない（Intake の後の時点を過ぎている）。プロンプトに事実の節は出ない |
+| `codeFindings` を渡さない | PM / Critic / judge のプロンプトはバイト単位で同じ（既存のスナップショットが変わらない）。run・イベント・Spec も同じ。`codeFindings: []` を渡しても PM / Critic のプロンプトは同じ |
+| プロンプトの版 | `pm-v2` / `critic-v2` / `judge-v1` のまま。ルーブリックも変えていない（下の「版の扱い」） |
+| アップグレード前の run を `resume()` | `RunStore.load()` は解析し直さないので `snapshot.codeFindings` は `undefined`。プロンプトに事実の節は出ない |
 | 古いデータを新しいライブラリで読む | 通る。`codeFindingIds` は `undefined` |
 | 新しいデータを古いライブラリで読む | 通る。`z.object` が未知のキーを捨てるので、`codeFindingIds` と `RunSnapshot.codeFindings` は消える |
+
+**版の扱い**: プロンプトの版は「事実の無い run のプロンプトが変わったら上げる。事実がある run だけに出る節の文言を変えたときも上げる」（[architecture.md §9.2.1](../architecture.md#921-実装eval)。PM / Critic / judge に共通）。今回は、事実の無い run のプロンプトは1バイトも変わらず、事実の節は新しく足したもので前の文言がない。holdout の物差し（事実の無いケースの採点）も変わらない。baseline はまだ作られていないので、作り直しの必要もない。
 
 構造化出力の JSON Schema には、事実がない run でも任意の `codeFindingIds` が現れる（スキーマは run ごとに変えない）。任意なのでモデルは省略でき、既存の出力はそのまま通る。
 
 ### 6. 保存と伏せ字
 
-渡された事実も、ポートが返した事実も、`Redactor` を通してから `RunSnapshot.codeFindings` に保存し、モデルにはそれを送る（`redactor: false` なら通さない）。ID（`id` / `findingId`）は伏せない。事実は Spec に埋め込まず、`F` の事実と同じく ID で参照する（#41 の決定表は run の事実から作れる）。
+渡された事実は `Redactor` を通してから `RunSnapshot.codeFindings` に保存し、モデルにはそれを送る（`redactor: false` なら通さない）。ID（`id` / `findingId`）は伏せない。事実は Spec に埋め込まず、`F` の事実と同じく ID で参照する（#41 の決定表は run の事実から作れる）。
 
 ### 7. 調べる側の手順
 
@@ -137,12 +130,11 @@ Critic にも、事実がある run でだけ「存在しない K の参照・�
 |---|---|
 | K の ID を `factIds` に混ぜる | `factIds` の値の範囲が変わり、古いライブラリの SpecLint が K を未知の事実として落とす。AC の `factIds.min(1)` が K だけで満たせて、依頼に結びつかない AC が書ける。Markdown・ルーブリック・Critic が K を顧客の事実として扱う |
 | AC の `factIds.min(1)` を「`factIds` か `codeFindingIds` のどちらか1件以上」に緩める | 依頼に結びつかない AC を許すことになる。必須の条件を緩めるのは、古いライブラリが新しい Spec を落とす変更になる |
+| この PR で `CodeResearchPort`（Intake の後にコアが調べる側を呼ぶ口）も足す | Issue #40 で段階を分けることに合意した。ポートには、呼ぶ時機（`missing_info` のゲートで止まった run を再開したときに呼ぶか）・渡すもの・失敗の扱い（`RunFailureReason` を足さずに済むか）など、`start()` の入力にはない決めごとが多い。契約（`CodeFinding`）と保存先（`RunSnapshot.codeFindings`）を先に固めておけば、ポートは後から同じ契約で足せる（任意の設定なので `schemaVersion` も上げずに済む） |
 | `CodeResearchPort` だけにする（`start()` には足さない） | 人が調べた結果や、別のパイプラインで調べた結果を渡すのにポートの実装が要る。CLI からファイルで渡せない |
-| `start()` の入力だけにする（ポートは足さない） | 調べる範囲を Intake の要約から決めるエージェントを組み込めない。呼ぶ側が Intake を二度走らせることになる |
-| ポートを Intake の前に呼ぶ | 原文をポートに渡すことになる（伏せ字の前の文が外に出る）。`missing_info` で聞き返した答えで範囲が変わり、調べ直しになる |
+| ポートを Intake の前に呼ぶ（後続の Issue 向けの検討） | 原文をポートに渡すことになる（伏せ字の前の文が外に出る）。`missing_info` で聞き返した答えで範囲が変わり、調べ直しになる |
 | 事実を Spec に埋め込む（`spec.codeFindings`） | Spec が大きくなり、同じ事実が run と Spec に二重に残る。顧客の事実（`F`）も Spec には ID だけを持つ。#41 の決定表で Spec に持たせるかは改めて決める |
-| `RunFailureReason` / `RunStatus` に `code_research_failed` などを足す | 列挙値の追加で、ADR-0003 では版を上げる変更になる。既存の `model_unavailable` / `invalid_model_output` で足りる |
-| プロンプトの版（`pm-v3` など）を上げる | 事実がない run のプロンプトは1バイトも変わっていない。版を上げると baseline の作り直しが要るのに、比べる対象（既存の Golden Dataset の結果）は変わらない |
+| プロンプトの版（`pm-v3` など）を上げる | 事実の無い run のプロンプトは1バイトも変わらず、holdout の物差しも変わらない。版の規則（「版の扱い」）に当たらない |
 | `location` を `path:line` の正規表現で縛る | 範囲・シンボル名など書き方の幅を消す。Redactor が一部を伏せると、保存済みの事実が検証で落ちる |
 | `CodeFinding` に `schemaVersion` を持たせる | 入れ子で使う契約はどれも持たない。保存先の `RunSnapshot` が版を持つ |
 | 伏せ字の前の事実を保存する | 保存・ログには伏せた後の文面から作ったものだけを残す、という §10.1 の約束に反する |

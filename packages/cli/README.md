@@ -42,6 +42,7 @@ kuroko spec --in <file|-> [--out <path>] [--format json|markdown|both]
 kuroko resume --run <id> --gate <id> --decision <json|-> [--in <file|->]
               [spec と同じ出力・ゲート・モデルのオプション]
 kuroko score --spec <file|-> [--in <file|->] [--rubric <file>] [--out <file>] [--model <provider:model>]
+             [--code-findings <file|->]
 kuroko validate --spec <file|->
 kuroko --help | kuroko <command> --help
 kuroko --version
@@ -49,7 +50,7 @@ kuroko --version
 
 ### `kuroko spec`
 
-フィードバックから Spec を作ります（Intake → PM → Spec Critic → 人間ゲート → 確定）。確定したら、続けてルーブリックで採点します（`agent.score()`）。
+フィードバックから Spec を作ります（Intake → PM → Spec Critic → 人間ゲート → 確定）。確定したら、続けてルーブリックで採点します（`agent.score()`。run に保存したコードの事実も渡します）。
 
 ```bash
 # ファイルから。標準入力が TTY なら対話でゲートを確認し、spec.json と spec.md を書き出す
@@ -137,7 +138,7 @@ Spec の JSON をコアの `validateSpec()`（スキーマ + SpecLint）で検�
 
 ### `kuroko score`
 
-Spec の JSON をルーブリックで採点し（`agent.score()`）、`EvalScore` の JSON を標準出力（`--out` があればそのファイル）に出します。`--in` で元のフィードバックを渡すと、引用・数値の照合と採点に使います。採点できれば合否にかかわらず exit 0（合否は要約と `passed` で確認）。Spec がスキーマを満たさなければ exit 4。
+Spec の JSON をルーブリックで採点し（`agent.score()`）、`EvalScore` の JSON を標準出力（`--out` があればそのファイル）に出します。`--in` で元のフィードバックを渡すと、引用・数値の照合と採点に使います。`--code-findings <file|->`（`spec` と同じ JSON）を渡すと、Spec の `codeFindingIds` の照合と採点に使います（`--spec -` と同時に `-` は使えず、不正なら exit 2）。採点できれば合否にかかわらず exit 0（合否は要約と `passed` で確認）。Spec がスキーマを満たさなければ exit 4。
 
 ## 出力
 

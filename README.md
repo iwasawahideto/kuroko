@@ -199,7 +199,7 @@ if (run.status === 'awaiting_human') {
 
 `onHumanGate` が `undefined` を返すと、その run は `awaiting_human` で止まり、後から `resume()` で判断を渡せる。`start()` / `resume()` は採点しないので、確定した Spec は `agent.score()` に渡して採点する。
 
-コアはコードを読まない。既存コードを調べた事実（`CodeFinding`。分岐の条件・値ごとの今の結果・場所・経緯）は、`start({ feedback, codeFindings })` で渡すか、ツールを持つエージェントを `CodeResearchPort`（`codeResearch`）として注入する。PM は今の動きをその事実からだけ書き、依頼と食い違う点を未確定事項にする（[ADR-0005](docs/adr/0005-code-findings.md)、調べ方は [docs/code-research.md](docs/code-research.md)）。
+コアはコードを読まない。既存コードを調べた事実（`CodeFinding`。分岐の条件・値ごとの今の結果・場所・経緯）は、`start({ feedback, codeFindings })` で渡す（調べるのはエンジニアか、ツールを持つ別のエージェント）。PM は今の動きをその事実からだけ書き、依頼と食い違う点を未確定事項にする（[ADR-0005](docs/adr/0005-code-findings.md)、調べ方は [docs/code-research.md](docs/code-research.md)）。
 
 ### 5.2 CLI（別パッケージ）
 

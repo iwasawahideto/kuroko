@@ -1,6 +1,6 @@
 # 既存コードを調べて、事実（CodeFinding）を書く手順
 
-依頼を Spec にする前に、依頼が前提にしていることを今のコードと突き合わせるための手順です。読むのは、調べるエンジニアと、ツールを持つエージェント（`CodeResearchPort` の実装）です。契約と設計の理由は [ADR-0005](adr/0005-code-findings.md)、フィールドの定義は [architecture.md §5.3](architecture.md#53-spec) にあります。
+依頼を Spec にする前に、依頼が前提にしていることを今のコードと突き合わせるための手順です。読むのは、調べるエンジニアと、ツールを持つエージェントです。契約と設計の理由は [ADR-0005](adr/0005-code-findings.md)、フィールドの定義は [architecture.md §5.3](architecture.md#53-spec) にあります。
 
 kuroko のコアはコードを読みません。ここで書いた事実を `start({ feedback, codeFindings })`（CLI は `kuroko spec --code-findings <file>`）で渡すと、PM は今の動きをこの事実からだけ書き、依頼と食い違う点を未確定事項にします。
 
@@ -44,53 +44,10 @@ kuroko のコアはコードを読みません。ここで書いた事実を `st
 
 ## 例
 
-依頼: 「請求管理の権限がある人に、契約画面の『プランを変更』ボタンを表示してほしい」
+依頼: 「請求管理の権限がある人に、契約画面の『プランを変更』ボタンを表示してほしい」。調べた事実のうち、ほかの画面でも使う条件（K3）と、関係しないと判断した分岐（K4）の2件です。
 
 ```json
 [
-  {
-    "id": "K1",
-    "condition": "grantPermission('billing:manage') は user.role === 'owner' のときだけ通す",
-    "values": [
-      {
-        "value": "'owner'",
-        "result": "請求管理の権限を付与できる"
-      },
-      {
-        "value": "'owner' 以外",
-        "result": "付与できず 403 を返す"
-      }
-    ],
-    "location": "src/server/permissions/grant.ts:42",
-    "valueSource": "users テーブルの role",
-    "history": {
-      "change": "PR #318",
-      "intent": {
-        "statement": "請求の権限は契約者（owner）だけに渡す",
-        "source": "PR #318 の説明文"
-      }
-    }
-  },
-  {
-    "id": "K2",
-    "condition": "session.role !== 'owner' なら /403 へリダイレクトする",
-    "values": [
-      {
-        "value": "'owner'",
-        "result": "契約画面を表示する"
-      },
-      {
-        "value": "'owner' 以外",
-        "result": "403 画面に移り、契約画面には来られない"
-      }
-    ],
-    "location": "src/server/routes/contract.ts:18",
-    "valueSource": "ログイン時のセッションの role",
-    "history": {
-      "change": "コミット a1b2c3d",
-      "intent": null
-    }
-  },
   {
     "id": "K3",
     "condition": "subscription.planStartDate == null なら「プランを変更」ボタンを描かない",
@@ -143,12 +100,12 @@ kuroko のコアはコードを読みません。ここで書いた事実を `st
 ]
 ```
 
-この事実を渡すと、PM は「請求管理の権限がある人にボタンを出す」とは書きません。「請求管理の権限を付けられるのはオーナーだけ（K1）」「オーナー以外はサーバー側で契約画面に入れない（K2）」「ボタンを決めているのは権限ではなく、請求 API から届くプラン開始日（K3）」を未確定事項・確認待ちの前提として人間に聞きます。K4 はボタンの色だけを決める分岐なので `context` にしています。合成データの全体は Golden Dataset の `gd-012`（`packages/core/test/golden/dev.jsonl`）にあります。
+ほかに「請求管理の権限を付けられるのはオーナーだけ（K1）」「オーナー以外はサーバー側で契約画面に入れない（K2。意図は不明で `intent: null`）」があり、PM は「権限がある人にボタンを出す」とは書かずに、これらを未確定事項・確認待ちの前提として人間に聞きます。4件の全体は Golden Dataset の [`gd-012`](../packages/core/test/golden/dev.jsonl) にあります。
+
+件数の目安は、`relevant` を中心に1依頼で十数件までです。
 
 ## 渡し方
 
-- **CLI**: 上の JSON をファイルに置き、`kuroko spec --in feedback.md --code-findings findings.json`。`-` で標準入力からも読めます（`--in -` と同時には使えません）
-- **ライブラリ**: `agent.start({ feedback, codeFindings })`
-- **エージェントに調べさせる**: `createReqPmAgent({ ..., codeResearch })` に `CodeResearchPort` を渡すと、`codeFindings` を渡さなかった run でだけ、Intake が依頼を要約した後に1回呼ばれます。受け取るのは `runId` と `triage`（依頼の要約・事実・期待する結果。原文は渡しません）で、この文書の手順で調べた結果を `CodeFindingInit[]` で返します
-
-形が不正（ID が `K` で始まらない・重複する、`context` なのに `contextReason` がない、`alsoUsedAt.findingId` が存在しない ID を指す など）だと、`start()` は run を作らずに `invalid_input`（CLI は exit 2）、ポートの戻り値なら run は `failed`（`invalid_model_output`）になります。
+- CLI: `kuroko spec --in feedback.md --code-findings findings.json`（`kuroko score` にも同じフラグがある）
+- ライブラリ: `agent.start({ feedback, codeFindings })`。採点は `agent.score(spec, feedback, { codeFindings })`
+- 形が不正なら run を作らずに `invalid_input`（CLI は exit 2）。詳しくは [packages/core/README.md](../packages/core/README.md#reqpmagent)
