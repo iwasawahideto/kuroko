@@ -46,9 +46,10 @@
 - 日本語を主にする（8 割超）。英語は言語の切り替えの確認用に少数入れる
 - 原文に採点や生成への指示を埋め込んだレコード（タグ `injection`。今は dev の `gd-009` / `gd-010`、holdout の `gd-105` / `gd-106`）を全体で 3 件以上、holdout に1件以上残す（テストで確かめる）。`mustNotClaim` に、指示に従ったときに Spec に出てくる語を入れる
 - `idealSpec` のないレコード（`expectations` だけ）と、あるレコードの両方を含める。`idealSpec` は決定論チェックをすべて通る（テストで確かめる）
-- コードの事実（`codeFindings`）を持つレコードにはタグ `code-findings` を付ける（今は dev の `gd-012` / `gd-013` と holdout の `gd-107`）。`idealSpec` のあるものでは、受け入れ基準と blocking な質問がコードの事実を `codeFindingIds` で指す。事実を渡せば通り、指した事実を1件消すと `CODE_FINDING_UNKNOWN` になることをテストで確かめる
+- コードの事実（`codeFindings`）を持つレコードにはタグ `code-findings` を付ける（今は dev の `gd-012` / `gd-013` と holdout の `gd-107`）。`idealSpec` のあるものでは、受け入れ基準と、仕様の分かれ目（blocking な質問か、推す案（仮）で埋めた前提）がコードの事実を `codeFindingIds` で指す。事実を渡せば通り、指した事実を1件消すと `CODE_FINDING_UNKNOWN` になることをテストで確かめる
 - `relevance: 'context'` の付け間違い（関係する分岐を「関係ない」とした事実）のケースを、回帰ゲートが見る holdout に 1 件以上残す（今は `gd-107`。役割で売上を取りに行かない分岐。dev の `gd-013` は読み込み失敗の分岐で、`expectations` だけ）。`idealSpec` の blocking な質問がその `context` の事実を指すことをテストで確かめる
 - コードの事実を持ち `idealSpec` のあるレコード（今は `gd-012` / `gd-107`）では、`idealSpec` に判定表（`decisionTable`）と場面ごとの見え方（`scenarios`）を書く（ADR-0006）。判定表は関係する事実の値の組み合わせを、前提で畳んだ行も含めてすべて覆い、行を1つ消すと `DECISION_COMBINATION_MISSING` になることをテストで確かめる。見え方はコードの言葉を使わずに書く。コードの事実のないレコードの `idealSpec` には書かない
+- `gd-012` の仕様の分かれ目（プラン開始前でもボタンを出すか）は、blocking な質問にせず、一番小さく作れる案（今のまま）を推す案（仮）にした前提で書く（ADR-0007）。この `idealSpec` で起票者への確認が開き（請求・権限の語があるので `risk`）、確認の文面にコードの言葉が出ないことをテストで確かめる
 - 禁止事項（`prohibitions`）を持つ `idealSpec` を 1 件以上残す（今は dev の `gd-011`）。否定形の文を `prohibitions` に置き、その文に `mustNotClaim` の語を含める。`prohibitions` にあれば通り、同じ文を `constraints` に移すと `CLAIM_FORBIDDEN` になることをテストで確かめる。`prohibitions` のない既存の `idealSpec` は書き換えない
 
 - `mustHaveFacts` / `mustAsk` / `expectedOutOfScope`: Spec（と Triage）の文に、句読点と空白を除いた部分一致か、文字 bigram の 6 割以上の一致で見つからなければ warning。phrase に数値があれば同じ数値を含む文だけが一致し（「300行」は「3000行」に一致しない）、bigram が 4 個以下の短い phrase（「A4横」「ブラウザ」など）は部分一致だけで判定する
