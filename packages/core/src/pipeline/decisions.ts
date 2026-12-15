@@ -7,6 +7,7 @@ import {
   HumanDecision,
   type HumanDecisionInit,
   HumanGate,
+  Resolution,
   type RunSnapshot,
   SCHEMA_VERSION,
   SpecDraft,
@@ -61,6 +62,17 @@ const gateHistory = (run: RunSnapshot): Map<string, HumanGate> => {
   }
   if (run.gate) gates.set(run.gate.id, run.gate)
   return gates
+}
+
+export const proposedResolution = (run: RunSnapshot, gateId: string): Resolution => {
+  const opened = run.events.findLast(
+    (event) => event.type === 'gate_opened' && event.payload.gateId === gateId,
+  )
+  const parsed = Resolution.safeParse(opened?.payload.resolution)
+  if (!parsed.success) {
+    throw new Error(`gate "${gateId}" of run "${run.id}" has no resolution to apply`)
+  }
+  return parsed.data
 }
 
 export const knownGateIds = (run: RunSnapshot): Set<string> =>

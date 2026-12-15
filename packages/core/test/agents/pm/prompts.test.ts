@@ -69,6 +69,19 @@ describe('pm prompts', () => {
     expect(prompt.slice(prompt.indexOf('The engineering team'))).toMatchSnapshot()
   })
 
+  it('pins the tickets section and the resolution rules', () => {
+    const base = {
+      triage: triageResult(),
+      source: { kind: 'support_ticket' },
+      language: 'ja',
+      inputHash,
+    } as const
+    const tickets = [{ id: 'TKT-7', title: 'CSV が文字化けする', status: 'open' }]
+    const prompt = buildPmPrompt({ ...base, tickets, allowResolution: true })
+    expect(prompt.slice(prompt.indexOf('The ticket search'))).toMatchSnapshot()
+    expect(buildPmPrompt({ ...base, tickets })).not.toContain('fill resolution')
+  })
+
   it('escapes anything that looks like a data delimiter inside the code findings', () => {
     const findings = codeFindings()
     const [k1] = findings

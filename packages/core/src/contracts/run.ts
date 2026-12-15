@@ -63,6 +63,15 @@ export const RunEvent = z.object({
 })
 export type RunEvent = z.infer<typeof RunEvent>
 
+export const Resolution = z.object({
+  /** duplicate: 既存のチケットと同じ依頼。in_progress: 進行中のチケットで片付く。no_change_needed: 今のプロダクトのまま、設定・ヘルプ・運用で片付く */
+  kind: z.enum(['duplicate', 'in_progress', 'no_change_needed']),
+  statement: z.string(),
+  ticketIds: z.array(z.string()).optional(),
+  codeFindingIds: z.array(z.string()).optional(),
+})
+export type Resolution = z.infer<typeof Resolution>
+
 export const RunAttempts = z.object({
   intake: z.number().int().nonnegative(),
   pm: z.number().int().nonnegative(),
@@ -102,6 +111,8 @@ export const RunSnapshotBase = z.object({
   score: EvalScore.optional(),
   failure: RunFailure.optional(),
   cancelReason: z.string().optional(),
+  /** 人間のゲートで仕様を作らずに片付けると決めた理由（status は cancelled）。それ以外の run では undefined */
+  resolution: Resolution.optional(),
   createdAt: isoDateTime,
   updatedAt: isoDateTime,
 })
@@ -155,6 +166,8 @@ export const RunResult = z.discriminatedUnion('status', [
     status: z.literal('cancelled'),
     runId: z.string(),
     reason: z.string().optional(),
+    /** 仕様を作らずに片付けたときの理由。却下や cancel() で止めたときは undefined */
+    resolution: Resolution.optional(),
   }),
 ])
 export type RunResult = z.infer<typeof RunResult>

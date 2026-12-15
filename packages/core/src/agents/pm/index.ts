@@ -2,6 +2,7 @@ import type {
   CodeFinding,
   CritiqueFinding,
   FeedbackSource,
+  Resolution,
   SpecDraft,
   Ticket,
   TriageResult,
@@ -18,13 +19,15 @@ import {
   type PmDecision,
   type PmRevision,
 } from './prompts'
-import { PmModelOutput, type SpecBody } from './schema'
+import { PmModelOutput, PmResolvingOutput, type SpecBody } from './schema'
 import {
   assembleDraft,
   checkDraft,
   type DraftIds,
   type DraftIssue,
   isBlockingDraftIssue,
+  type ResolutionProblem,
+  resolutionProblem,
 } from './verify'
 
 export interface PmDeps {
@@ -62,7 +65,8 @@ export type PmOutcome =
       draft: SpecDraft
       output: PmModelOutput
       issues: DraftIssue[]
-      meta: PmMeta & { modelId: string }
+      resolution?: Resolution
+      meta: PmMeta & { modelId: string; droppedResolution?: ResolutionProblem }
     }
   | { kind: 'rejected'; issues: DraftIssue[]; meta: PmMeta & { modelId: string } }
   | { kind: 'failed'; reason: ModelFailureReason; detail: string; meta: PmMeta }
@@ -71,11 +75,14 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
   const { model, logger, clock, abortSignal } = deps
   const logFields = { stage: 'pm', inputHash: input.inputHash, promptVersion: PM_PROMPT_VERSION }
   let modelCalls = 0
+  const allowResolution =
+    input.revision === undefined &&
+    ((input.tickets?.length ?? 0) > 0 || (input.codeFindings?.length ?? 0) > 0)
 
   const generate = async (revision: PmRevision | undefined) => {
     const generated = await generateStructured({
       model,
-      schema: PmModelOutput,
+      schema: allowResolution ? PmResolvingOutput : PmModelOutput,
       system: PM_SYSTEM_PROMPT,
       prompt: buildPmPrompt({
         triage: input.triage,
@@ -86,6 +93,7 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
         ...(input.tickets && { tickets: input.tickets }),
         ...(input.decisions && { decisions: input.decisions }),
         ...(revision && { revision }),
+        allowResolution,
       }),
       repairPrompt: buildRepairPrompt,
       temperature: PM_TEMPERATURE,
@@ -97,10 +105,12 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
     })
     modelCalls += generated.calls
     if (!generated.ok) return generated
-    const output = generated.object
+    const { resolution, ...output } = generated.object as PmModelOutput & {
+      resolution?: Resolution
+    }
     const draft = assembleDraft(output, input.ids)
     const issues = checkDraft(draft, output.requestedSolutionDecisions, input)
-    return { ...generated, output, draft, issues }
+    return { ...generated, output, draft, issues, resolution }
   }
 
   const first = await generate(input.revision)
@@ -145,6 +155,11 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
       meta: { ...meta(regenerated), modelId: result.modelId },
     }
   }
+  const dropped = result.resolution && resolutionProblem(result.resolution, input)
+  if (dropped) {
+    logger?.warn('pm resolution dropped', { ...logFields, reason: dropped })
+  }
+  const resolution = result.resolution && !dropped ? result.resolution : undefined
   logger?.info('pm drafted a spec', {
     ...logFields,
     modelId: result.modelId,
@@ -158,6 +173,11 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
     draft: result.draft,
     output: result.output,
     issues: result.issues,
-    meta: { ...meta(regenerated), modelId: result.modelId },
+    ...(resolution && { resolution }),
+    meta: {
+      ...meta(regenerated),
+      modelId: result.modelId,
+      ...(dropped && { droppedResolution: dropped }),
+    },
   }
 }

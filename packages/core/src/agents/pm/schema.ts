@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { SpecBase } from '../../contracts'
+import { Resolution, SpecBase } from '../../contracts'
 import { refineSpecReferences } from '../../contracts/spec-refs'
 
 export const RequestedSolutionDecision = z.object({
@@ -18,7 +18,13 @@ export const SpecBody = SpecBase.omit({
 })
 export type SpecBody = z.infer<typeof SpecBody>
 
-export const PmModelOutput = SpecBody.extend({
+const pmOutputShape = SpecBody.extend({
   requestedSolutionDecisions: z.array(RequestedSolutionDecision).default([]),
-}).superRefine(refineSpecReferences)
+})
+
+export const PmModelOutput = pmOutputShape.superRefine(refineSpecReferences)
 export type PmModelOutput = z.infer<typeof PmModelOutput>
+
+export const PmResolvingOutput = pmOutputShape
+  .extend({ resolution: Resolution.optional() })
+  .superRefine(refineSpecReferences)

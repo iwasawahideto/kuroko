@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { KurokoError, SpecDraft, type TriageResult } from '../../../src'
+import { KurokoError, type Resolution, SpecDraft, type TriageResult } from '../../../src'
 import { draftSpec, type PmInput } from '../../../src/agents/pm'
 import {
   PM_MAX_OUTPUT_TOKENS,
@@ -8,6 +8,7 @@ import {
   PM_SYSTEM_PROMPT,
 } from '../../../src/agents/pm/prompts'
 import { PmModelOutput } from '../../../src/agents/pm/schema'
+import { type ResolutionProblem, resolutionProblem } from '../../../src/agents/pm/verify'
 import { createFakeModel, type FakeModelResponse } from '../../../src/testing'
 import { codeFindings, provisionalAnswer, requesterSpec, triageResult } from '../../fixtures'
 import { createFakeClock, createFakeLogger } from '../../helpers'
@@ -466,6 +467,74 @@ describe('draftSpec: checks after generation', () => {
       ['TEXT_TOO_LONG', ['handoffs', 0, 'statement']],
       ['TEXT_TOO_LONG', ['handoffs', 0, 'owner']],
     ])
+  })
+
+  it('returns a resolution that cites the tickets apart from the output, only on a first draft', async () => {
+    const resolution = { kind: 'duplicate', statement: 'TKT-7 と同じ依頼', ticketIds: ['TKT-7'] }
+    const tickets = [{ id: 'TKT-7', title: 'CSV が文字化けする' }]
+    const first = await run([{ object: { ...pmOutput(), resolution } }], pmInput({ tickets }))
+    if (first.outcome.kind !== 'drafted') throw new Error(first.outcome.kind)
+    expect(first.outcome.resolution).toEqual(resolution)
+    expect(first.outcome.output).not.toHaveProperty('resolution')
+    expect(first.outcome.meta).not.toHaveProperty('droppedResolution')
+
+    const unknown = await run(
+      [{ object: { ...pmOutput(), resolution: { ...resolution, ticketIds: ['TKT-9'] } } }],
+      pmInput({ tickets }),
+    )
+    if (unknown.outcome.kind !== 'drafted') throw new Error(unknown.outcome.kind)
+    expect(unknown.outcome).not.toHaveProperty('resolution')
+    expect(unknown.outcome.meta.droppedResolution).toBe('unknown_reference')
+    expect(unknown.logger.entries).toContainEqual(
+      expect.objectContaining({ level: 'warn', msg: 'pm resolution dropped' }),
+    )
+
+    const revised = await run(
+      [{ object: { ...pmOutput(), resolution } }],
+      pmInput({ tickets, revision: { previous: pmOutput(), findings: [] } }),
+    )
+    if (revised.outcome.kind !== 'drafted') throw new Error(revised.outcome.kind)
+    expect(revised.outcome).not.toHaveProperty('resolution')
+    expect(revised.outcome.meta).not.toHaveProperty('droppedResolution')
+    expect(revised.model.calls[0]?.prompt).not.toContain('fill resolution')
+
+    const withoutData = await run([{ object: { ...pmOutput(), resolution } }])
+    if (withoutData.outcome.kind !== 'drafted') throw new Error(withoutData.outcome.kind)
+    expect(withoutData.outcome).not.toHaveProperty('resolution')
+    expect(withoutData.model.calls[0]?.schema).toBe(PmModelOutput)
+    expect(first.model.calls[0]?.schema).not.toBe(PmModelOutput)
+    const withCode = await run(
+      [{ object: pmOutput() }, { object: pmOutput() }],
+      pmInput({ codeFindings: codeFindings() }),
+    )
+    expect(withCode.model.calls[0]?.prompt).toContain('fill resolution')
+  })
+
+  it.each<[Resolution, ResolutionProblem | undefined]>([
+    [{ kind: 'duplicate', statement: '同じ依頼', ticketIds: ['TKT-7'] }, undefined],
+    [
+      { kind: 'no_change_needed', statement: '設定で変えられる', codeFindingIds: ['K1'] },
+      undefined,
+    ],
+    [{ kind: 'duplicate', statement: '同じ依頼', ticketIds: ['TKT-9'] }, 'unknown_reference'],
+    [
+      { kind: 'no_change_needed', statement: '設定で変えられる', codeFindingIds: ['K9'] },
+      'unknown_reference',
+    ],
+    [{ kind: 'no_change_needed', statement: '設定で変えられる' }, 'no_reference'],
+    [{ kind: 'in_progress', statement: '進行中', codeFindingIds: ['K1'] }, 'no_ticket'],
+    [
+      {
+        kind: 'duplicate',
+        statement: 'あ'.repeat(PM_MAX_SHORT_TEXT_LENGTH + 1),
+        ticketIds: ['TKT-7'],
+      },
+      'text_too_long',
+    ],
+  ])('judges whether the resolution %j can be asked: %s', (resolution, problem) => {
+    expect(
+      resolutionProblem(resolution, { tickets: [{ id: 'TKT-7' }], codeFindings: [{ id: 'K1' }] }),
+    ).toBe(problem)
   })
 
   it('rejects an inferred assumption that does not ask for confirmation', async () => {

@@ -1,5 +1,6 @@
 import {
   type CodeFinding,
+  type Resolution,
   SCHEMA_VERSION,
   SpecDraft,
   type Ticket,
@@ -236,6 +237,31 @@ const checkSolutionDecisions = (
     }
   })
   return issues
+}
+
+export type ResolutionProblem = 'text_too_long' | 'unknown_reference' | 'no_reference' | 'no_ticket'
+
+export const resolutionProblem = (
+  resolution: Resolution,
+  context: {
+    tickets?: readonly { id: string }[] | undefined
+    codeFindings?: readonly { id: string }[] | undefined
+  },
+): ResolutionProblem | undefined => {
+  const ticketIds = resolution.ticketIds ?? []
+  const codeFindingIds = resolution.codeFindingIds ?? []
+  const knownTickets = new Set((context.tickets ?? []).map((ticket) => ticket.id))
+  const knownFindings = new Set((context.codeFindings ?? []).map((finding) => finding.id))
+  if ([...resolution.statement].length > PM_MAX_SHORT_TEXT_LENGTH) return 'text_too_long'
+  if (
+    ticketIds.some((id) => !knownTickets.has(id)) ||
+    codeFindingIds.some((id) => !knownFindings.has(id))
+  ) {
+    return 'unknown_reference'
+  }
+  if (ticketIds.length + codeFindingIds.length === 0) return 'no_reference'
+  if (resolution.kind !== 'no_change_needed' && ticketIds.length === 0) return 'no_ticket'
+  return undefined
 }
 
 export const checkDraft = (

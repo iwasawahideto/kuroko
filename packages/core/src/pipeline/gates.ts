@@ -5,6 +5,7 @@ import type {
   CritiqueReport,
   HumanGate,
   HumanGateOption,
+  Resolution,
   SpecDraft,
   TriageResult,
   Unknown,
@@ -15,6 +16,8 @@ import { REDACTION_LABELS } from '../privacy/redactor'
 export const APPROVE_OPTION_ID = 'approve'
 export const REVISE_OPTION_ID = 'revise'
 export const REVISE_ROWS_OPTION_ID = 'revise_rows'
+export const RESOLVE_OPTION_ID = 'resolve'
+export const PROCEED_OPTION_ID = 'proceed'
 export const REQUESTER_MAX_DECISIONS = 3
 export const LOW_CONFIDENCE_THRESHOLD = 0.6
 
@@ -236,6 +239,15 @@ type Messages = {
   provisionalPending: (ids: string) => string
   provisionalWaitsForOthers: string
   approveProvisional: string
+  resolutionTitle: string
+  resolutionKinds: Record<Resolution['kind'], string>
+  resolutionProposed: (kind: string, ids: string) => string
+  resolveOrProceed: string
+  resolutionQuestion: string
+  resolve: string
+  resolveConsequences: string
+  proceed: string
+  proceedConsequences: string
   separator: string
   period: string
   capitalize: (text: string) => string
@@ -298,6 +310,20 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     provisionalPending: (ids) => `推す案（仮）の前提（${ids}）は起票者が決める`,
     provisionalWaitsForOthers: 'ほかの前提や指摘を片づけると起票者への確認に進む',
     approveProvisional: '推す案（仮）も起票者に聞かずに確定する',
+    resolutionTitle: '仕様を作らずに片付くかの確認',
+    resolutionKinds: {
+      duplicate: '既存のチケットと重複している',
+      in_progress: '進行中のチケットで片付く',
+      no_change_needed: '今のプロダクトのまま、設定・ヘルプ・運用で片付く',
+    },
+    resolutionProposed: (kind, ids) => `PM の見立てでは、${kind}（${ids}）`,
+    resolveOrProceed: '仕様を作らずに片付けるか、仕様を作って進めるかを選んでください',
+    resolutionQuestion: '仕様を作らずに片付けますか？',
+    resolve: '仕様を作らずに片付ける',
+    resolveConsequences:
+      'Spec を作らずに run を cancelled で終え、片付けた理由（resolution）を残す',
+    proceed: '仕様を作って進める',
+    proceedConsequences: 'この草案を Spec Critic にかけ、いつもどおり仕様を作って進める',
     separator: '、',
     period: '。',
     capitalize: (text) => text,
@@ -363,6 +389,21 @@ const MESSAGES: Record<OutputLanguage, Messages> = {
     provisionalWaitsForOthers:
       'Settling the other assumptions and findings moves on to the confirmation with the requester',
     approveProvisional: 'The provisional answers are finalized without asking the requester',
+    resolutionTitle: 'Confirm closing the request without a spec',
+    resolutionKinds: {
+      duplicate: 'it duplicates an existing ticket',
+      in_progress: 'a ticket in progress will solve it',
+      no_change_needed:
+        'the product already does it, so a setting, help or operations will solve it',
+    },
+    resolutionProposed: (kind, ids) => `the PM judges that ${kind} (${ids})`,
+    resolveOrProceed: 'Choose whether to close it without a spec or to build the spec',
+    resolutionQuestion: 'Close this request without a spec?',
+    resolve: 'Close without a spec',
+    resolveConsequences:
+      'The run ends as cancelled without a spec, and the reason (resolution) is kept',
+    proceed: 'Build the spec',
+    proceedConsequences: 'The draft goes to the spec critic and the spec is built as usual',
     separator: ', ',
     period: '. ',
     capitalize: (text) => text.charAt(0).toUpperCase() + text.slice(1),
@@ -388,6 +429,40 @@ export const intakeGate = (
     question: `${m.missingInfoIntro}\n${bulletList(questions.map((u) => u.question))}`,
     options: [],
     evidence: [],
+  }
+}
+
+export const resolutionGate = (resolution: Resolution, language: OutputLanguage): GateCandidate => {
+  const m = MESSAGES[language]
+  const refs = [...(resolution.ticketIds ?? []), ...(resolution.codeFindingIds ?? [])]
+  const proposed = sentence(m, [
+    m.resolutionProposed(m.resolutionKinds[resolution.kind], refs.join(m.separator)),
+  ])
+  return {
+    kind: 'decision',
+    blocking: true,
+    title: m.resolutionTitle,
+    contextSummary: [
+      `${proposed}${m.period}`.trimEnd(),
+      resolution.statement.replace(/\s+/g, ' ').trim(),
+      m.resolveOrProceed,
+    ].join('\n'),
+    question: m.resolutionQuestion,
+    options: [
+      {
+        id: RESOLVE_OPTION_ID,
+        label: m.resolve,
+        consequences: m.resolveConsequences,
+        recommended: false,
+      },
+      {
+        id: PROCEED_OPTION_ID,
+        label: m.proceed,
+        consequences: m.proceedConsequences,
+        recommended: false,
+      },
+    ],
+    evidence: refs,
   }
 }
 

@@ -18,6 +18,7 @@ import {
   type HumanDecision,
   type HumanDecisionInit,
   HumanGate,
+  type Resolution,
   type RunEvent,
   type RunFailureReason,
   type RunResult,
@@ -52,6 +53,7 @@ import {
   parseDecision,
   parseEditPatch,
   pmDecisions,
+  proposedResolution,
   sameDecision,
 } from './decisions'
 import {
@@ -66,6 +68,9 @@ import {
   isPastDeadline,
   isProvisional,
   isRequesterGate,
+  PROCEED_OPTION_ID,
+  RESOLVE_OPTION_ID,
+  resolutionGate,
   resolveUnknowns,
   reviewGate,
   withTimeout,
@@ -149,9 +154,11 @@ type DraftedPlan = { base: SpecDraft; triage: TriageResult }
 
 type Plan =
   | { type: 'reject'; reason: string }
+  | { type: 'resolve'; resolution: Resolution }
   | { type: 'intake'; feedback: FeedbackInput }
   | ({ type: 'approve' } & DraftedPlan)
   | ({ type: 'edit'; draft: SpecDraft } & DraftedPlan)
+  | ({ type: 'proceed' } & DraftedPlan)
   | ({ type: 'revise' } & DraftedPlan)
 
 const ANSWER_HEADINGS: Record<OutputLanguage, string> = {
@@ -361,6 +368,7 @@ export function createRunner(deps: RunnerDeps) {
     candidate: GateCandidate,
     status: 'needs_input' | 'awaiting_human',
     state?: DraftState,
+    payload: Record<string, unknown> = {},
   ): Promise<RunResult> => {
     ctx.signal?.throwIfAborted()
     const overBudget = isGateBudgetExceeded(gatesOpened(rec.snapshot), deps.maxHumanGates)
@@ -382,6 +390,7 @@ export function createRunner(deps: RunnerDeps) {
       kind: gate.kind,
       blocking: gate.blocking,
       gate,
+      ...payload,
     })
     logger?.info('human gate opened', { runId: gate.runId, gateId: gate.id, kind: gate.kind })
     handedOff.add(rec)
@@ -613,9 +622,32 @@ export function createRunner(deps: RunnerDeps) {
         modelCalls: first.meta.modelCalls,
         warnings: first.issues.map((issue) => issue.code),
         requestedSolutionDecisions: first.output.requestedSolutionDecisions,
+        ...(first.resolution && { resolution: first.resolution.kind }),
+        ...(first.meta.droppedResolution && {
+          droppedResolution: first.meta.droppedResolution,
+        }),
       },
       { promptVersion: first.meta.promptVersion, modelId: first.meta.modelId },
     )
+    if (first.resolution) {
+      if (
+        deps.onHumanGate &&
+        !isGateBudgetExceeded(gatesOpened(rec.snapshot), deps.maxHumanGates)
+      ) {
+        return openGate(
+          rec,
+          ctx,
+          resolutionGate(first.resolution, ctx.language),
+          'awaiting_human',
+          { triage, draft: first.draft, pmModelId: first.meta.modelId },
+          { resolution: first.resolution },
+        )
+      }
+      logger?.warn('resolution was not asked at a gate; building the spec', {
+        runId: rec.snapshot.id,
+        reason: deps.onHumanGate ? 'gate_budget_exceeded' : 'no_human_gate_handler',
+      })
+    }
     return review(rec, ctx, {
       triage,
       draft: first.draft,
@@ -666,6 +698,12 @@ export function createRunner(deps: RunnerDeps) {
     if (decision.type === 'choose' && decision.optionId === APPROVE_OPTION_ID) {
       return { type: 'approve', base, triage }
     }
+    if (decision.type === 'choose' && decision.optionId === RESOLVE_OPTION_ID) {
+      return { type: 'resolve', resolution: proposedResolution(run, gate.id) }
+    }
+    if (decision.type === 'choose' && decision.optionId === PROCEED_OPTION_ID) {
+      return { type: 'proceed', base, triage }
+    }
     return { type: 'revise', base, triage }
   }
 
@@ -686,12 +724,16 @@ export function createRunner(deps: RunnerDeps) {
     const recordEvent = () => rec.event('gate_decided', record)
     const applied = { runId: run.id, gateId: gate.id, plan: plan.type, auto: record.auto }
 
-    if (plan.type === 'reject') {
-      await rec.update({ decisions, cancelReason: plan.reason }, 'cancelled', { clearGate: true })
+    if (plan.type === 'reject' || plan.type === 'resolve') {
+      const reason = plan.type === 'reject' ? plan.reason : plan.resolution.statement
+      const resolution = plan.type === 'resolve' ? { resolution: plan.resolution } : {}
+      await rec.update({ decisions, cancelReason: reason, ...resolution }, 'cancelled', {
+        clearGate: true,
+      })
       await recordEvent()
       await rec.event(
         'run_cancelled',
-        { reason: plan.reason, gateId: gate.id },
+        { reason, gateId: gate.id, ...resolution },
         {},
         TERMINAL_EVENT_ATTEMPTS,
       )
@@ -730,6 +772,19 @@ export function createRunner(deps: RunnerDeps) {
       await recordEvent()
       logger?.info('human decision applied', applied)
       return completeSpec(rec, ctx, { triage, draft, pmModelId })
+    }
+
+    if (plan.type === 'proceed') {
+      await rec.update({ decisions }, 'drafting', { clearGate: true })
+      await recordEvent()
+      logger?.info('human decision applied', applied)
+      return review(rec, ctx, {
+        triage,
+        draft: base,
+        output: previousOutput(run, await redactDraft(base)),
+        issues: [],
+        pmModelId,
+      })
     }
 
     if (plan.type === 'edit') {

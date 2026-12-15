@@ -105,7 +105,7 @@ if (run.status === 'awaiting_human') {
 | 評価 | `Rubric`, `RubricDimension`, `RubricAnchor`, `RubricAnchorScore`, `EvalScore`, `DimensionScore`, `DeterministicChecks` |
 | コードの事実 | `CodeFinding`, `CodeFindings`, `CodeFindingValue`, `CodeFindingIntent`, `CodeFindingHistory`, `CodeFindingUsage`, `CodeFindingRelevance` |
 | 関連チケット | `Ticket`, `Tickets` |
-| 実行 | `RunResult`, `RunSnapshot`, `RunStatus`, `RunEvent`, `RunEventType`, `RunFailureReason`, `RunFailure`, `RunAttempts` |
+| 実行 | `RunResult`, `RunSnapshot`, `RunStatus`, `RunEvent`, `RunEventType`, `RunFailureReason`, `RunFailure`, `RunAttempts`, `Resolution` |
 
 refine 前の Base スキーマ（`TriageResultBase` / `SpecBase` / `AcceptanceCriterionBase` / `AssumptionBase` / `DecisionRowBase` / `CodeFindingBase` / `HumanGateBase` / `RubricBase` / `RubricDimensionBase` / `RunSnapshotBase`）も公開しています。Zod 4 は refine 済みのスキーマに `.omit()` を掛けられないため、`omit` / `pick` / `partial` で派生させるときは Base から作ってください。
 
@@ -165,6 +165,8 @@ try {
 `start()` にコードの事実（`codeFindings`）を渡した run で、PM が仕様の分かれ目を推す案（仮）で埋め（`proposal` を持ち `source: 'inferred'`・`needsConfirmation: true` の `Assumption`。1〜3 件）、ほかに確認の要る推測の前提・解消していない Critic の指摘・低い確からしさがなければ、「起票者への確認」のゲートを開きます（課金・認証などの語があれば `risk`、なければ `decision`）。選択肢は「推す案のまま OK」（`approve`。推奨）と「行の番号で直す」（`REVISE_ROWS_OPTION_ID`）で、起票者に送る文面は `formatRequesterConfirmation(draft)` で作ります（`isRequesterGate(gate)` で見分ける）。このゲートは `autoApprove` や回答期限の自動決定では選びません。コードの事実のない run では開かず、今までと同じゲートになります。Critic が出した、見え方は変わるがもっと小さく作れる案（`CritiqueFinding.alternative`）は、このゲートの文面に「ほかの案」として出ます（[docs/adr/0008-lighter-spec.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0008-lighter-spec.md)）。推す案があるのに条件を満たさず普通のゲートになったときは、`approve` を推奨にしません（選ぶと推す案も起票者に聞かずに確定するため）。
 
 `ticketSearch`（`TicketSearchPort`）を渡すと、Intake の後に関連チケットを探し、PM は重複（`duplicate`。依頼と同じことを求める元のチケット）と関連（`related`）を `Spec.relatedTickets` に理由つきで載せます。検索で見つからなかったチケットの ID は `TICKET_UNKNOWN`（error）です。渡さなければ従来と同じ動きです（[docs/adr/0009-intake-triage.md](https://github.com/iwasawahideto/kuroko/blob/main/docs/adr/0009-intake-triage.md)）。
+
+関連チケットかコードの事実がある run で、PM が最初の草案と一緒に「仕様を作らなくても片付く」と見立てたとき（`Resolution`。重複 `duplicate`・進行中のチケットで片付く `in_progress`・今のプロダクトのまま設定やヘルプで片付く `no_change_needed`）は、Critic の前に「仕様を作らずに片付くかの確認」のゲート（`decision`）を開きます。選択肢は「仕様を作らずに片付ける」（`resolve`）と「仕様を作って進める」（`proceed`）で、どちらも推奨にしないため、`autoApprove`・回答期限の自動決定・CLI の `--yes-recommended` では選びません。`resolve` を選ぶと run は `cancelled` になり、`RunResult` と `RunSnapshot` の `resolution` に理由が残ります（`reason` は `resolution.statement`）。`proceed` を選ぶと同じ草案を Critic にかけ、いつもどおり進めます。見立てが根拠のチケットかコードの事実を1件も挙げていない（重複と進行中はチケットが要る）・存在しない ID を指す・200文字を超えるときは、見立てだけを捨てて進めます。`onHumanGate` がないか、ゲートの数が上限に達しているときは、聞かずに仕様を作って進めます。
 
 #### resume()
 

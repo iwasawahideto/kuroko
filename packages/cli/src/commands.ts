@@ -240,6 +240,16 @@ async function finish(
       )
       return ExitCode.failure
     case 'cancelled':
+      if (result.resolution) {
+        const refs = [
+          ...(result.resolution.ticketIds ?? []),
+          ...(result.resolution.codeFindingIds ?? []),
+        ]
+        pipeline.ui.warn(
+          `仕様を作らずに片付けました（run ${result.runId}）: [${result.resolution.kind}] ${result.resolution.statement}${refs.length > 0 ? `（${refs.join(', ')}）` : ''}`,
+        )
+        return ExitCode.failure
+      }
       pipeline.ui.error(
         `run は中止されました（run ${result.runId}）${result.reason ? `: ${result.reason}` : ''}`,
       )
