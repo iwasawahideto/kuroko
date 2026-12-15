@@ -192,6 +192,21 @@ describe('critiqueSpec', () => {
     expect(many.report.findings.map((f) => f.targetIds)).toEqual([['A3']])
   })
 
+  it('drops a smaller answer for an answer the requester already settled', async () => {
+    const draft = withAnswers(1)
+    const settled = {
+      ...draft,
+      assumptions: draft.assumptions.map((a) => ({
+        ...a,
+        source: 'stated_by_stakeholder' as const,
+        needsConfirmation: false,
+      })),
+    }
+    const { report, log } = await review([smaller(['A2'], ['K1'])], settled)
+    expect(report.findings).toEqual([])
+    expect(log).toMatchObject({ droppedAlternatives: 1 })
+  })
+
   it('accepts an empty report', async () => {
     const { outcome } = await run([{ object: { findings: [] } }])
     expect(outcome).toMatchObject({
