@@ -266,6 +266,15 @@ export const untouchedProvisionalIds = (draft: SpecDraft, comment: string): stri
     .map((assumption) => assumption.id)
 }
 
+export const settledAssumptionIds = (run: RunSnapshot): string[] => [
+  ...new Set(
+    run.events.flatMap((event) => {
+      const ids = event.payload.confirmedAssumptionIds
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []
+    }),
+  ),
+]
+
 export const focusIds = (before: SpecDraft, after: SpecDraft): string[] | undefined => {
   if (otherFields(before) !== otherFields(after)) return undefined
   const changed = new Set(changedItemIds(before, after))

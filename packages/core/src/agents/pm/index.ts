@@ -47,6 +47,7 @@ export interface PmInput {
   codeFindings?: readonly CodeFinding[]
   tickets?: readonly Ticket[]
   decisions?: readonly PmDecision[]
+  settledAssumptionIds?: readonly string[]
   revision?: {
     previous: SpecBody & Partial<Pick<PmModelOutput, 'requestedSolutionDecisions'>>
     findings: readonly CritiqueFinding[]
@@ -82,6 +83,15 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
   const allowResolution =
     input.revision === undefined && (hasTickets || (input.codeFindings?.length ?? 0) > 0)
   const schema = pmOutputSchema({ tickets: hasTickets, resolution: allowResolution })
+  const settledIds = new Set(input.settledAssumptionIds)
+  const settled = (input.revision?.previous.assumptions ?? [])
+    .filter((a) => settledIds.has(a.id) && !a.needsConfirmation)
+    .map(({ id, statement, source, needsConfirmation }) => ({
+      id,
+      statement,
+      source,
+      needsConfirmation,
+    }))
 
   const generate = async (revision: PmRevision | undefined) => {
     const generated = await generateStructured({
@@ -96,7 +106,7 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
         ...(input.codeFindings && { codeFindings: input.codeFindings }),
         ...(input.tickets && { tickets: input.tickets }),
         ...(input.decisions && { decisions: input.decisions }),
-        ...(revision && { revision }),
+        ...(revision && { revision: { ...revision, settled } }),
         allowResolution,
       }),
       repairPrompt: buildRepairPrompt,
@@ -113,7 +123,7 @@ export async function draftSpec(input: PmInput, deps: PmDeps): Promise<PmOutcome
       resolution?: Resolution
     }
     const draft = assembleDraft(output, input.ids)
-    const issues = checkDraft(draft, output.requestedSolutionDecisions, input)
+    const issues = checkDraft(draft, output.requestedSolutionDecisions, { ...input, settled })
     return { ...generated, output, draft, issues, resolution }
   }
 

@@ -55,6 +55,7 @@ import {
   pmDecisions,
   proposedResolution,
   sameDecision,
+  settledAssumptionIds,
   untouchedProvisionalIds,
 } from './decisions'
 import {
@@ -276,6 +277,7 @@ export function createRunner(deps: RunnerDeps) {
         decision: await redactDecision(record.decision),
       })),
     )
+    const settled = settledAssumptionIds(run)
     return {
       triage,
       source: run.input.source,
@@ -290,6 +292,7 @@ export function createRunner(deps: RunnerDeps) {
       ...(run.codeFindings && { codeFindings: run.codeFindings }),
       ...(run.tickets && { tickets: run.tickets }),
       ...(decisions.length > 0 && { decisions }),
+      ...(settled.length > 0 && { settledAssumptionIds: settled }),
     }
   }
 

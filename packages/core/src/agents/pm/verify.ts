@@ -10,7 +10,7 @@ import {
 import { referencedCodeFindingIds } from '../../contracts/spec-refs'
 import { type SpecIssueCode, type SpecIssueSeverity, specLint } from '../../lint'
 import { extractNumbers, NUMBER_WITH_UNIT } from '../../lint/spec-lint'
-import { PM_MAX_SHORT_TEXT_LENGTH } from './prompts'
+import { PM_MAX_SHORT_TEXT_LENGTH, type SettledAssumption } from './prompts'
 import type { PmModelOutput, RequestedSolutionDecision, SpecBody } from './schema'
 
 export type DraftCheckCode =
@@ -19,6 +19,7 @@ export type DraftCheckCode =
   | 'TEXT_TOO_LONG'
   | 'SOLUTION_DECISION_MISSING'
   | 'SOLUTION_DECISION_INVALID'
+  | 'SETTLED_ASSUMPTION_CHANGED'
 
 export interface DraftIssue {
   code: DraftCheckCode
@@ -239,6 +240,27 @@ const checkSolutionDecisions = (
   return issues
 }
 
+const checkSettled = (draft: SpecDraft, settled: readonly SettledAssumption[]): DraftIssue[] =>
+  settled.flatMap((kept): DraftIssue[] => {
+    const index = draft.assumptions.findIndex((a) => a.id === kept.id)
+    const now = draft.assumptions[index]
+    if (
+      now?.statement === kept.statement &&
+      now.source === kept.source &&
+      now.needsConfirmation === kept.needsConfirmation
+    ) {
+      return []
+    }
+    return [
+      {
+        code: 'SETTLED_ASSUMPTION_CHANGED',
+        severity: 'error',
+        message: `${kept.id} was settled by the requester; keep it with the same statement and source "${kept.source}", and with needsConfirmation false`,
+        path: index < 0 ? ['assumptions'] : ['assumptions', index],
+      },
+    ]
+  })
+
 export type ResolutionProblem =
   | 'empty_statement'
   | 'text_too_long'
@@ -291,6 +313,7 @@ export const checkDraft = (
     feedbackText: string
     codeFindings?: readonly CodeFinding[] | undefined
     tickets?: readonly Ticket[] | undefined
+    settled?: readonly SettledAssumption[] | undefined
   },
 ): DraftIssue[] => {
   const issues: DraftIssue[] = specLint(draft, {
@@ -313,5 +336,6 @@ export const checkDraft = (
   }
   issues.push(...checkNumbers(draft, context.feedbackText))
   issues.push(...checkSolutionDecisions(draft, decisions, context.triage))
+  issues.push(...checkSettled(draft, context.settled ?? []))
   return issues
 }

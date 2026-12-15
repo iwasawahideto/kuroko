@@ -377,6 +377,42 @@ describe('the requester gate', () => {
     ).toMatchObject({ confirmedAssumptionIds: ['A3'] })
   })
 
+  it('regenerates a revision that rewrites a settled answer', async () => {
+    const rewritten = {
+      ...settled(columnAnswer()),
+      statement: '列を名前順に並べる',
+    }
+    const { agent, model, started } = await pausedAtRequester(
+      [
+        pmWith([rewritten, settled(provisionalAnswer())]),
+        pmWith([settled(columnAnswer()), settled(provisionalAnswer())]),
+        noFindings(),
+      ],
+      [columnAnswer(), provisionalAnswer()],
+    )
+    const result = expectStatus(
+      await agent.resume({
+        runId: started.runId,
+        gateId: started.gate.id,
+        decision: { type: 'choose', optionId: 'revise_rows', comment: '2 行目は今のままでよい' },
+      }),
+      'completed',
+    )
+    expect(model.calls[4]?.prompt).toContain('SETTLED_ASSUMPTION_CHANGED')
+    expect(dataIn(model.calls[4]?.prompt, 'settled_assumptions')).toEqual([
+      {
+        id: 'A3',
+        statement: columnAnswer().statement,
+        source: 'stated_by_stakeholder',
+        needsConfirmation: false,
+      },
+    ])
+    expect(result.spec.assumptions[0]).toMatchObject({
+      id: 'A3',
+      statement: columnAnswer().statement,
+    })
+  })
+
   it('asks the requester again only about a new choice that the touched row opens', async () => {
     const { agent, started } = await pausedAtRequester(
       [pmWith([settled(columnAnswer()), provisionalAnswer()]), noFindings()],

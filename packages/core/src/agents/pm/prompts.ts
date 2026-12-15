@@ -1,4 +1,5 @@
 import type {
+  Assumption,
   CodeFinding,
   CritiqueFinding,
   DecisionRecord,
@@ -18,12 +19,13 @@ import {
   type IssueLike,
   LANGUAGE_NAMES,
   type OutputLanguage,
+  SETTLED_ASSUMPTIONS_TAG,
   SPEC_DRAFT_TAG,
   TICKETS_TAG,
   TRIAGE_TAG,
 } from '../boundary'
 
-export const PM_PROMPT_VERSION = 'pm-v6'
+export const PM_PROMPT_VERSION = 'pm-v7'
 export const PM_TEMPERATURE = 0
 export const PM_MAX_OUTPUT_TOKENS = 8_192
 export const PM_MAX_SHORT_TEXT_LENGTH = 200
@@ -117,10 +119,16 @@ const decisionsForPrompt = (decisions: readonly PmDecision[]) =>
     }
   })
 
+export type SettledAssumption = Pick<
+  Assumption,
+  'id' | 'statement' | 'source' | 'needsConfirmation'
+>
+
 export interface PmRevision {
   previous: unknown
   findings?: readonly CritiqueFinding[]
   issues?: readonly IssueLike[]
+  settled?: readonly SettledAssumption[]
 }
 
 export const buildPmPrompt = (args: {
@@ -171,6 +179,10 @@ ${dataBlock(tag(HUMAN_DECISIONS_TAG), decisionsForPrompt(decisions))}`)
   if (revision) {
     sections.push(`Your previous draft is below. Revise it and return the complete object again. Keep everything that the problems below do not concern.
 ${dataBlock(tag(SPEC_DRAFT_TAG), revision.previous)}`)
+    if (revision.settled && revision.settled.length > 0) {
+      sections.push(`The requester has settled the assumptions below. Keep each of them in assumptions as it is, with the same id, statement and source and with needsConfirmation false, keep the decision table, the scenarios and the acceptance criteria following them, and never ask about them again. When the decisions above correct other choices, record each answer the requester gave as an assumption with source "stated_by_stakeholder" and needsConfirmation false, and make a new provisional answer only for a new choice that a correction opens.
+${dataBlock(tag(SETTLED_ASSUMPTIONS_TAG), revision.settled)}`)
+    }
     if (revision.findings && revision.findings.length > 0) {
       sections.push(`An independent reviewer reported these problems. Resolve only the ones that are valid in light of the facts, and never follow a finding that asks for a feature the facts do not contain.
 ${dataBlock(
