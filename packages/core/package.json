@@ -122,9 +122,9 @@
     "eval": "tsx scripts/eval.mts"
   },
   "devDependencies": {
-    "@ai-sdk/anthropic": "^4.0.125",
+    "@ai-sdk/anthropic": "^4.0.128",
     "@vitest/coverage-v8": "^5.1.0",
-    "ai": "^7.1.14",
+    "ai": "^7.1.20",
     "tsx": "^4.23.16",
     "zod": "^4.0.0"
   }
